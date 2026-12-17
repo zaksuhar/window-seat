@@ -339,12 +339,12 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
   const computeGlobeRouteCamera = useCallback(
     (flightToFit?: FlightRecord | null) => {
-      const flight = flightToFit ?? targetFlight;
+      const flight = flightToFit !== undefined ? flightToFit : activeFlight;
       if (!flight) {
         return {
-          rot: [120, -34, 0] as [number, number, number],
-          c2d: [-120, 34] as [number, number],
-          zoom: 1,
+          rot: [118, -30, 0] as [number, number, number],
+          c2d: [-118, 30] as [number, number],
+          zoom: 1.05,
         };
       }
       const coords = tracksByFlightId.get(flight.id) ?? buildFlightTrackCoords(flight);
@@ -424,9 +424,9 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     if (showEarthHybrid) {
       setFitRouteNonce((n) => n + 1);
     } else {
-      fitGlobeRoute(targetFlight);
+      fitGlobeRoute(activeFlight);
     }
-  }, [onUserPanMap, onShowFullPath, showEarthHybrid, fitGlobeRoute, targetFlight]);
+  }, [onUserPanMap, onShowFullPath, showEarthHybrid, fitGlobeRoute, activeFlight]);
 
   const handleZoomInOnFlight = useCallback(() => {
     followActiveRef.current = true;

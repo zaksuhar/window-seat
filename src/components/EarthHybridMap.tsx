@@ -294,10 +294,9 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#FFFFFF',
-          'line-opacity': ['coalesce', ['get', 'opacity'], 0.24],
-          'line-width': ['coalesce', ['get', 'width'], 1.6],
-          'line-dasharray': [3, 3],
+          'line-color': '#38BDF8',
+          'line-opacity': ['coalesce', ['get', 'opacity'], 0.7],
+          'line-width': ['coalesce', ['get', 'width'], 2.4],
         },
       },
       {
@@ -309,8 +308,8 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
           'line-join': 'round',
         },
         paint: {
-          'line-color': 'rgba(0, 0, 0, 0.45)',
-          'line-width': 4.5,
+          'line-color': 'rgba(0, 0, 0, 0.55)',
+          'line-width': 5.5,
         },
       },
       {
@@ -322,9 +321,8 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
           'line-join': 'round',
         },
         paint: {
-          'line-color': 'rgba(255, 255, 255, 0.85)',
-          'line-width': 2.3,
-          'line-dasharray': [2.2, 2.2],
+          'line-color': 'rgba(255, 255, 255, 0.88)',
+          'line-width': 2.8,
         },
       },
       {
@@ -337,8 +335,8 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
         },
         paint: {
           'line-color': '#FACC15',
-          'line-opacity': 0.24,
-          'line-width': 9,
+          'line-opacity': 0.32,
+          'line-width': 10,
           'line-blur': 3,
         },
       },
@@ -351,18 +349,8 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
           'line-join': 'round',
         },
         paint: {
-          'line-width': 4.2,
-          'line-gradient': [
-            'interpolate',
-            ['linear'],
-            ['line-progress'],
-            0,
-            '#FACC15',
-            0.78,
-            '#FACC15',
-            1,
-            '#30D158',
-          ],
+          'line-color': '#FACC15',
+          'line-width': 4.5,
         },
       },
     ],
@@ -397,7 +385,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const [mapReady, setMapReady] = useState(false);
+    const [mapReady, setMapReady] = useState(false);
+  const [styleRevision, setStyleRevision] = useState(0);
   const [terrainUnavailable, setTerrainUnavailable] = useState(false);
   const [showAttribution, setShowAttribution] = useState(false);
 
@@ -525,11 +514,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     let satErrorCount = 0;
 
     let readyFired = false;
+    let sourcesSynced = false;
     const handleLoad = () => {
-      if (readyFired) return;
-      readyFired = true;
-      setMapReady(true);
-      onZoomChangeRef.current?.(map.getZoom());
+      if (!readyFired) {
+        readyFired = true;
+        setMapReady(true);
+        onZoomChangeRef.current?.(map.getZoom());
+      }
+      if (!sourcesSynced && map.getSource('active-flown-route')) {
+        sourcesSynced = true;
+        setStyleRevision((r) => r + 1);
+      }
     };
 
     const handleZoom = () => {
@@ -599,6 +594,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
 
     map.on('style.load', handleLoad);
+    map.on('styledata', handleLoad);
     map.on('load', handleLoad);
     if (map.isStyleLoaded()) {
       handleLoad();
@@ -619,6 +615,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       setMapReady(false);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       map.off('style.load', handleLoad);
+      map.off('styledata', handleLoad);
       map.off('load', handleLoad);
       map.off('zoom', handleZoom);
       map.off('dragstart', handleUserInteractStart);
@@ -704,7 +701,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         },
       })),
     });
-  }, [mapReady, flights, activeFlight, tracksById]);
+  }, [mapReady, styleRevision, flights, activeFlight, tracksById]);
 
   // Update ahead & flown GeoJSON + directional plane marker cleanly on every scrubber tick
   useEffect(() => {
@@ -849,7 +846,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (planeCallsignRef.current && planeCallsignRef.current.textContent !== callsign) {
       planeCallsignRef.current.textContent = callsign;
     }
-  }, [mapReady, activeFlight, tracksById, flightProgressPct]);
+  }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct]);
 
   // Manage Origin / Destination Airport markers
   useEffect(() => {
