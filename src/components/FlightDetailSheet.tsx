@@ -20,7 +20,7 @@ import {
   Cloud,
   CloudRain,
   Sparkles,
-  Search,
+  ExternalLink,
   Plus,
 } from 'lucide-react';
 import type {
@@ -799,11 +799,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        aria-label={`Search Google for ${poi.name}`}
+                        aria-label={`Open ${poi.name} in Google`}
                         title={`Learn more about ${poi.name}`}
                         className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.15] flex items-center justify-center text-white/65 hover:text-white transition"
                       >
-                        <Search className="w-3.5 h-3.5" />
+                        <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                       <button
                         type="button"

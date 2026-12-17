@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Search,
+  ExternalLink,
   Bell,
   X,
   Camera,
@@ -918,7 +919,7 @@ export default function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 440, damping: 32, mass: 0.8 }}
-            className="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[min(calc(100%-24px),360px)] pt-safe"
+            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 right-[64px] lg:left-1/2 lg:right-auto lg:-translate-x-1/2 lg:w-[360px] z-50"
           >
             <div
               onClick={() => {
@@ -1218,8 +1219,8 @@ export default function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.97 }}
               transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-              style={isWideScreen ? undefined : { bottom: `calc(${controlsBottomOffset} + 56px)` }}
-              className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[76px] z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
+              style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
+              className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[72px] z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
             >
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -1266,11 +1267,11 @@ export default function App() {
                       href={getPoiGoogleSearchUrl(selectedPoi)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`Search Google for ${selectedPoi.name}`}
+                      aria-label={`Open ${selectedPoi.name} in Google`}
                       title={`Learn more about ${selectedPoi.name}`}
                       className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
                     >
-                      <Search className="w-3.5 h-3.5" />
+                      <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                     <button
                       type="button"
