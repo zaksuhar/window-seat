@@ -54,13 +54,112 @@ interface CorridorLandmarkSpec {
 
 const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
   {
-    name: 'Manhattan Skyline & Hudson River',
+    name: 'Statue of Liberty & New York Harbor',
+    category: 'Monument',
+    lat: 40.6892,
+    lon: -74.0445,
+    litAtNight: true,
+    summary: 'Liberty Island, Ellis Island, and the Verrazzano-Narrows Bridge frame New York Harbor on departures and approaches across JFK, LGA, and EWR.',
+    photographyTip: 'Look down-angle below 6,000 ft; the illuminated green torch stands out clearly even at dusk.',
+  },
+  {
+    name: 'Manhattan Skyline & Central Park',
     category: 'Skyline',
     lat: 40.758,
     lon: -73.9855,
     litAtNight: true,
-    summary: 'Midtown towers, Central Park, and the Hudson River bridges align clearly shortly after takeoff or before final approach.',
+    summary: 'Midtown towers, Empire State Building, One World Trade, and Central Park align sharply shortly after takeoff or before final approach.',
     photographyTip: 'Use rows ahead of the wing for an unobstructed vertical cityscape.',
+  },
+  {
+    name: 'Hāmākua Coast Waterfalls (Onomea & Laeopuni)',
+    category: 'Coastline',
+    lat: 19.812,
+    lon: -155.088,
+    litAtNight: false,
+    summary: 'Low-altitude coastal approach into Hilo reveals emerald sea cliffs and cascading waterfalls plunging directly into the surf along Onomea and Laeopuni.',
+    photographyTip: 'Keep your camera ready below 4,500 ft; recent windward rain makes dozens of coastal ribbons pop.',
+  },
+  {
+    name: 'Grand Canyon & Colorado River Gorge',
+    category: 'Canyon',
+    lat: 36.1069,
+    lon: -112.1129,
+    litAtNight: false,
+    summary: 'Mile-deep terracotta canyon walls and the winding Colorado River cut dramatically across northern Arizona.',
+    photographyTip: 'Morning and late-afternoon sun casts deep crimson shadows inside the inner gorge.',
+  },
+  {
+    name: 'Monument Valley & Red Rock Buttes',
+    category: 'Canyon',
+    lat: 36.998,
+    lon: -110.098,
+    litAtNight: false,
+    summary: 'Iconic sandstone mittens and mesas rise straight out of the desert floor along the Utah–Arizona border.',
+    photographyTip: 'Scan the red desert plateau for tall isolated shadows stretching across the valley.',
+  },
+  {
+    name: 'Mount Rainier & Cascade Volcanoes',
+    category: 'Mountain',
+    lat: 46.8523,
+    lon: -121.7603,
+    litAtNight: false,
+    summary: 'Glacier-draped 14,411 ft Mount Rainier towers above Puget Sound and the Cascade Range on Pacific Northwest departures and arrivals.',
+    photographyTip: 'Often rises cleanly above low coastal marine decks — look slightly above the horizon.',
+  },
+  {
+    name: 'Washington DC National Mall & Potomac',
+    category: 'Monument',
+    lat: 38.8895,
+    lon: -77.0353,
+    litAtNight: true,
+    summary: 'The Washington Monument, Lincoln Memorial, and Capitol dome line up cleanly along the curving Potomac River.',
+    photographyTip: 'Best seen below 5,000 ft on Potomac River visual approaches.',
+  },
+  {
+    name: 'Boston Harbor & Cape Cod',
+    category: 'Coastline',
+    lat: 42.345,
+    lon: -70.96,
+    litAtNight: true,
+    summary: 'Harbor islands, downtown Boston piers, and the sweeping hook of Cape Cod stretch into Massachusetts Bay.',
+    photographyTip: 'Clear coastal sightlines appear immediately during climb-out over the harbor.',
+  },
+  {
+    name: 'Miami Beach & Biscayne Bay',
+    category: 'Coastline',
+    lat: 25.7907,
+    lon: -80.13,
+    litAtNight: true,
+    summary: 'Turquoise shallow sandbars, barrier islands, and glowing beachfront high-rises line South Florida’s Atlantic coast.',
+    photographyTip: 'Midday sun turns Biscayne Bay and the Florida Keys reefs bright aquamarine.',
+  },
+  {
+    name: 'Southern Greenland Ice Sheet & Fjords',
+    category: 'Glacier',
+    lat: 61.2,
+    lon: -45.5,
+    litAtNight: false,
+    summary: 'Jagged dark coastal peaks give way to the blinding-white Greenland icecap and iceberg-filled fjords on transatlantic crossings.',
+    photographyTip: 'Sunglasses or a polarizer helps cut glare off the bright glacier sheet.',
+  },
+  {
+    name: 'Swiss Alps & Mont Blanc Massif',
+    category: 'Mountain',
+    lat: 46.02,
+    lon: 7.75,
+    litAtNight: false,
+    summary: 'Snow-covered Alpine ridges, glacial valleys, and sharp Matterhorn-style peaks span the heart of Europe.',
+    photographyTip: 'Sit forward of the wing for crisp high-altitude ridge profiles.',
+  },
+  {
+    name: 'Mount Fuji & Suruga Bay',
+    category: 'Volcano',
+    lat: 35.3606,
+    lon: 138.7274,
+    litAtNight: false,
+    summary: 'Japan’s symmetrical snow-capped volcanic cone rises dramatically beside Suruga Bay on Tokyo approaches and departures.',
+    photographyTip: 'Morning flights offer the clearest air before afternoon clouds build around the summit.',
   },
   {
     name: 'Niagara Falls & Lake Erie Gorge',
@@ -359,7 +458,7 @@ export function buildRouteGuideFlight(params: {
         !item.lm.name.toLowerCase().includes(d.city.toLowerCase())
     )
     .sort((a, b) => a.distDeg - b.distDeg)
-    .slice(0, 2);
+    .slice(0, 6);
 
   const midLat = (o.lat + d.lat) / 2;
   const midLon = (o.lon + d.lon) / 2;
@@ -403,15 +502,20 @@ export function buildRouteGuideFlight(params: {
           },
         ];
 
+  const climbFrac = Math.min(0.08, Math.max(0.008, 12 / Math.max(25, miles)));
+  const arrivalFrac = Math.max(0.92, Math.min(0.992, 1 - 12 / Math.max(25, miles)));
+  const climbPct = Math.max(2, Math.round(climbFrac * 100));
+  const arrivalPct = Math.min(98, Math.round(arrivalFrac * 100));
+
   const climbPoi: ScenicPOI = {
     id: `poi-climb-${Date.now()}`,
     name: climbSpec.name,
     category: climbSpec.category,
     side: climbSpec.side,
-    lat: o.lat + (d.lat - o.lat) * 0.08,
-    lon: o.lon + (d.lon - o.lon) * 0.08,
-    progressPct: 8,
-    etaMinutes: Math.max(4, Math.round(mins * 0.08)),
+    lat: o.lat + (d.lat - o.lat) * climbFrac,
+    lon: o.lon + (d.lon - o.lon) * climbFrac,
+    progressPct: climbPct,
+    etaMinutes: Math.max(3, Math.round(mins * climbFrac)),
     visibilityWindowMin: 5,
     distanceNm: 6,
     litAtNight: climbSpec.litAtNight,
@@ -425,10 +529,10 @@ export function buildRouteGuideFlight(params: {
     name: arrivalSpec.name,
     category: arrivalSpec.category,
     side: arrivalSpec.side,
-    lat: o.lat + (d.lat - o.lat) * 0.92,
-    lon: o.lon + (d.lon - o.lon) * 0.92,
-    progressPct: 92,
-    etaMinutes: Math.max(10, Math.round(mins * 0.92)),
+    lat: o.lat + (d.lat - o.lat) * arrivalFrac,
+    lon: o.lon + (d.lon - o.lon) * arrivalFrac,
+    progressPct: arrivalPct,
+    etaMinutes: Math.max(10, Math.round(mins * arrivalFrac)),
     visibilityWindowMin: 5,
     distanceNm: 5,
     litAtNight: arrivalSpec.litAtNight,

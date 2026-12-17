@@ -1221,10 +1221,10 @@ export default function App() {
               style={isWideScreen ? undefined : { bottom: `calc(${controlsBottomOffset} + 56px)` }}
               className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[76px] z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
                   <div
-                    className={`text-[11px] font-semibold ${
+                    className={`text-[11px] font-semibold truncate ${
                       selectedPoi.side === 'LEFT'
                         ? 'text-[#0A84FF]'
                         : selectedPoi.side === 'RIGHT'
@@ -1237,56 +1237,57 @@ export default function App() {
                       : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`}{' '}
                     · {formatWhenToLook(selectedPoi.etaMinutes, activeFlight.durationMinutes, selectedPoi.distanceNm)}
                   </div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />
-                    <h3 className="text-sm font-bold text-white truncate">
-                      {selectedPoi.name}
-                    </h3>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {totalPois > 1 && (
+                      <div className="flex items-center gap-0.5 bg-white/[0.06] rounded-full px-1 py-0.5 mr-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleStepPoi(-1)}
+                          aria-label="Previous landmark"
+                          className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <span className="text-[10px] font-mono-tabular text-white/65 px-0.5">
+                          {poiIdx + 1}/{totalPois}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleStepPoi(1)}
+                          aria-label="Next landmark"
+                          className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                    <a
+                      href={getPoiGoogleSearchUrl(selectedPoi)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Search Google for ${selectedPoi.name}`}
+                      title={`Learn more about ${selectedPoi.name}`}
+                      className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPoiId(null)}
+                      aria-label="Close landmark card"
+                      className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  {totalPois > 1 && (
-                    <div className="flex items-center gap-0.5 bg-white/[0.06] rounded-full px-1 py-0.5 mr-0.5">
-                      <button
-                        type="button"
-                        onClick={() => handleStepPoi(-1)}
-                        aria-label="Previous landmark"
-                        className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <span className="text-[10px] font-mono-tabular text-white/65 px-0.5">
-                        {poiIdx + 1}/{totalPois}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleStepPoi(1)}
-                        aria-label="Next landmark"
-                        className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                  <a
-                    href={getPoiGoogleSearchUrl(selectedPoi)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Search Google for ${selectedPoi.name}`}
-                    title={`Learn more about ${selectedPoi.name}`}
-                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPoiId(null)}
-                    aria-label="Close landmark card"
-                    className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                <div className="flex items-center gap-2 min-w-0">
+                  <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />
+                  <h3 className="text-[15px] font-bold text-white leading-snug line-clamp-2">
+                    {selectedPoi.name}
+                  </h3>
                 </div>
               </div>
 

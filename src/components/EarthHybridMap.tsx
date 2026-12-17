@@ -438,26 +438,26 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const allTracks = tracksByIdRef.current;
       const allFlights = flightsRef.current;
 
-      const others = curActive
-        ? allFlights.filter((f) => f.id !== curActive.id)
-        : allFlights;
-
+      // On Passport / Home globe (no flight selected), draw glowing dotted lines for ALL flights.
+      // When one flight IS selected, isolate ONLY that flight cleanly.
       let inactiveD = '';
-      for (const f of others) {
-        const c = allTracks[f.id] ?? [];
-        if (c.length >= 2) {
-          inactiveD += projectToD(map, c, is3DGlobe);
+      if (!curActive) {
+        for (const f of allFlights) {
+          const c = allTracks[f.id] ?? [];
+          if (c.length >= 2) {
+            inactiveD += projectToD(map, c, is3DGlobe);
+          }
         }
       }
 
       if (svgInactiveGlowRef.current) {
         svgInactiveGlowRef.current.setAttribute('d', inactiveD);
-        svgInactiveGlowRef.current.setAttribute('opacity', curActive ? '0.12' : '0.38');
+        svgInactiveGlowRef.current.setAttribute('opacity', curActive ? '0' : '0.35');
       }
       if (svgInactiveLineRef.current) {
         svgInactiveLineRef.current.setAttribute('d', inactiveD);
-        svgInactiveLineRef.current.setAttribute('opacity', curActive ? '0.28' : '0.92');
-        svgInactiveLineRef.current.setAttribute('stroke-width', curActive ? '1.6' : '2.8');
+        svgInactiveLineRef.current.setAttribute('opacity', curActive ? '0' : '0.92');
+        svgInactiveLineRef.current.setAttribute('stroke-width', '2.6');
       }
 
       if (!curActive) {
@@ -1327,9 +1327,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           ref={svgInactiveLineRef}
           fill="none"
           stroke="#60A5FA"
-          strokeWidth="2.8"
-          strokeLinecap="round"
+          strokeWidth="2.6"
+          strokeLinecap="butt"
           strokeLinejoin="round"
+          strokeDasharray="6 6"
           opacity="0.92"
         />
         {/* Active flight dotted ahead path */}
