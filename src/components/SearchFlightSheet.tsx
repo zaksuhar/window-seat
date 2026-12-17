@@ -1,0 +1,745 @@
+import React, { useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  X,
+  Search,
+  Loader2,
+  AlertCircle,
+  ArrowRight,
+  ArrowLeftRight,
+  ChevronDown,
+  Mail,
+  Plus,
+  LogOut,
+  CheckCircle2,
+  MapPin,
+  Sun,
+  Moon,
+  Sunset,
+} from 'lucide-react';
+import type { AirportInfo, FlightRecord } from '../types/flight';
+import { findAirport, searchAirports } from '../data/airports';
+import { buildRouteGuideFlight } from '../utils/routePlanner';
+import { fetchLiveFlightTelemetry } from '../utils/liveTelemetry';
+import {
+  buildOfflineFallbackWeather,
+  computeRouteSunGlare,
+  getGroundViewConfidence,
+  summarizeFlightWeather,
+} from '../utils/visibility';
+import type { DockDetent } from './FlightDetailSheet';
+import { GoogleSignInButton } from './GoogleSignInButton';
+import { scanGmailForFlights, type ExtractedGmailFlight } from '../utils/gmailScanner';
+
+interface SearchFlightSheetProps {
+  dockDetent: DockDetent;
+  isOffline: boolean;
+  gmailUser: User | null;
+  gmailToken: string | null;
+  isConnectingGmail: boolean;
+  gmailAuthError: string | null;
+  onConnectGmail: () => Promise<string | null>;
+  onDisconnectGmail: () => Promise<void>;
+  onGmailTokenExpired: () => void;
+  onAddFlight: (flight: FlightRecord) => void;
+  onExpandToHalf: () => void;
+  onClose: () => void;
+}
+
+const POPULAR_ROUTES = [
+  { label: 'LGA → MKE', origin: 'LGA', dest: 'MKE' },
+  { label: 'OGG → ITO', origin: 'OGG', dest: 'ITO' },
+  { label: 'HNL → JFK', origin: 'HNL', dest: 'JFK' },
+  { label: 'SFO → NRT', origin: 'SFO', dest: 'NRT' },
+  { label: 'SEA → ANC', origin: 'SEA', dest: 'ANC' },
+  { label: 'JFK → ZRH', origin: 'JFK', dest: 'ZRH' },
+];
+
+export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
+  dockDetent,
+  isOffline,
+  gmailUser,
+  gmailToken,
+  isConnectingGmail,
+  gmailAuthError,
+  onConnectGmail,
+  onDisconnectGmail,
+  onGmailTokenExpired,
+  onAddFlight,
+  onExpandToHalf,
+  onClose,
+}) => {
+  const [originQuery, setOriginQuery] = useState('');
+  const [destinationQuery, setDestinationQuery] = useState('');
+  const [showOriginAc, setShowOriginAc] = useState(false);
+  const [showDestAc, setShowDestAc] = useState(false);
+
+  const [showOptional, setShowOptional] = useState(false);
+  const [flightNumber, setFlightNumber] = useState('');
+  const [seatInput, setSeatInput] = useState('');
+  const [departureDate, setDepartureDate] = useState('');
+  const [departureTime, setDepartureTime] = useState('12:30');
+  const [previewSunPref, setPreviewSunPref] = useState<'shade' | 'sun'>('shade');
+
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [scanningGmail, setScanningGmail] = useState(false);
+  const [gmailError, setGmailError] = useState<string | null>(null);
+  const [gmailResults, setGmailResults] = useState<ExtractedGmailFlight[] | null>(null);
+  const [scannedCount, setScannedCount] = useState<number>(0);
+  const [importingGmailId, setImportingGmailId] = useState<string | null>(null);
+
+  const originSuggestions = useMemo(() => searchAirports(originQuery, 5), [originQuery]);
+  const destSuggestions = useMemo(() => searchAirports(destinationQuery, 5), [destinationQuery]);
+
+  const instantPreview = useMemo(() => {
+    const o = findAirport(originQuery);
+    const d = findAirport(destinationQuery);
+    if (!o || !d || o.iata === d.iata) return null;
+    const previewFlight = buildRouteGuideFlight({
+      originQuery: o.iata,
+      destinationQuery: d.iata,
+      departureDate: departureDate || undefined,
+      departureTime,
+    });
+    const glare = computeRouteSunGlare(previewFlight);
+    const weather = buildOfflineFallbackWeather(previewFlight);
+    const conditions = summarizeFlightWeather(previewFlight, weather, 50);
+    const groundView = getGroundViewConfidence(weather.midpoint.cloudCoverPct);
+    const bestSide = glare.isFullNight
+      ? previewFlight.aiOverview.recommendedSide
+      : previewSunPref === 'sun'
+      ? glare.sunSide
+      : glare.shadeSide;
+    return {
+      flight: previewFlight,
+      glare,
+      conditions,
+      groundView,
+      bestSide,
+    };
+  }, [originQuery, destinationQuery, departureDate, departureTime, previewSunPref]);
+
+  const handleSelectAirport = (field: 'origin' | 'destination', airport: AirportInfo) => {
+    const formatted = `${airport.iata} · ${airport.city}`;
+    if (field === 'origin') {
+      setOriginQuery(formatted);
+      setShowOriginAc(false);
+    } else {
+      setDestinationQuery(formatted);
+      setShowDestAc(false);
+    }
+    setErrorMsg(null);
+  };
+
+  const handleSwapAirports = () => {
+    const prevOrigin = originQuery;
+    setOriginQuery(destinationQuery);
+    setDestinationQuery(prevOrigin);
+    setErrorMsg(null);
+  };
+
+  const createFlightFromParams = async (params: {
+    flightNumber?: string;
+    originQuery: string;
+    destinationQuery: string;
+    departureDate?: string;
+    departureTime?: string;
+    seatCode?: string;
+    bookingCode?: string;
+  }) => {
+    const flight = buildRouteGuideFlight(params);
+    const trimmedNo = (params.flightNumber || '').trim().toUpperCase();
+
+    if (!isOffline && trimmedNo) {
+      const live = await fetchLiveFlightTelemetry(trimmedNo, isOffline);
+      if (live && live.isAirborne) {
+        flight.status = 'In Flight';
+        if (live.altitudeFt > 1000) {
+          flight.cruiseAltitudeFt = Math.max(flight.cruiseAltitudeFt, live.altitudeFt);
+        }
+        if (live.groundSpeedMph > 120) {
+          flight.cruiseSpeedMph = live.groundSpeedMph;
+        }
+      }
+    }
+
+    onAddFlight(flight);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const hasAirports = Boolean(originQuery.trim() && destinationQuery.trim());
+    const hasFlightNo = Boolean(flightNumber.trim());
+
+    if (!hasAirports && !hasFlightNo) {
+      setErrorMsg('Choose both a From and To airport (or enter a flight number).');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await createFlightFromParams({
+        flightNumber,
+        originQuery,
+        destinationQuery,
+        departureDate,
+        departureTime,
+        seatCode: seatInput,
+      });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to build route guide.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleScanGmail = async () => {
+    setGmailError(null);
+    let token = gmailToken;
+    if (!token) {
+      token = await onConnectGmail();
+      if (!token) return;
+    }
+
+    onExpandToHalf();
+    setScanningGmail(true);
+    try {
+      const { flights: found, scannedMessagesCount } = await scanGmailForFlights(token);
+      setGmailResults(found);
+      setScannedCount(scannedMessagesCount);
+    } catch (err: unknown) {
+      if (err instanceof Error && err.message === 'GMAIL_AUTH_EXPIRED') {
+        onGmailTokenExpired();
+        setGmailError('Google session expired. Sign in again to scan Gmail.');
+      } else {
+        setGmailError(err instanceof Error ? err.message : 'Could not scan Gmail inbox.');
+      }
+    } finally {
+      setScanningGmail(false);
+    }
+  };
+
+  const handleImportGmailFlight = async (item: ExtractedGmailFlight) => {
+    setGmailError(null);
+    setImportingGmailId(item.id);
+    try {
+      await createFlightFromParams({
+        flightNumber: item.flightNumber,
+        originQuery: item.originQuery,
+        destinationQuery: item.destinationQuery,
+        departureDate: item.departureDate || departureDate,
+        seatCode: item.seatCode,
+        bookingCode: item.bookingCode,
+      });
+    } catch (err: unknown) {
+      setGmailError(err instanceof Error ? err.message : 'Could not add flight from Gmail.');
+    } finally {
+      setImportingGmailId(null);
+    }
+  };
+
+  // DOCK STATE 1: Smallest Pill (~74px)
+  if (dockDetent === 'pill') {
+    return (
+      <div
+        onClick={onExpandToHalf}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onExpandToHalf();
+          }
+        }}
+        className="h-full px-4 flex items-center justify-between gap-3 cursor-pointer select-none"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-full bg-white/[0.12] flex items-center justify-center text-white shrink-0">
+            <Search className="w-[18px] h-[18px]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[16px] font-bold text-white tracking-tight leading-tight truncate">
+              Explore Routes
+            </div>
+            <div className="text-[12px] font-medium text-white/55 truncate mt-0.5">
+              Search From &amp; To airports
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-label="Close search"
+          className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white transition shrink-0"
+        >
+          <X className="w-[18px] h-[18px]" />
+        </button>
+      </div>
+    );
+  }
+
+  // DOCK STATES 2 & 3: Half & Full
+  return (
+    <div className="flex flex-col h-full bg-transparent overflow-hidden">
+      <div className="flex items-center justify-between px-5 pt-0.5 pb-3 border-b border-white/[0.08]">
+        <div>
+          <h1 className="text-[24px] font-bold tracking-tight text-white leading-tight">
+            Explore Routes
+          </h1>
+          <p className="text-[12px] text-white/55 mt-0.5">
+            Find the best window seat &amp; sights for any flight path
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close search"
+          className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll p-4 space-y-4">
+        {/* PRIMARY: Route Search (From -> To front and center) */}
+        <form
+          onSubmit={handleSubmit}
+          className="ios-glass-card rounded-[22px] p-4 space-y-3.5 min-w-0 max-w-full overflow-visible"
+        >
+          <div className="flex items-stretch gap-2 min-w-0">
+            {/* From Input + Autocomplete */}
+            <div className="flex-1 min-w-0 relative">
+              <label className="block text-xs font-medium text-white/75 mb-1.5 truncate">
+                From Airport / City
+              </label>
+              <input
+                type="text"
+                value={originQuery}
+                onFocus={() => setShowOriginAc(true)}
+                onBlur={() => window.setTimeout(() => setShowOriginAc(false), 120)}
+                onChange={(e) => {
+                  setOriginQuery(e.target.value);
+                  setShowOriginAc(true);
+                  setErrorMsg(null);
+                }}
+                placeholder="e.g. LGA or New York"
+                autoComplete="off"
+                className="block w-full min-w-0 box-border min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
+              />
+              {showOriginAc && originSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
+                  {originSuggestions.map((a) => (
+                    <button
+                      key={a.iata}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectAirport('origin', a);
+                      }}
+                      className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {a.city} <span className="text-white/50 font-normal">· {a.name}</span>
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular text-[11px] font-bold text-[#0A84FF] shrink-0">
+                        {a.iata}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Swap Airports Button */}
+            <div className="flex items-end pb-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleSwapAirports}
+                aria-label="Swap origin and destination airports"
+                title="Swap airports"
+                className="w-10 h-[44px] rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 flex items-center justify-center text-white/80 active:scale-95 transition"
+              >
+                <ArrowLeftRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* To Input + Autocomplete */}
+            <div className="flex-1 min-w-0 relative">
+              <label className="block text-xs font-medium text-white/75 mb-1.5 truncate">
+                To Airport / City
+              </label>
+              <input
+                type="text"
+                value={destinationQuery}
+                onFocus={() => setShowDestAc(true)}
+                onBlur={() => window.setTimeout(() => setShowDestAc(false), 120)}
+                onChange={(e) => {
+                  setDestinationQuery(e.target.value);
+                  setShowDestAc(true);
+                  setErrorMsg(null);
+                }}
+                placeholder="e.g. MKE or Milwaukee"
+                autoComplete="off"
+                className="block w-full min-w-0 box-border min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
+              />
+              {showDestAc && destSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
+                  {destSuggestions.map((a) => (
+                    <button
+                      key={a.iata}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectAirport('destination', a);
+                      }}
+                      className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {a.city} <span className="text-white/50 font-normal">· {a.name}</span>
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular text-[11px] font-bold text-[#0A84FF] shrink-0">
+                        {a.iata}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Time of Day Window (Drives Sun Glare, Golden Hour & Night Visibility) */}
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-white/50 mb-1.5">Departure Window (for Sun &amp; Lighting)</div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { time: '08:00', label: 'Morning', icon: Sun },
+                  { time: '12:30', label: 'Midday', icon: Sun },
+                  { time: '17:30', label: 'Sunset', icon: Sunset },
+                  { time: '22:00', label: 'Night', icon: Moon },
+                ] as const
+              ).map((slot) => {
+                const Icon = slot.icon;
+                const active = departureTime === slot.time;
+                return (
+                  <button
+                    key={slot.time}
+                    type="button"
+                    onClick={() => setDepartureTime(slot.time)}
+                    className={`min-h-[36px] px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
+                      active
+                        ? 'bg-white text-black border-white'
+                        : 'bg-white/[0.06] text-white/70 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3 h-3 shrink-0" />
+                    <span>{slot.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Instant Window Seat & Sun/Lighting Preview */}
+          {instantPreview && (
+            <div className="rounded-2xl bg-white/[0.05] border border-white/15 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#30D158]">
+                    Best Window Pick
+                  </div>
+                  <div className="text-sm font-bold text-white">
+                    {instantPreview.bestSide === 'LEFT'
+                      ? 'Left Window (Seat A)'
+                      : 'Right Window (Seat F/K)'}
+                  </div>
+                </div>
+                {!instantPreview.glare.isFullNight && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewSunPref((p) => (p === 'shade' ? 'sun' : 'shade'))
+                    }
+                    className="px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-[10px] font-semibold text-white transition"
+                  >
+                    {previewSunPref === 'shade' ? 'Prefer Shade' : 'Prefer Sun'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-white/75">
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.08] font-mono-tabular">
+                  {instantPreview.glare.isFullNight
+                    ? 'Night · 0% glare'
+                    : `Sun L ${instantPreview.glare.leftSunPct}% · R ${instantPreview.glare.rightSunPct}%`}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">
+                  {instantPreview.glare.solarEventLabel}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">
+                  {instantPreview.groundView.label}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">
+                  {instantPreview.flight.pois.length} sights
+                </span>
+              </div>
+              <p className="text-[11px] text-white/60 leading-snug">
+                {instantPreview.flight.aiOverview.recommendationReason}
+              </p>
+            </div>
+          )}
+
+          {/* Popular Routes Quick Picks */}
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-white/50 mb-1.5">Popular Routes</div>
+            <div className="flex flex-wrap gap-1.5">
+              {POPULAR_ROUTES.map((r) => (
+                <button
+                  key={r.label}
+                  type="button"
+                  onClick={() => {
+                    setOriginQuery(r.origin);
+                    setDestinationQuery(r.dest);
+                    setFlightNumber('');
+                    setErrorMsg(null);
+                  }}
+                  className="min-h-[34px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-medium text-white transition whitespace-nowrap shrink-0"
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Optional Flight #, Seat & Date Accordion */}
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowOptional((v) => !v)}
+              className="w-full flex items-center justify-between py-1.5 text-xs font-medium text-white/60 hover:text-white transition"
+            >
+              <span>Flight #, seat &amp; date (optional)</span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform ${showOptional ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {showOptional && (
+              <div className="mt-2 space-y-3 pt-2 border-t border-white/[0.08]">
+                <div className="grid grid-cols-2 gap-3 min-w-0">
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
+                      Flight # (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={flightNumber}
+                      onChange={(e) => setFlightNumber(e.target.value)}
+                      placeholder="e.g. DL 650"
+                      className="block w-full min-w-0 box-border min-h-[40px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF] font-mono-tabular uppercase"
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
+                      Window Seat (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={seatInput}
+                      onChange={(e) => setSeatInput(e.target.value)}
+                      placeholder="e.g. 14A"
+                      className="block w-full min-w-0 box-border min-h-[40px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF] font-mono-tabular uppercase"
+                    />
+                  </div>
+                </div>
+
+                <div className="min-w-0 max-w-full">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-medium text-white/65">
+                      Date (Optional — defaults to today)
+                    </label>
+                    {departureDate && (
+                      <button
+                        type="button"
+                        onClick={() => setDepartureDate('')}
+                        className="text-[11px] text-[#0A84FF] hover:underline"
+                      >
+                        Any date
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="date"
+                    value={departureDate}
+                    onChange={(e) => setDepartureDate(e.target.value)}
+                    className="block w-full min-w-0 max-w-full box-border appearance-none min-h-[40px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white focus:outline-none focus:border-[#0A84FF] tabular-nums [color-scheme:dark]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {errorMsg && (
+            <div className="flex items-start gap-2.5 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full min-h-[46px] rounded-full bg-[#0A84FF] hover:bg-[#3399FF] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Building Route Guide...</span>
+              </>
+            ) : (
+              <>
+                <MapPin className="w-4 h-4" />
+                <span>Preview Window Seat Guide</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
+          </button>
+        </form>
+
+        {/* SECONDARY: Import Booked Flights from Gmail (Placed neatly below primary search) */}
+        <section className="ios-glass-card rounded-[22px] p-4 space-y-3 min-w-0 max-w-full overflow-hidden">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white/[0.08] text-white flex items-center justify-center shrink-0">
+                <Mail className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-white">Have a Booked Flight? Sync from Gmail</h2>
+                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
+                  {gmailToken && gmailUser?.email
+                    ? `Signed in as ${gmailUser.email}`
+                    : 'Optional: pull upcoming flight confirmations straight from your inbox.'}
+                </p>
+              </div>
+            </div>
+
+            {gmailToken && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGmailResults(null);
+                  setGmailError(null);
+                  onDisconnectGmail();
+                }}
+                aria-label="Sign out of Gmail"
+                className="min-w-[36px] min-h-[36px] rounded-full bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white/70 shrink-0"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {!gmailToken ? (
+            <GoogleSignInButton
+              onClick={handleScanGmail}
+              loading={isConnectingGmail}
+              label="Import from Gmail"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={handleScanGmail}
+              disabled={scanningGmail}
+              className="w-full min-h-[42px] rounded-full bg-white/[0.12] hover:bg-white/[0.2] disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
+            >
+              {scanningGmail ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Scanning Gmail Confirmations...</span>
+                </>
+              ) : (
+                <>
+                  <Mail className="w-4 h-4" />
+                  <span>Scan Gmail Confirmations</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {(gmailAuthError || gmailError) && (
+            <div className="flex items-start gap-2 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span>{gmailError || gmailAuthError}</span>
+            </div>
+          )}
+
+          {gmailResults !== null && (
+            <div className="space-y-2 pt-1">
+              {gmailResults.length === 0 ? (
+                <div className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs text-white/60">
+                  Checked {scannedCount} recent messages — no airline itineraries found.
+                </div>
+              ) : (
+                gmailResults.map((item) => {
+                  const isAdding = importingGmailId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-2xl bg-white/[0.06] border border-white/[0.1] flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold text-white font-mono-tabular">
+                            {item.flightNumber}
+                          </span>
+                          <span className="text-xs font-semibold text-white/80">
+                            {item.originQuery} → {item.destinationQuery}
+                          </span>
+                          {item.seatCode && (
+                            <span className="text-[11px] font-medium text-[#30D158] flex items-center gap-0.5">
+                              <CheckCircle2 className="w-3 h-3" />
+                              {item.seatCode}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-white/55 truncate mt-0.5">
+                          {item.departureDate} · {item.emailSubject}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleImportGmailFlight(item)}
+                        disabled={isAdding}
+                        className="min-h-[38px] px-3.5 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1 shrink-0 transition"
+                      >
+                        {isAdding ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5" />
+                        )}
+                        <span>Add</span>
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+};

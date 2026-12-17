@@ -1,0 +1,582 @@
+import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
+import { PRESET_FLIGHTS } from '../data/presetFlights';
+import { AIRPORTS, findAirport } from '../data/airports';
+
+export function haversineMiles(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 3958.8;
+  const toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad;
+  const dLon = (lon2 - lon1) * toRad;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+}
+
+export function initialBearingDeg(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = Math.PI / 180;
+  const phi1 = lat1 * toRad;
+  const phi2 = lat2 * toRad;
+  const dLambda = (lon2 - lon1) * toRad;
+  const y = Math.sin(dLambda) * Math.cos(phi2);
+  const x =
+    Math.cos(phi1) * Math.sin(phi2) -
+    Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+export function parseSeatCode(raw: string): FlightRecord['seat'] {
+  const clean = raw.trim().toUpperCase();
+  if (!clean) return null;
+  const match = clean.match(/^(\d{1,2})([A-K])$/);
+  if (!match) return null;
+  const row = Number(match[1]);
+  const letter = match[2];
+  const side: 'LEFT' | 'RIGHT' = ['A', 'B', 'C'].includes(letter) ? 'LEFT' : 'RIGHT';
+  return {
+    code: `${row}${letter}`,
+    side,
+    row,
+    letter,
+    confirmedBeforeTakeoff: true,
+  };
+}
+
+interface CorridorLandmarkSpec {
+  name: string;
+  category: ScenicPOI['category'];
+  lat: number;
+  lon: number;
+  litAtNight: boolean;
+  summary: string;
+  photographyTip: string;
+}
+
+const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
+  {
+    name: 'Manhattan Skyline & Hudson River',
+    category: 'Skyline',
+    lat: 40.758,
+    lon: -73.9855,
+    litAtNight: true,
+    summary: 'Midtown towers, Central Park, and the Hudson River bridges align clearly shortly after takeoff or before final approach.',
+    photographyTip: 'Use rows ahead of the wing for an unobstructed vertical cityscape.',
+  },
+  {
+    name: 'Niagara Falls & Lake Erie Gorge',
+    category: 'Waterway',
+    lat: 43.0828,
+    lon: -79.0742,
+    litAtNight: true,
+    summary: 'Where Lake Erie narrows into the Niagara River, Horseshoe and American Falls carve a white spray notch in clear weather—and glow floodlit after dark.',
+    photographyTip: 'Scan the narrow river bend connecting the two eastern Great Lakes.',
+  },
+  {
+    name: 'Detroit & Windsor Riverfront',
+    category: 'Skyline',
+    lat: 42.3314,
+    lon: -83.0458,
+    litAtNight: true,
+    summary: 'Twin downtown riverfronts and the Ambassador Bridge straddle the curving Detroit River corridor between Lakes Erie and Huron.',
+    photographyTip: 'Look straight down-side as the shoreline curve enters Michigan.',
+  },
+  {
+    name: 'Lake Michigan & Chicago Shoreline',
+    category: 'Skyline',
+    lat: 41.8827,
+    lon: -87.6233,
+    litAtNight: true,
+    summary: 'Chicago’s lakefront high-rises trace the turquoise-to-deep-blue shallows along southern Lake Michigan.',
+    photographyTip: 'Glance along the straight waterfront edge where urban blocks meet open water.',
+  },
+  {
+    name: 'Milwaukee Harbor & Hoan Bridge',
+    category: 'Coastline',
+    lat: 43.025,
+    lon: -87.895,
+    litAtNight: true,
+    summary: 'Descending off Lake Michigan opens clear views of Milwaukee’s harbor breakwater, the Art Museum’s white wings, and the Hoan Bridge.',
+    photographyTip: 'Waterfront landmarks appear crispest below 10,000 ft on final.',
+  },
+  {
+    name: 'Rocky Mountain Front Range',
+    category: 'Mountain',
+    lat: 39.8,
+    lon: -105.65,
+    litAtNight: false,
+    summary: 'Snow-dusted fourteeners rise abruptly out of the western Great Plains along the Continental Divide.',
+    photographyTip: 'Morning and late-afternoon light carves deep relief into eastern ridges.',
+  },
+  {
+    name: 'Sierra Nevada & Lake Tahoe',
+    category: 'Mountain',
+    lat: 39.0968,
+    lon: -120.0324,
+    litAtNight: false,
+    summary: 'Cobalt-blue Lake Tahoe sits cupped inside snow-lined Sierra granite peaks along transcontinental crossings.',
+    photographyTip: 'Look down gently during cruise; Tahoe’s deep blue stands out against surrounding snow.',
+  },
+  {
+    name: 'Golden Gate & San Francisco Bay',
+    category: 'Coastline',
+    lat: 37.8199,
+    lon: -122.4783,
+    litAtNight: true,
+    summary: 'Fog banks or bright blue Pacific surf sweep beneath the Golden Gate span and the Marin Headlands.',
+    photographyTip: 'Best framed during climb-out or descent below 18,000 ft.',
+  },
+  {
+    name: 'Cascade Volcanoes & Puget Sound',
+    category: 'Volcano',
+    lat: 46.8523,
+    lon: -121.7603,
+    litAtNight: false,
+    summary: 'Glacier-cloaked Mount Rainier and Puget Sound’s emerald islands dominate the Pacific Northwest horizon.',
+    photographyTip: 'Even above mid-level clouds, Mount Rainier’s summit cone pokes clean into sunlight.',
+  },
+  {
+    name: 'Inside Passage Fjords & Glaciers',
+    category: 'Glacier',
+    lat: 57.6,
+    lon: -134.8,
+    litAtNight: false,
+    summary: 'Tidewater glaciers, spruce-covered islands, and deep coastal fjords stretch endlessly beneath the Alaska corridor.',
+    photographyTip: 'Watch for milky blue glacial meltwater rivers winding into dark seawater.',
+  },
+  {
+    name: 'Aleutian Volcanic Arc',
+    category: 'Volcano',
+    lat: 53.89,
+    lon: -166.54,
+    litAtNight: false,
+    summary: 'Snow-ringed volcanic cones curve across the Bering Sea edge along North Pacific flights.',
+    photographyTip: 'On clear crossings, isolated smoking calderas stand out sharply above cloud decks.',
+  },
+  {
+    name: 'Mount Fuji & Tokyo Bay',
+    category: 'Volcano',
+    lat: 35.3606,
+    lon: 138.7274,
+    litAtNight: false,
+    summary: 'Japan’s iconic symmetrical cone rises above Suruga Bay just southwest of the Tokyo approach path.',
+    photographyTip: 'Clear winter mornings give crystal-sharp views of Fuji’s snow cap.',
+  },
+  {
+    name: 'Swiss Alps & Rhine Gorge',
+    category: 'Mountain',
+    lat: 46.8,
+    lon: 8.4,
+    litAtNight: false,
+    summary: 'Jagged glaciated Alpine ridges, turquoise valleys, and snowy passes unfold before descending into Central Europe.',
+    photographyTip: 'Sit forward of the wing edge to capture long valleys without wingtip blur.',
+  },
+  {
+    name: 'Irish Sea & Southern Coastline',
+    category: 'Coastline',
+    lat: 51.85,
+    lon: -4.9,
+    litAtNight: false,
+    summary: 'Green cliff headlands, tidal estuaries, and coastal villages announce landfall on North Atlantic crossings.',
+    photographyTip: 'Look early during descent when breaks open through Atlantic cloud layers.',
+  },
+  {
+    name: 'Florida Keys & Turquoise Shallows',
+    category: 'Island',
+    lat: 24.71,
+    lon: -81.09,
+    litAtNight: false,
+    summary: 'Shallow turquoise coral banks and slender island bridges arc southwestward from Biscayne Bay.',
+    photographyTip: 'Midday sunlight makes coral channels glow bright aquamarine.',
+  },
+];
+
+function pointToSegmentSide(
+  oLat: number,
+  oLon: number,
+  dLat: number,
+  dLon: number,
+  pLat: number,
+  pLon: number
+): { side: 'LEFT' | 'RIGHT' | 'BOTH'; progressPct: number; distDeg: number } {
+  const dx = dLon - oLon;
+  const dy = dLat - oLat;
+  const lenSq = dx * dx + dy * dy || 1;
+  const t = Math.max(0.05, Math.min(0.95, ((pLon - oLon) * dx + (pLat - oLat) * dy) / lenSq));
+  const projLon = oLon + t * dx;
+  const projLat = oLat + t * dy;
+  const distDeg = Math.hypot((pLat - projLat) * 1.15, (pLon - projLon) * Math.cos(((oLat + dLat) * Math.PI) / 360));
+  // Cross product (d - o) x (p - o): > 0 means left of track when facing d
+  const cross = dx * (pLat - oLat) - dy * (pLon - oLon);
+  const absOff = Math.abs(cross) / Math.sqrt(lenSq);
+  const side: 'LEFT' | 'RIGHT' | 'BOTH' = absOff < 0.12 ? 'BOTH' : cross > 0 ? 'LEFT' : 'RIGHT';
+  return { side, progressPct: Math.round(t * 100), distDeg };
+}
+
+function describeDepartureView(origin: AirportInfo, dest: AirportInfo, bearingDeg: number): {
+  name: string;
+  category: ScenicPOI['category'];
+  side: 'LEFT' | 'RIGHT' | 'BOTH';
+  litAtNight: boolean;
+  summary: string;
+  photographyTip: string;
+} {
+  if (['LGA', 'JFK', 'EWR'].includes(origin.iata)) {
+    const westbound = bearingDeg > 210 && bearingDeg < 340;
+    return {
+      name: `${origin.city} Skyline & Harbor Climb-Out`,
+      category: 'Skyline',
+      side: westbound ? 'LEFT' : 'RIGHT',
+      litAtNight: true,
+      summary: `Climbing out of ${origin.name} brings Manhattan’s skyline, the Hudson River, and harbor bridges into clear view.`,
+      photographyTip: 'Look out early just after takeoff turns before entering higher clouds.',
+    };
+  }
+  if (['HNL', 'OGG', 'KOA', 'ITO'].includes(origin.iata)) {
+    return {
+      name: `${origin.city} Coastline & Volcanic Ridges`,
+      category: 'Coastline',
+      side: bearingDeg < 180 ? 'RIGHT' : 'LEFT',
+      litAtNight: false,
+      summary: `Departing ${origin.city} reveals turquoise reef shelves, volcanic headlands, and white surf below the wing.`,
+      photographyTip: 'Keep your lens close to the window glass to minimize glare off the water.',
+    };
+  }
+  const coastalCities = ['San Francisco', 'Seattle', 'Miami', 'San Diego', 'Boston', 'Vancouver', 'Sydney', 'Reykjavik'];
+  const isCoastal = coastalCities.includes(origin.city);
+  return {
+    name: isCoastal ? `${origin.city} Waterfront & Bay Climb-Out` : `${origin.city} Metro Climb-Out`,
+    category: isCoastal ? 'Coastline' : 'Skyline',
+    side: bearingDeg >= 180 ? 'LEFT' : 'RIGHT',
+    litAtNight: !isCoastal,
+    summary: `Initial climb above ${origin.city} (${origin.iata}) opens views over downtown neighborhoods and the surrounding ${isCoastal ? 'harbor and coastline' : 'river and road network'} heading toward ${dest.city}.`,
+    photographyTip: 'Best seen in the first 8 minutes after wheels-up while climbing through lower altitudes.',
+  };
+}
+
+function describeArrivalView(origin: AirportInfo, dest: AirportInfo, bearingDeg: number): {
+  name: string;
+  category: ScenicPOI['category'];
+  side: 'LEFT' | 'RIGHT' | 'BOTH';
+  litAtNight: boolean;
+  summary: string;
+  photographyTip: string;
+} {
+  if (dest.iata === 'MKE') {
+    return {
+      name: 'Milwaukee Lakefront & Hoan Bridge Approach',
+      category: 'Coastline',
+      side: 'RIGHT',
+      litAtNight: true,
+      summary: `Approaching ${dest.city} from across Lake Michigan highlights downtown towers, the harbor breakwater, and the Hoan Bridge before touchdown.`,
+      photographyTip: 'Sit forward of the wing on final descent for clear lakefront and bridge angles.',
+    };
+  }
+  if (['LGA', 'JFK', 'EWR'].includes(dest.iata)) {
+    return {
+      name: 'Manhattan & New York Harbor Approach',
+      category: 'Skyline',
+      side: bearingDeg < 180 ? 'LEFT' : 'RIGHT',
+      litAtNight: true,
+      summary: `Descending into ${dest.name} frames New York Harbor bridges, Lower Manhattan, and Midtown across the skyline.`,
+      photographyTip: 'Keep your camera ready for final runway alignment turns below 8,000 ft.',
+    };
+  }
+  const lakeOrCoastal = ['Chicago', 'San Francisco', 'Seattle', 'Boston', 'Miami', 'Honolulu', 'Toronto', 'Tokyo', 'Sydney', 'San Diego'];
+  const waterApproach = lakeOrCoastal.includes(dest.city);
+  return {
+    name: waterApproach ? `${dest.city} Shoreline & City Approach` : `${dest.city} Basin & Final Approach`,
+    category: waterApproach ? 'Coastline' : 'Skyline',
+    side: bearingDeg >= 180 ? 'RIGHT' : 'LEFT',
+    litAtNight: !waterApproach || ['Chicago', 'Honolulu', 'Tokyo', 'Boston', 'Toronto'].includes(dest.city),
+    summary: `Descending toward ${dest.city} (${dest.iata}) from ${origin.city} reveals ${waterApproach ? 'shoreline bays, harbors, and' : 'regional landmarks and'} downtown landmarks before final landing.`,
+    photographyTip: 'Views sharpen below 12,000 ft during the final 10 minutes before landing.',
+  };
+}
+
+export function buildRouteGuideFlight(params: {
+  flightNumber?: string;
+  originQuery: string;
+  destinationQuery: string;
+  departureDate?: string;
+  departureTime?: string;
+  seatCode?: string;
+  bookingCode?: string;
+}): FlightRecord {
+  const o = findAirport(params.originQuery) ?? AIRPORTS[0];
+  const d = findAirport(params.destinationQuery) ?? AIRPORTS[8];
+  const trimmedFlightNo = (params.flightNumber || '').trim().toUpperCase();
+  const hasRealNo = Boolean(trimmedFlightNo);
+
+  // Check if user's search matches an exact preset flight (when no conflicting flight number given or exact match)
+  const matchingPreset = PRESET_FLIGHTS.find(
+    (p) =>
+      p.origin.iata === o.iata &&
+      p.destination.iata === d.iata &&
+      (!hasRealNo || p.flightNumber.replace(/\s+/g, '').toUpperCase() === trimmedFlightNo.replace(/\s+/g, ''))
+  );
+
+  if (matchingPreset) {
+    const userSeat = parseSeatCode(params.seatCode || '') ?? matchingPreset.seat;
+    if (hasRealNo) {
+      return {
+        ...matchingPreset,
+        id: `route-${Date.now()}`,
+        seat: userSeat,
+        bookingCode: params.bookingCode || matchingPreset.bookingCode,
+      };
+    }
+    return {
+      ...matchingPreset,
+      id: `preview-${Date.now()}`,
+      flightNumber: '',
+      airlineName: 'Route Preview',
+      isRoutePreview: true,
+      registration: undefined,
+      bookingCode: params.bookingCode || undefined,
+      seat: userSeat,
+    };
+  }
+
+  const miles = Math.max(45, haversineMiles(o.lat, o.lon, d.lat, d.lon));
+  const mins = Math.max(40, Math.round((miles / 490) * 60 + 22));
+  const cruiseAlt = miles < 250 ? 18000 : miles < 700 ? 31000 : 37000;
+  const bearing = initialBearingDeg(o.lat, o.lon, d.lat, d.lon);
+
+  const climbSpec = describeDepartureView(o, d, bearing);
+  const arrivalSpec = describeArrivalView(o, d, bearing);
+
+  // Find up to 2 curated real-world landmarks near the route path
+  const corridorHits = KNOWN_LANDMARKS.map((lm) => ({
+    lm,
+    ...pointToSegmentSide(o.lat, o.lon, d.lat, d.lon, lm.lat, lm.lon),
+  }))
+    .filter(
+      (item) =>
+        item.distDeg < (miles > 1500 ? 8.5 : 4.2) &&
+        item.progressPct >= 16 &&
+        item.progressPct <= 84 &&
+        !item.lm.name.toLowerCase().includes(o.city.toLowerCase()) &&
+        !item.lm.name.toLowerCase().includes(d.city.toLowerCase())
+    )
+    .sort((a, b) => a.distDeg - b.distDeg)
+    .slice(0, 2);
+
+  const midLat = (o.lat + d.lat) / 2;
+  const midLon = (o.lon + d.lon) / 2;
+
+  const enroutePois: ScenicPOI[] =
+    corridorHits.length > 0
+      ? corridorHits
+          .sort((a, b) => a.progressPct - b.progressPct)
+          .map((hit, idx) => ({
+            id: `poi-enroute-${idx}-${Date.now()}`,
+            name: hit.lm.name,
+            category: hit.lm.category,
+            side: hit.side,
+            lat: hit.lm.lat,
+            lon: hit.lm.lon,
+            progressPct: hit.progressPct,
+            etaMinutes: Math.max(8, Math.round((mins * hit.progressPct) / 100)),
+            visibilityWindowMin: 6,
+            distanceNm: Math.max(4, Math.round(hit.distDeg * 52)),
+            litAtNight: hit.lm.litAtNight,
+            summary: hit.lm.summary,
+            photographyTip: hit.lm.photographyTip,
+            sourceTag: 'Corridor Analysis' as const,
+          }))
+      : [
+          {
+            id: `poi-enroute-mid-${Date.now()}`,
+            name: `${o.city} to ${d.city} Mid-Route Crossing`,
+            category: Math.abs(midLat) > 55 ? 'Glacier' : 'Mountain',
+            side: bearing >= 180 ? 'RIGHT' : 'LEFT',
+            lat: midLat,
+            lon: midLon,
+            progressPct: 50,
+            etaMinutes: Math.round(mins * 0.5),
+            visibilityWindowMin: 8,
+            distanceNm: 15,
+            litAtNight: false,
+            summary: `Midway across this ${miles.toLocaleString()}-mile flight, cruise altitude near ${cruiseAlt.toLocaleString()} ft opens wide views across cloud layers and regional terrain.`,
+            photographyTip: 'Use seats ahead of the wing edge for wide, glare-free views toward the horizon.',
+            sourceTag: 'Corridor Analysis',
+          },
+        ];
+
+  const climbPoi: ScenicPOI = {
+    id: `poi-climb-${Date.now()}`,
+    name: climbSpec.name,
+    category: climbSpec.category,
+    side: climbSpec.side,
+    lat: o.lat + (d.lat - o.lat) * 0.08,
+    lon: o.lon + (d.lon - o.lon) * 0.08,
+    progressPct: 8,
+    etaMinutes: Math.max(4, Math.round(mins * 0.08)),
+    visibilityWindowMin: 5,
+    distanceNm: 6,
+    litAtNight: climbSpec.litAtNight,
+    summary: climbSpec.summary,
+    photographyTip: climbSpec.photographyTip,
+    sourceTag: 'Flighty Terrain',
+  };
+
+  const arrivalPoi: ScenicPOI = {
+    id: `poi-arrival-${Date.now()}`,
+    name: arrivalSpec.name,
+    category: arrivalSpec.category,
+    side: arrivalSpec.side,
+    lat: o.lat + (d.lat - o.lat) * 0.92,
+    lon: o.lon + (d.lon - o.lon) * 0.92,
+    progressPct: 92,
+    etaMinutes: Math.max(10, Math.round(mins * 0.92)),
+    visibilityWindowMin: 5,
+    distanceNm: 5,
+    litAtNight: arrivalSpec.litAtNight,
+    summary: arrivalSpec.summary,
+    photographyTip: arrivalSpec.photographyTip,
+    sourceTag: 'Flight Deck Scenic',
+  };
+
+  const pois: ScenicPOI[] = [climbPoi, ...enroutePois, arrivalPoi];
+
+  // Actionable Side Recommendation based on landmark distribution + glare geometry
+  const leftCount = pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH').length;
+  const rightCount = pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH').length;
+  const northernHemisphere = (o.lat + d.lat) / 2 >= 15;
+  const westbound = bearing > 200 && bearing < 340;
+  const eastbound = bearing > 20 && bearing < 160;
+
+  let recommendedSide: 'LEFT' | 'RIGHT';
+  let sunlightNote: string;
+  let recommendationReason: string;
+
+  if (rightCount > leftCount) {
+    recommendedSide = 'RIGHT';
+  } else if (leftCount > rightCount) {
+    recommendedSide = 'LEFT';
+  } else {
+    recommendedSide = northernHemisphere && westbound ? 'RIGHT' : 'LEFT';
+  }
+
+  if (northernHemisphere && westbound) {
+    sunlightNote =
+      'Heading west in the northern hemisphere keeps direct sun off the Right (F) windows while lighting up scenery ahead and north.';
+  } else if (northernHemisphere && eastbound) {
+    sunlightNote =
+      'Heading east in the northern hemisphere puts direct daytime glare on Right (F) windows, leaving Left (A) windows calmer and sharper.';
+  } else {
+    sunlightNote =
+      'Low sun angles shift along north-south headings — morning departures favor West-facing windows, while late afternoon favors East-facing seats.';
+  }
+
+  const bestSidePois = pois
+    .filter((p) => p.side === recommendedSide || p.side === 'BOTH')
+    .map((p) => p.name);
+
+  if (recommendedSide === 'RIGHT') {
+    recommendationReason = `${
+      bestSidePois.length > 0 ? bestSidePois.slice(0, 2).join(' and ') + ' line up on the right side' : 'More route sights face the right side'
+    }${westbound && northernHemisphere ? ', with softer northern lighting and less window glare.' : ', giving clearer approach angles.'}`;
+  } else {
+    recommendationReason = `${
+      bestSidePois.length > 0 ? bestSidePois.slice(0, 2).join(' and ') + ' favor the left side' : 'More route sights face the left side'
+    }${eastbound && northernHemisphere ? ', avoiding direct southern sun glare across the cabin.' : ', with cleaner sightlines from takeoff to approach.'}`;
+  }
+
+  const leftRating =
+    recommendedSide === 'LEFT'
+      ? Number(Math.min(9.2, 7.8 + leftCount * 0.4).toFixed(1))
+      : Number(Math.max(6.4, 6.9 + leftCount * 0.25).toFixed(1));
+  const rightRating =
+    recommendedSide === 'RIGHT'
+      ? Number(Math.min(9.2, 7.8 + rightCount * 0.4).toFixed(1))
+      : Number(Math.max(6.4, 6.9 + rightCount * 0.25).toFixed(1));
+
+  const leftNames = pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH').map((p) => p.name);
+  const rightNames = pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH').map((p) => p.name);
+
+  const leftSideSummary =
+    leftNames.length > 0
+      ? `Left seats (A) catch ${leftNames.join(' and ')} ${eastbound && northernHemisphere ? 'with low sun glare.' : 'along the climb and cruise.'}`
+      : `Left seats (A) offer calm horizon views and fewer reflections ${eastbound ? 'facing north away from midday sun.' : 'over open terrain.'}`;
+
+  const rightSideSummary =
+    rightNames.length > 0
+      ? `Right seats (F) frame ${rightNames.join(' and ')} ${westbound && northernHemisphere ? 'in soft, glare-free northern light.' : 'during cruise and final descent.'}`
+      : `Right seats (F) overlook sweeping skies and subtle approach turns heading into ${d.city}.`;
+
+  const waypoints = [
+    { lat: o.lat, lon: o.lon, label: o.iata },
+    ...pois.map((p) => ({ lat: p.lat, lon: p.lon, label: p.name.split(' ')[0] })),
+    { lat: d.lat, lon: d.lon, label: d.iata },
+  ];
+
+  const dateToUse = params.departureDate?.trim() || new Date().toISOString().slice(0, 10);
+  const timeToUse = params.departureTime?.trim() || '10:30';
+  const durationLabel = `${Math.floor(mins / 60)}h ${mins % 60}m`;
+
+  const airlineCode = hasRealNo ? trimmedFlightNo.slice(0, 2).toUpperCase() : o.iata.slice(0, 2);
+  const AIRLINE_INFO: Record<string, { name: string; color: string }> = {
+    AS: { name: 'Alaska Airlines', color: '#0065A4' },
+    DL: { name: 'Delta Air Lines', color: '#C8102E' },
+    AA: { name: 'American Airlines', color: '#0078D2' },
+    UA: { name: 'United Airlines', color: '#005DAA' },
+    WN: { name: 'Southwest Airlines', color: '#304CB2' },
+    HA: { name: 'Hawaiian Airlines', color: '#6B2D7B' },
+    B6: { name: 'JetBlue', color: '#003876' },
+    NK: { name: 'Spirit Airlines', color: '#FACC15' },
+    F9: { name: 'Frontier Airlines', color: '#15803D' },
+    AF: { name: 'Air France', color: '#002157' },
+    BA: { name: 'British Airways', color: '#075AAA' },
+    LH: { name: 'Lufthansa', color: '#05164D' },
+    AC: { name: 'Air Canada', color: '#D8292F' },
+  };
+  const matchedAirline = hasRealNo ? AIRLINE_INFO[airlineCode] : undefined;
+
+  return {
+    id: `${hasRealNo ? 'flight' : 'preview'}-${Date.now()}`,
+    flightNumber: hasRealNo ? trimmedFlightNo : '',
+    airlineName: hasRealNo ? matchedAirline?.name ?? `${airlineCode} Airlines` : 'Route Preview',
+    airlineCode,
+    brandColor: matchedAirline?.color ?? '#0A84FF',
+    aircraftType: miles < 300 ? 'Regional / Narrowbody' : miles > 1800 ? 'Widebody Jet' : 'Narrowbody Jet',
+    aircraftCode: miles < 300 ? 'B738' : miles > 1800 ? 'B789' : 'A321',
+    isRoutePreview: !hasRealNo,
+    origin: o,
+    destination: d,
+    departureTimeISO: `${dateToUse}T${timeToUse}:00`,
+    arrivalTimeISO: `${dateToUse}T${timeToUse}:00`,
+    departureLocalLabel: params.departureTime
+      ? timeToUse
+      : params.departureDate
+      ? 'Anytime'
+      : 'Today',
+    arrivalLocalLabel: durationLabel,
+    dateLabel: params.departureDate ? params.departureDate : 'Explore Route',
+    daysUntil: 1,
+    durationMinutes: mins,
+    distanceMiles: miles,
+    cruiseAltitudeFt: cruiseAlt,
+    cruiseSpeedMph: 515,
+    bookingCode: params.bookingCode || undefined,
+    status: 'Scheduled',
+    airwaySummary: `${o.iata} → ${d.iata} · ${miles.toLocaleString()} mi`,
+    seat: parseSeatCode(params.seatCode || ''),
+    waypoints,
+    pois,
+    aiOverview: {
+      generalSummary: `This ${durationLabel} flight covers ${miles.toLocaleString()} miles between ${o.city} (${o.iata}) and ${d.city} (${d.iata}) along a ${bearing > 180 ? 'westbound' : 'eastbound'} path.`,
+      leftSideSummary,
+      rightSideSummary,
+      leftRating,
+      rightRating,
+      recommendedSide,
+      recommendationReason,
+      sunlightNote,
+      bestMomentTitle: pois[pois.length - 1]?.name || `${d.city} Approach`,
+      generatedAt: new Date().toISOString(),
+    },
+    offlinePackDownloaded: true,
+    alertsEnabled: true,
+  };
+}

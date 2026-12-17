@@ -1,0 +1,1125 @@
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Search,
+  Bell,
+  X,
+  Camera,
+} from 'lucide-react';
+import { PRESET_FLIGHTS } from './data/presetFlights';
+import type {
+  FlightRecord,
+  LightingOverride,
+  NotificationSettings,
+  PassportHistoryEntry,
+  ScenicPOI,
+  SeatAssignment,
+  WeatherOverride,
+} from './types/flight';
+import { APP_CONFIG } from './config';
+import {
+  DEFAULT_MAP_PACKS,
+  archiveFlightsToPassport,
+  cacheFlightRouteOffline,
+  cacheMapAssetInIndexedDB,
+  loadMapPacks,
+  loadNotificationSettings,
+  loadPassportHistory,
+  loadSavedFlights,
+  persistFlights,
+  persistMapPacks,
+  persistNotificationSettings,
+  type OfflineMapPack,
+} from './utils/offlineStorage';
+import {
+  partitionUpcomingAndPastFlights,
+  sortUpcomingFlights,
+} from './utils/flightSchedule';
+import {
+  dispatchScenicPushNotification,
+  requestScenicNotificationPermission,
+  useOnlineStatus,
+} from './utils/pwaAndAlerts';
+// Gmail auth is loaded lazily on demand to keep initial startup fast and lightweight
+import { FlightMap } from './components/FlightMap';
+import { MyFlightsSheet } from './components/MyFlightsSheet';
+import { FlightDetailSheet, type DockDetent } from './components/FlightDetailSheet';
+import { PoiCategoryIcon } from './components/PoiCategoryIcon';
+import { PoiThumbnail } from './components/PoiThumbnail';
+import { getPoiThumbnailUrl } from './data/poiImages';
+import { getFlightCompactTitle } from './utils/flightDisplay';
+import { getPoiGoogleSearchUrl } from './utils/poiSearch';
+import {
+  buildOfflineFallbackWeather,
+  evaluatePoiVisibility,
+  fetchRouteWeather,
+  type PoiVisibilityEvaluation,
+  type RouteWeatherReport,
+} from './utils/visibility';
+import {
+  buildFallbackAuroraForecast,
+  fetchLiveFlightTelemetry,
+  fetchNoaaAuroraForecast,
+  type AuroraForecast,
+} from './utils/liveTelemetry';
+import { buildRouteGuideFlight } from './utils/routePlanner';
+import { WindowSeatLogo } from './components/WindowSeatLogo';
+
+const OfflineAndAlertsView = React.lazy(() =>
+  import('./components/OfflineAndAlertsView').then((m) => ({ default: m.OfflineAndAlertsView }))
+);
+const SearchFlightSheet = React.lazy(() =>
+  import('./components/SearchFlightSheet').then((m) => ({ default: m.SearchFlightSheet }))
+);
+const SeatPickerModal = React.lazy(() =>
+  import('./components/SeatPickerModal').then((m) => ({ default: m.SeatPickerModal }))
+);
+
+type NavTab = 'detail' | 'flights' | 'search' | 'settings';
+
+interface ScenicToast {
+  id: string;
+  title: string;
+  subtitle: string;
+  side: ScenicPOI['side'];
+  poiId?: string;
+}
+
+function pickUpcomingFlight(list: FlightRecord[]): FlightRecord | null {
+  if (list.length === 0) return null;
+  const sorted = sortUpcomingFlights(list);
+  return sorted[0] ?? list[0];
+}
+
+const INITIAL_FLIGHTS_PARTITION = partitionUpcomingAndPastFlights(PRESET_FLIGHTS);
+
+export default function App() {
+  const isOnline = useOnlineStatus();
+  const [isOfflineSimulated, setIsOfflineSimulated] = useState(false);
+  const effectivelyOffline = !isOnline || isOfflineSimulated;
+
+  const [flights, setFlights] = useState<FlightRecord[]>(
+    () => INITIAL_FLIGHTS_PARTITION.upcoming
+  );
+  const [passportHistory, setPassportHistory] = useState<PassportHistoryEntry[]>([]);
+  const [viewedPastFlight, setViewedPastFlight] = useState<FlightRecord | null>(null);
+  const [activeTab, setActiveTab] = useState<NavTab>('detail');
+  const [activeFlightId, setActiveFlightId] = useState<string | null>(
+    () => pickUpcomingFlight(INITIAL_FLIGHTS_PARTITION.upcoming)?.id ?? null
+  );
+  const [selectedPoiId, setSelectedPoiId] = useState<string | null>(null);
+
+  const [flightProgressPct, setFlightProgressPct] = useState<number>(4);
+  const [isSimulating, setIsSimulating] = useState<boolean>(
+    APP_CONFIG.defaults.autoStartFlightSimulation
+  );
+  const [followPlane, setFollowPlane] = useState<boolean>(false);
+
+  // 3-position mobile & tablet dock (< 1024px): pill (10dvh), bottom third (36dvh), full screen (94dvh)
+  // Desktop (>= 1024px) always renders full-screen side-by-side widget
+  const [isWideScreen, setIsWideScreen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
+  );
+  const [dockDetent, setDockDetent] = useState<DockDetent>('pill');
+  const [dragHeightVh, setDragHeightVh] = useState<number | null>(null);
+
+  const [seatPickerFlightId, setSeatPickerFlightId] = useState<string | null>(null);
+
+  // Gmail Workspace Auth (token kept strictly in memory)
+  const [gmailUser, setGmailUser] = useState<User | null>(null);
+  const [gmailToken, setGmailToken] = useState<string | null>(null);
+  const [isConnectingGmail, setIsConnectingGmail] = useState(false);
+  const [gmailAuthError, setGmailAuthError] = useState<string | null>(null);
+
+  const [mapPacks, setMapPacks] = useState<OfflineMapPack[]>(DEFAULT_MAP_PACKS);
+  const [notifSettings, setNotifSettings] = useState<NotificationSettings>({
+    enabled: true,
+    leadMinutes: 2,
+    onlyMySide: true,
+    auroraAlerts: true,
+  });
+  const [notifPermission, setNotifPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported'
+  );
+  const [scenicToast, setScenicToast] = useState<ScenicToast | null>(null);
+
+  const [lightingOverride, setLightingOverride] = useState<LightingOverride>('auto');
+  const [weatherOverride, setWeatherOverride] = useState<WeatherOverride>('auto');
+  const [sunPreference, setSunPreference] = useState<'shade' | 'sun'>('shade');
+  const [auroraForecast, setAuroraForecast] = useState<AuroraForecast>(() =>
+    buildFallbackAuroraForecast()
+  );
+  const [routeWeatherByFlight, setRouteWeatherByFlight] = useState<
+    Record<string, RouteWeatherReport>
+  >({});
+
+  const triggeredPoisRef = useRef<Set<string>>(new Set());
+  const userInteractedRef = useRef<boolean>(false);
+  const hasHydratedSavedRef = useRef<boolean>(false);
+  const zoomSpeedFactorRef = useRef<number>(1);
+  const sheetDragRef = useRef<{
+    active: boolean;
+    startY: number;
+    startVh: number;
+  }>({ active: false, startY: 0, startVh: 10 });
+
+  useEffect(() => {
+    (async () => {
+      if (INITIAL_FLIGHTS_PARTITION.passed.length > 0) {
+        const updated = await archiveFlightsToPassport(INITIAL_FLIGHTS_PARTITION.passed);
+        setPassportHistory(updated);
+      } else {
+        const existing = await loadPassportHistory();
+        setPassportHistory(existing);
+      }
+
+      const saved = await loadSavedFlights();
+      hasHydratedSavedRef.current = true;
+      if (saved && saved.length > 0) {
+        const { upcoming, passed } = partitionUpcomingAndPastFlights(saved);
+        if (passed.length > 0) {
+          const updated = await archiveFlightsToPassport(passed);
+          setPassportHistory(updated);
+        }
+        setFlights(upcoming);
+        if (!userInteractedRef.current) {
+          const next = pickUpcomingFlight(upcoming);
+          setActiveFlightId(next?.id ?? null);
+          if (next) {
+            setFlightProgressPct(next.status === 'In Flight' ? 56 : 4);
+            setIsSimulating(true);
+          } else if (upcoming.length === 0) {
+            setActiveTab('flights');
+          }
+        }
+      }
+    })();
+    loadMapPacks().then(setMapPacks);
+    loadNotificationSettings().then(setNotifSettings);
+
+    let unsubscribeAuth: (() => void) | undefined;
+    let authCancelled = false;
+    const authTimer = window.setTimeout(() => {
+      import('./utils/gmailAuth')
+        .then(({ initGmailAuth }) => {
+          if (authCancelled) return;
+          unsubscribeAuth = initGmailAuth(
+            (user, token) => {
+              setGmailUser(user);
+              setGmailToken(token);
+            },
+            () => {
+              setGmailUser(null);
+              setGmailToken(null);
+            }
+          );
+        })
+        .catch(() => undefined);
+    }, 1200);
+
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleMq = (e: MediaQueryListEvent) => setIsWideScreen(e.matches);
+    setIsWideScreen(mq.matches);
+    mq.addEventListener('change', handleMq);
+
+    const checkExpiredFlights = () => {
+      setFlights((prev) => {
+        const { upcoming, passed } = partitionUpcomingAndPastFlights(prev);
+        if (passed.length === 0) return prev;
+        archiveFlightsToPassport(passed).then(setPassportHistory);
+        setActiveFlightId((currId) => {
+          if (currId && upcoming.some((f) => f.id === currId)) return currId;
+          const next = pickUpcomingFlight(upcoming);
+          if (next) {
+            setFlightProgressPct(next.status === 'In Flight' ? 56 : 4);
+          }
+          return next?.id ?? null;
+        });
+        return upcoming;
+      });
+    };
+    const expiryInterval = window.setInterval(checkExpiredFlights, 60_000);
+    window.addEventListener('focus', checkExpiredFlights);
+
+    return () => {
+      authCancelled = true;
+      window.clearTimeout(authTimer);
+      unsubscribeAuth?.();
+      mq.removeEventListener('change', handleMq);
+      window.clearInterval(expiryInterval);
+      window.removeEventListener('focus', checkExpiredFlights);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasHydratedSavedRef.current) return;
+    persistFlights(flights);
+  }, [flights]);
+
+  const activeFlight =
+    viewedPastFlight ?? flights.find((f) => f.id === activeFlightId) ?? pickUpcomingFlight(flights);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchNoaaAuroraForecast(effectivelyOffline).then((forecast) => {
+      if (!cancelled) {
+        setAuroraForecast(forecast);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectivelyOffline]);
+
+  useEffect(() => {
+    if (!activeFlight) return;
+    let cancelled = false;
+    fetchRouteWeather(activeFlight, effectivelyOffline).then((report) => {
+      if (cancelled) return;
+      setRouteWeatherByFlight((prev) => ({
+        ...prev,
+        [activeFlight.id]: report,
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFlight?.id, effectivelyOffline]);
+
+  const activeRouteWeather = useMemo(() => {
+    if (!activeFlight) {
+      return {
+        origin: { cloudCoverPct: 20, visibilityMeters: 20000, recentRainMm: 0, source: 'offline-fallback' as const },
+        midpoint: { cloudCoverPct: 20, visibilityMeters: 20000, recentRainMm: 0, source: 'offline-fallback' as const },
+        destination: { cloudCoverPct: 20, visibilityMeters: 20000, recentRainMm: 0, source: 'offline-fallback' as const },
+        fetchedAt: 0,
+      };
+    }
+    return routeWeatherByFlight[activeFlight.id] ?? buildOfflineFallbackWeather(activeFlight);
+  }, [activeFlight, routeWeatherByFlight]);
+
+  const poiVisibilityById = useMemo<Record<string, PoiVisibilityEvaluation>>(() => {
+    if (!activeFlight) return {};
+    const rec: Record<string, PoiVisibilityEvaluation> = {};
+    for (const poi of activeFlight.pois) {
+      rec[poi.id] = evaluatePoiVisibility(
+        activeFlight,
+        poi,
+        activeRouteWeather,
+        lightingOverride,
+        weatherOverride
+      );
+    }
+    return rec;
+  }, [activeFlight, activeRouteWeather, lightingOverride, weatherOverride]);
+
+  const seatPickerFlight =
+    flights.find((f) => f.id === seatPickerFlightId) ??
+    (viewedPastFlight?.id === seatPickerFlightId ? viewedPastFlight : null);
+  const selectedPoi =
+    activeFlight?.pois.find((p) => p.id === selectedPoiId) ?? null;
+
+  const handleConnectGmail = async (): Promise<string | null> => {
+    setIsConnectingGmail(true);
+    setGmailAuthError(null);
+    try {
+      const { signInWithGoogleForGmail } = await import('./utils/gmailAuth');
+      const res = await signInWithGoogleForGmail();
+      setGmailUser(res.user);
+      setGmailToken(res.accessToken);
+      return res.accessToken;
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Google sign-in was cancelled or blocked. Allow pop-ups and try again.';
+      setGmailAuthError(msg);
+      return null;
+    } finally {
+      setIsConnectingGmail(false);
+    }
+  };
+
+  const handleDisconnectGmail = async () => {
+    const { signOutGoogleForGmail } = await import('./utils/gmailAuth');
+    await signOutGoogleForGmail();
+    setGmailUser(null);
+    setGmailToken(null);
+    setGmailAuthError(null);
+  };
+
+  const handleGmailTokenExpired = () => {
+    import('./utils/gmailAuth').then(({ clearCachedGmailToken }) => {
+      clearCachedGmailToken();
+    }).catch(() => undefined);
+    setGmailToken(null);
+  };
+
+  const triggerPoiAlert = async (flight: FlightRecord, poi: ScenicPOI, leadMinutes = 0) => {
+    const sideLabel =
+      poi.side === 'BOTH'
+        ? 'Both Windows'
+        : poi.side === 'LEFT'
+        ? `Look Left${flight.seat?.side === 'LEFT' ? ` (${flight.seat.code})` : ''}`
+        : `Look Right${flight.seat?.side === 'RIGHT' ? ` (${flight.seat.code})` : ''}`;
+
+    setScenicToast({
+      id: `${flight.id}-${poi.id}-${Date.now()}`,
+      title: `${flight.flightNumber} · ${poi.name}`,
+      subtitle: `${sideLabel} — ${poi.photographyTip}`,
+      side: poi.side,
+      poiId: poi.id,
+    });
+
+    await dispatchScenicPushNotification(flight, poi, leadMinutes);
+  };
+
+  useEffect(() => {
+    if (!isSimulating || !activeFlight) return;
+    let rafId = 0;
+    let lastTime = performance.now();
+    let accDt = 0;
+
+    const step = (now: number) => {
+      const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+      accDt += dt;
+
+      if (accDt >= 0.05) {
+        const elapsed = accDt;
+        accDt = 0;
+        const speedPctPerSec =
+          APP_CONFIG.defaults.basePlaybackPctPerSec * zoomSpeedFactorRef.current;
+        setFlightProgressPct((prev) => {
+          const next = prev + speedPctPerSec * elapsed;
+          if (next >= 100) {
+            triggeredPoisRef.current.clear();
+            return 0;
+          }
+          return next;
+        });
+      }
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [isSimulating, activeFlight]);
+
+  useEffect(() => {
+    if (!isSimulating || !activeFlight) return;
+    const leadPct =
+      activeFlight.durationMinutes > 0
+        ? (notifSettings.leadMinutes / activeFlight.durationMinutes) * 100
+        : 2;
+
+    for (const poi of activeFlight.pois) {
+      const key = `${activeFlight.id}:${poi.id}`;
+      if (triggeredPoisRef.current.has(key)) continue;
+
+      const targetPct = Math.max(1, poi.progressPct - leadPct);
+      if (Math.abs(flightProgressPct - targetPct) <= 1.2) {
+        const userSide = activeFlight.seat?.confirmedBeforeTakeoff
+          ? activeFlight.seat.side
+          : null;
+        if (
+          notifSettings.onlyMySide &&
+          userSide &&
+          poi.side !== 'BOTH' &&
+          poi.side !== userSide
+        ) {
+          continue;
+        }
+        if (poi.category === 'Aurora' && !notifSettings.auroraAlerts) {
+          continue;
+        }
+        triggeredPoisRef.current.add(key);
+        setSelectedPoiId(poi.id);
+        triggerPoiAlert(activeFlight, poi, notifSettings.leadMinutes);
+        break;
+      }
+    }
+  }, [flightProgressPct, isSimulating, activeFlight, notifSettings]);
+
+  useEffect(() => {
+    if (!scenicToast) return;
+    const t = window.setTimeout(() => setScenicToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [scenicToast]);
+
+  const handleSelectFlight = (flight: FlightRecord) => {
+    userInteractedRef.current = true;
+    setViewedPastFlight(null);
+    setActiveFlightId(flight.id);
+    setSelectedPoiId(null);
+    setIsSimulating(true);
+    setFollowPlane(false);
+    setFlightProgressPct(flight.status === 'In Flight' ? 56 : 4);
+    setActiveTab('detail');
+    setDockDetent('half');
+    triggeredPoisRef.current.clear();
+  };
+
+  const handleSelectPastFlight = (pastFlight: FlightRecord) => {
+    userInteractedRef.current = true;
+    setViewedPastFlight(pastFlight);
+    setSelectedPoiId(null);
+    setIsSimulating(false);
+    setFollowPlane(false);
+    setFlightProgressPct(100);
+    setActiveTab('detail');
+    setDockDetent('half');
+    triggeredPoisRef.current.clear();
+  };
+
+  const handleToggleSimulate = () => {
+    setIsSimulating((prev) => {
+      const next = !prev;
+      if (next) {
+        setFollowPlane(true);
+      }
+      return next;
+    });
+  };
+
+  const handleRestartFlight = () => {
+    triggeredPoisRef.current.clear();
+    setSelectedPoiId(null);
+    setFlightProgressPct(0);
+    setIsSimulating(true);
+    setFollowPlane(true);
+    if (activeFlight) {
+      setScenicToast({
+        id: `restart-${activeFlight.id}-${Date.now()}`,
+        title: `${getFlightCompactTitle(activeFlight)} · Restarted (t = 0)`,
+        subtitle: 'Timeline reset to takeoff with landmark alerts re-armed.',
+        side: 'BOTH',
+      });
+    }
+  };
+
+  const handleConfirmSeat = (seat: SeatAssignment) => {
+    if (!seatPickerFlightId) return;
+    setFlights((prev) =>
+      prev.map((f) => (f.id === seatPickerFlightId ? { ...f, seat } : f))
+    );
+    setViewedPastFlight((prev) =>
+      prev && prev.id === seatPickerFlightId ? { ...prev, seat } : prev
+    );
+    setSeatPickerFlightId(null);
+  };
+
+  const handleAddFlight = (newFlight: FlightRecord) => {
+    userInteractedRef.current = true;
+    setViewedPastFlight(null);
+    const { upcoming, passed } = partitionUpcomingAndPastFlights([newFlight]);
+    if (passed.length > 0) {
+      archiveFlightsToPassport(passed).then(setPassportHistory);
+      setViewedPastFlight(newFlight);
+      setSelectedPoiId(null);
+      setIsSimulating(false);
+      setFollowPlane(false);
+      setFlightProgressPct(100);
+      setActiveTab('detail');
+      setDockDetent('half');
+      return;
+    }
+    const added = upcoming[0] ?? newFlight;
+    setFlights((prev) => sortUpcomingFlights([added, ...prev.filter((f) => f.id !== added.id)]));
+    setActiveFlightId(added.id);
+    setSelectedPoiId(null);
+    setIsSimulating(true);
+    setFollowPlane(false);
+    setFlightProgressPct(4);
+    setActiveTab('detail');
+    setDockDetent('half');
+  };
+
+  const handleDeleteFlight = (flightId: string) => {
+    if (viewedPastFlight?.id === flightId) {
+      setViewedPastFlight(null);
+      setFollowPlane(false);
+      setActiveTab('flights');
+      setDockDetent('half');
+      return;
+    }
+    const remaining = flights.filter((f) => f.id !== flightId);
+    setFlights(remaining);
+    if (activeFlightId === flightId) {
+      setActiveFlightId(pickUpcomingFlight(remaining)?.id ?? null);
+      setFollowPlane(false);
+      setActiveTab('flights');
+      setDockDetent('half');
+    }
+  };
+
+  const handleRefreshAI = async () => {
+    if (!activeFlight) return;
+    const [freshWeather, freshAurora, liveTelemetry] = await Promise.all([
+      fetchRouteWeather(activeFlight, effectivelyOffline),
+      fetchNoaaAuroraForecast(effectivelyOffline),
+      activeFlight.flightNumber
+        ? fetchLiveFlightTelemetry(activeFlight.flightNumber, effectivelyOffline)
+        : Promise.resolve(null),
+    ]);
+
+    setRouteWeatherByFlight((prev) => ({
+      ...prev,
+      [activeFlight.id]: freshWeather,
+    }));
+    setAuroraForecast(freshAurora);
+
+    const rebuilt = buildRouteGuideFlight({
+      flightNumber: activeFlight.flightNumber,
+      originQuery: activeFlight.origin.iata,
+      destinationQuery: activeFlight.destination.iata,
+      departureDate: activeFlight.departureTimeISO.slice(0, 10),
+      seatCode: activeFlight.seat?.code,
+      bookingCode: activeFlight.bookingCode,
+    });
+
+    const nextOverview = {
+      ...activeFlight.aiOverview,
+      sunlightNote: rebuilt.aiOverview.sunlightNote,
+      generatedAt: new Date().toISOString(),
+    };
+
+    setFlights((prev) =>
+      prev.map((f) =>
+        f.id === activeFlight.id
+          ? {
+              ...f,
+              status: liveTelemetry?.isAirborne ? 'In Flight' : f.status,
+              cruiseAltitudeFt:
+                liveTelemetry?.isAirborne && liveTelemetry.altitudeFt > 1000
+                  ? Math.max(f.cruiseAltitudeFt, liveTelemetry.altitudeFt)
+                  : f.cruiseAltitudeFt,
+              aiOverview: nextOverview,
+            }
+          : f
+      )
+    );
+  };
+
+  const handleDownloadFlightOffline = (flightId: string) => {
+    const target = flights.find((f) => f.id === flightId);
+    if (target) {
+      cacheFlightRouteOffline(target);
+    }
+    setFlights((prev) =>
+      prev.map((f) =>
+        f.id === flightId
+          ? {
+              ...f,
+              offlinePackDownloaded: true,
+              offlinePackUpdatedAt: new Date().toISOString(),
+            }
+          : f
+      )
+    );
+    setScenicToast({
+      id: `offline-${flightId}`,
+      title: 'Offline Corridor Cached',
+      subtitle: 'Flight path, overview & landmarks saved for airplane mode.',
+      side: 'BOTH',
+    });
+  };
+
+  const handleDownloadMapPack = async (packId: string) => {
+    const pack = mapPacks.find((p) => p.id === packId);
+    if (!pack) return;
+    await cacheMapAssetInIndexedDB(pack);
+    const next = mapPacks.map((p) =>
+      p.id === packId
+        ? { ...p, downloaded: true, downloadedAt: new Date().toISOString() }
+        : p
+    );
+    setMapPacks(next);
+    await persistMapPacks(next);
+  };
+
+  const handleRequestNotifPermission = async () => {
+    const perm = await requestScenicNotificationPermission();
+    setNotifPermission(perm);
+    if (perm === 'granted') {
+      const sampleFlight = activeFlight ?? flights[0];
+      const samplePoi = sampleFlight?.pois[0];
+      if (sampleFlight && samplePoi) {
+        await triggerPoiAlert(sampleFlight, samplePoi, notifSettings.leadMinutes);
+      }
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    if (notifPermission !== 'granted') {
+      const perm = await requestScenicNotificationPermission();
+      setNotifPermission(perm);
+    }
+    const sampleFlight = activeFlight ?? flights[0];
+    const samplePoi =
+      selectedPoi ??
+      sampleFlight?.pois.find((p) =>
+        sampleFlight.seat ? p.side === sampleFlight.seat.side : true
+      ) ??
+      sampleFlight?.pois[0];
+
+    if (sampleFlight && samplePoi) {
+      await triggerPoiAlert(sampleFlight, samplePoi, notifSettings.leadMinutes);
+    }
+  };
+
+  const handleUpdateNotifSettings = (next: NotificationSettings) => {
+    setNotifSettings(next);
+    persistNotificationSettings(next);
+  };
+
+  const openPassportFlights = () => {
+    userInteractedRef.current = true;
+    setViewedPastFlight(null);
+    setFollowPlane(false);
+    setActiveTab('flights');
+    setDockDetent('half');
+  };
+
+  const openSearch = () => {
+    userInteractedRef.current = true;
+    setFollowPlane(false);
+    setActiveTab('search');
+    setDockDetent('half');
+  };
+
+  const openSettings = () => {
+    userInteractedRef.current = true;
+    setFollowPlane(false);
+    setActiveTab('settings');
+    setDockDetent('half');
+  };
+
+  const returnToActiveFlightPill = () => {
+    userInteractedRef.current = true;
+    setViewedPastFlight(null);
+    const nextUpcoming = flights.find((f) => f.id === activeFlightId) ?? pickUpcomingFlight(flights);
+    if (nextUpcoming) {
+      setActiveFlightId(nextUpcoming.id);
+      setActiveTab('detail');
+      setDockDetent('pill');
+    } else {
+      setActiveTab('flights');
+      setDockDetent('half');
+    }
+  };
+
+  // 3 dock detents on mobile & tablet: pill (10dvh) <-> bottom third (36dvh) <-> full screen (94dvh)
+  const detentToVh = (d: DockDetent) => (d === 'full' ? 94 : d === 'half' ? 36 : 10);
+
+  const handleSheetDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+    const currentVh = dragHeightVh ?? detentToVh(dockDetent);
+    sheetDragRef.current = {
+      active: true,
+      startY: e.clientY,
+      startVh: currentVh,
+    };
+  };
+
+  const handleSheetDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!sheetDragRef.current.active) return;
+    const dy = sheetDragRef.current.startY - e.clientY;
+    const deltaVh = (dy / window.innerHeight) * 100;
+    const nextVh = Math.max(9, Math.min(96, sheetDragRef.current.startVh + deltaVh));
+    setDragHeightVh(nextVh);
+  };
+
+  const handleSheetDragEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!sheetDragRef.current.active) return;
+    sheetDragRef.current.active = false;
+    const dy = Math.abs(sheetDragRef.current.startY - e.clientY);
+    const finalVh = dragHeightVh ?? detentToVh(dockDetent);
+
+    if (dy < 6) {
+      setDockDetent((prev) =>
+        prev === 'pill' ? 'half' : prev === 'half' ? 'full' : 'pill'
+      );
+    } else if (finalVh >= 65) {
+      setDockDetent('full');
+    } else if (finalVh >= 22) {
+      setDockDetent('half');
+    } else {
+      setDockDetent('pill');
+    }
+    setDragHeightVh(null);
+  };
+
+  const activeMobileVh = dragHeightVh ?? detentToVh(dockDetent);
+  const isPillMode = !isWideScreen && dockDetent === 'pill' && dragHeightVh === null;
+  const isFullMobileSheet = !isWideScreen && activeMobileVh >= 72;
+  const renderedDetent: DockDetent = isWideScreen ? 'full' : dockDetent;
+  const controlsBottomOffset = isPillMode
+    ? 'calc(96px + env(safe-area-inset-bottom))'
+    : `calc(${activeMobileVh}dvh + 16px)`;
+
+  return (
+    <div className="h-[100dvh] w-full bg-black text-white overflow-hidden flex flex-col lg:flex-row relative">
+
+      {/* Top-Right Pop-Up Scenic Notification */}
+      <AnimatePresence>
+        {scenicToast && (
+          <motion.div
+            key={scenicToast.id}
+            initial={{ opacity: 0, x: 28, y: -8, scale: 0.96 }}
+            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 24, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
+            className="fixed top-3.5 right-3.5 z-50 w-[min(calc(100%-28px),350px)] pt-safe"
+          >
+            <div
+              onClick={() => {
+                if (scenicToast.poiId) setSelectedPoiId(scenicToast.poiId);
+                setScenicToast(null);
+              }}
+              role="button"
+              tabIndex={0}
+              className="ios-glass-pill rounded-3xl px-4 py-3 flex items-start gap-3 cursor-pointer"
+            >
+              <div
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                  scenicToast.side === 'RIGHT'
+                    ? 'bg-[#FF9F0A]/20 text-[#FF9F0A]'
+                    : scenicToast.side === 'LEFT'
+                    ? 'bg-[#0A84FF]/20 text-[#0A84FF]'
+                    : 'bg-[#30D158]/20 text-[#30D158]'
+                }`}
+              >
+                <Bell className="w-4 h-4" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-bold text-white truncate">{scenicToast.title}</div>
+                <p className="text-[11px] text-white/75 mt-0.5 line-clamp-2">
+                  {scenicToast.subtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setScenicToast(null);
+                }}
+                aria-label="Dismiss notification"
+                className="min-w-[36px] min-h-[36px] rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Desktop Full-Height Side-by-Side Widget / Mobile & Tablet 3-Stage Apple Liquid Glass Dock */}
+      <aside
+        style={{ ['--sheet-h' as string]: isPillMode ? '74px' : `${activeMobileVh}dvh` }}
+        className={`order-2 lg:order-1 h-[var(--sheet-h)] lg:w-[430px] xl:w-[450px] lg:h-full lg:border-r lg:border-white/[0.1] ios-glass-sheet flex flex-col z-30 shrink-0 ${
+          dragHeightVh === null ? 'ios-spring-dock' : ''
+        } fixed lg:static ${
+          isPillMode
+            ? 'bottom-3 left-3 right-3 pb-safe rounded-full border border-white/15'
+            : 'bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-none border-t border-white/15 lg:border-t-0'
+        }`}
+      >
+        {/* Desktop Brand Header with Plane-Window Mountain Logo */}
+        <div className="hidden lg:flex items-center justify-between px-5 py-3.5 border-b border-white/[0.08]">
+          <div className="flex items-center gap-2.5">
+            <WindowSeatLogo className="w-6 h-6 text-white shrink-0" />
+            <span className="font-display text-base font-bold tracking-tight text-white">
+              Window Seat
+            </span>
+          </div>
+          {activeFlight && activeTab !== 'detail' && (
+            <button
+              type="button"
+              onClick={returnToActiveFlightPill}
+              className="min-h-[32px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white transition"
+            >
+              Back to {getFlightCompactTitle(activeFlight)}
+            </button>
+          )}
+        </div>
+
+        {/* Mobile & Tablet Draggable Grabber (only rendered below 1024px) */}
+        <div
+          onPointerDown={handleSheetDragStart}
+          onPointerMove={handleSheetDragMove}
+          onPointerUp={handleSheetDragEnd}
+          onPointerCancel={handleSheetDragEnd}
+          className={`lg:hidden w-full flex flex-col items-center justify-center cursor-grab active:cursor-grabbing touch-none shrink-0 ${
+            isPillMode ? 'pt-1.5 pb-0.5' : 'py-2.5'
+          }`}
+        >
+          <span className="w-10 h-1 rounded-full bg-white/30" />
+        </div>
+
+        {/* Sheet Body */}
+        <div className="flex-1 min-h-0 min-w-0 overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`${activeTab}-${activeTab === 'detail' ? activeFlight?.id ?? 'none' : 'view'}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
+              className="h-full min-w-0"
+            >
+              {activeTab === 'settings' ? (
+                <Suspense fallback={<div className="p-6 text-xs text-white/50">Loading settings…</div>}>
+                  <OfflineAndAlertsView
+                    dockDetent={renderedDetent}
+                    mapPacks={mapPacks}
+                    onDownloadPack={handleDownloadMapPack}
+                    notifSettings={notifSettings}
+                    onUpdateNotifSettings={handleUpdateNotifSettings}
+                    notificationPermission={notifPermission}
+                    onRequestNotificationPermission={handleRequestNotifPermission}
+                    onSendTestNotification={handleSendTestNotification}
+                    isOfflineSimulated={isOfflineSimulated}
+                    onToggleOfflineSimulation={() => setIsOfflineSimulated((s) => !s)}
+                    isOnline={isOnline}
+                    gmailUser={gmailUser}
+                    gmailToken={gmailToken}
+                    isConnectingGmail={isConnectingGmail}
+                    onConnectGmail={handleConnectGmail}
+                    onDisconnectGmail={handleDisconnectGmail}
+                    onOpenGmailScan={() => {
+                      setActiveTab('search');
+                      setDockDetent('half');
+                    }}
+                    onExpandToHalf={() => setDockDetent('half')}
+                    onClose={returnToActiveFlightPill}
+                  />
+                </Suspense>
+              ) : activeTab === 'search' ? (
+                <Suspense fallback={<div className="p-6 text-xs text-white/50">Loading search…</div>}>
+                  <SearchFlightSheet
+                    dockDetent={renderedDetent}
+                    isOffline={effectivelyOffline}
+                    gmailUser={gmailUser}
+                    gmailToken={gmailToken}
+                    isConnectingGmail={isConnectingGmail}
+                    gmailAuthError={gmailAuthError}
+                    onConnectGmail={handleConnectGmail}
+                    onDisconnectGmail={handleDisconnectGmail}
+                    onGmailTokenExpired={handleGmailTokenExpired}
+                    onAddFlight={handleAddFlight}
+                    onExpandToHalf={() => setDockDetent('half')}
+                    onClose={returnToActiveFlightPill}
+                  />
+                </Suspense>
+              ) : activeTab === 'detail' && activeFlight ? (
+                <FlightDetailSheet
+                  key={activeFlight.id}
+                  flight={activeFlight}
+                  dockDetent={renderedDetent}
+                  flightProgressPct={flightProgressPct}
+                  isSimulating={isSimulating}
+                  followPlane={followPlane}
+                  selectedPoiId={selectedPoiId}
+                  routeWeather={activeRouteWeather}
+                  lightingOverride={lightingOverride}
+                  weatherOverride={weatherOverride}
+                  sunPreference={sunPreference}
+                  auroraForecast={auroraForecast}
+                  poiVisibilityById={poiVisibilityById}
+                  onChangeLightingOverride={setLightingOverride}
+                  onChangeWeatherOverride={setWeatherOverride}
+                  onChangeSunPreference={setSunPreference}
+                  onExpandToHalf={() => setDockDetent('half')}
+                  onExpandToFull={() => setDockDetent('full')}
+                  onChangeProgress={(pct) => {
+                    setIsSimulating(false);
+                    setFlightProgressPct(pct);
+                  }}
+                  onToggleSimulate={handleToggleSimulate}
+                  onRestartFlight={handleRestartFlight}
+                  onToggleFollowPlane={() => setFollowPlane((f) => !f)}
+                  onSelectPoi={(poi) => {
+                    setFollowPlane(false);
+                    setSelectedPoiId(poi.id);
+                  }}
+                  onOpenSeatPicker={() => setSeatPickerFlightId(activeFlight.id)}
+                  onRefreshAI={handleRefreshAI}
+                  onDownloadOfflinePack={() => handleDownloadFlightOffline(activeFlight.id)}
+                  onTriggerPoiAlert={(poi) => triggerPoiAlert(activeFlight, poi, 0)}
+                  onDeleteFlight={handleDeleteFlight}
+                  onClose={openPassportFlights}
+                  isOnline={!effectivelyOffline}
+                />
+              ) : (
+                <MyFlightsSheet
+                  flights={flights}
+                  passportHistory={passportHistory}
+                  dockDetent={renderedDetent}
+                  onSelectFlight={handleSelectFlight}
+                  onSelectPastFlight={handleSelectPastFlight}
+                  onOpenAddFlight={openSearch}
+                  onQuickSelectSeat={(f) => setSeatPickerFlightId(f.id)}
+                  onExpandToHalf={() => setDockDetent('half')}
+                  onClose={returnToActiveFlightPill}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </aside>
+
+      {/* Interactive Offline Globe & Map */}
+      <main className="order-1 lg:order-2 flex-1 h-full relative min-w-0">
+        <FlightMap
+          flights={flights}
+          activeFlight={activeTab === 'flights' ? null : activeFlight}
+          selectedFlight={activeFlight}
+          activeTab={activeTab}
+          flightProgressPct={flightProgressPct}
+          selectedPoiId={selectedPoiId}
+          followPlane={followPlane}
+          isSideBySide={isWideScreen}
+          isOffline={effectivelyOffline}
+          controlsBottomOffset={controlsBottomOffset}
+          hideFloatingControls={isFullMobileSheet}
+          onFocusPlane={() => {
+            if (activeTab === 'flights' && activeFlight) {
+              setActiveTab('detail');
+            }
+            setFollowPlane(true);
+            setIsSimulating(true);
+          }}
+          onShowFullPath={() => {
+            if (activeTab === 'flights' && activeFlight) {
+              setActiveTab('detail');
+            }
+            setFollowPlane(false);
+          }}
+          onUserPanMap={() => setFollowPlane(false)}
+          onSelectPoi={(poi) => {
+            setFollowPlane(false);
+            setSelectedPoiId(poi.id);
+          }}
+          onSelectFlight={handleSelectFlight}
+          onOpenMyFlights={openPassportFlights}
+          onOpenSearch={openSearch}
+          onOpenSettings={openSettings}
+          onZoomSpeedFactorChange={(factor) => {
+            zoomSpeedFactorRef.current = factor;
+          }}
+          poiVisibilityById={poiVisibilityById}
+        />
+
+        {/* Floating Selected Landmark Card */}
+        <AnimatePresence>
+          {selectedPoi && activeFlight && !isFullMobileSheet && (
+            <motion.div
+              key={selectedPoi.id}
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.97 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+              style={isWideScreen ? undefined : { bottom: `calc(${controlsBottomOffset} + 56px)` }}
+              className="flex absolute left-3 right-16 lg:left-auto lg:bottom-5 lg:right-20 z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div
+                    className={`text-[11px] font-semibold ${
+                      selectedPoi.side === 'LEFT'
+                        ? 'text-[#0A84FF]'
+                        : selectedPoi.side === 'RIGHT'
+                        ? 'text-[#FF9F0A]'
+                        : 'text-[#30D158]'
+                    }`}
+                  >
+                    {selectedPoi.side === 'BOTH'
+                      ? 'Visible Both Sides'
+                      : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`}{' '}
+                    · +{selectedPoi.etaMinutes}m
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />
+                    <h3 className="text-sm font-bold text-white truncate">
+                      {selectedPoi.name}
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <a
+                    href={getPoiGoogleSearchUrl(selectedPoi)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Search Google & AI Overview for ${selectedPoi.name}`}
+                    title={`Learn more about ${selectedPoi.name}`}
+                    className="min-w-[34px] min-h-[34px] rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPoiId(null)}
+                    aria-label="Close landmark card"
+                    className="min-w-[34px] min-h-[34px] rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {poiVisibilityById[selectedPoi.id] && (
+                <div>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                      poiVisibilityById[selectedPoi.id].isHighlightedNight
+                        ? 'bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/35'
+                        : poiVisibilityById[selectedPoi.id].isDimmed
+                        ? 'bg-white/[0.06] text-white/60 border-white/15'
+                        : 'bg-[#30D158]/14 text-[#30D158] border-[#30D158]/25'
+                    }`}
+                  >
+                    {poiVisibilityById[selectedPoi.id].badgeLabel}
+                  </span>
+                </div>
+              )}
+
+              <p className="text-xs text-white/80 leading-relaxed">{selectedPoi.summary}</p>
+
+              <div className="flex items-center gap-2.5">
+                <PoiThumbnail
+                  src={getPoiThumbnailUrl(selectedPoi)}
+                  alt={selectedPoi.name}
+                  category={selectedPoi.category}
+                />
+                <div className="min-w-0 flex-1 flex items-start gap-1.5 text-[11px] text-white/60">
+                  <Camera className="w-3.5 h-3.5 text-[#0A84FF] shrink-0 mt-0.5" />
+                  <span className="leading-snug">{selectedPoi.photographyTip}</span>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      {/* Seat Picker Modal */}
+      <AnimatePresence>
+        {seatPickerFlight && (
+          <Suspense fallback={null}>
+            <SeatPickerModal
+              flight={seatPickerFlight}
+              onConfirmSeat={handleConfirmSeat}
+              onClose={() => setSeatPickerFlightId(null)}
+            />
+          </Suspense>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

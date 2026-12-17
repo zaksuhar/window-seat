@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#090B0E"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#1E293B" stroke-width="4"/>
+  <!-- Airplane Window Frame -->
+  <rect x="148" y="88" width="216" height="336" rx="108" fill="#0F172A" stroke="#38BDF8" stroke-width="14"/>
+  <rect x="166" y="106" width="180" height="300" rx="90" fill="url(#skyGrad)"/>
+  <!-- Curved Flight Arc & Horizon -->
+  <path d="M166 292 C210 264, 286 254, 346 276 L346 406 L166 406 Z" fill="#0C4A6E"/>
+  <path d="M166 322 C222 292, 290 296, 346 318 L346 406 L166 406 Z" fill="#090B0E" opacity="0.72"/>
+  <!-- Mountain Peaks -->
+  <path d="M188 310 L236 246 L278 298 L308 264 L344 312 Z" fill="#1E293B"/>
+  <path d="M236 246 L252 268 L232 266 L220 272 Z" fill="#E0F2FE"/>
+  <!-- Flight Arc -->
+  <path d="M182 214 Q256 156 332 204" stroke="#FACC15" stroke-width="8" stroke-linecap="round" stroke-dasharray="1 0"/>
+  <circle cx="332" cy="204" r="10" fill="#FACC15"/>
+  <defs>
+    <linearGradient id="skyGrad" x1="256" y1="106" x2="256" y2="406" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0284C7"/>
+      <stop offset="0.55" stop-color="#0C4A6E"/>
+      <stop offset="1" stop-color="#090B0E"/>
+    </linearGradient>
+  </defs>
+</svg>

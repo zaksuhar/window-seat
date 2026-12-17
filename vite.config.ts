@@ -1,0 +1,197 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+import fs from 'fs';
+import path from 'path';
+import { defineConfig } from 'vite';
+
+export default defineConfig(() => {
+  const base = process.env.VITE_BASE_PATH || '/';
+  return {
+    base,
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png'],
+        manifest: {
+          id: base,
+          name: 'Window Seat',
+          short_name: 'Window Seat',
+          description:
+            'Flight tracking with scenic flight paths, AI left-vs-right window seat briefings, offline maps, and in-flight landmark alerts.',
+          theme_color: '#090B0E',
+          background_color: '#090B0E',
+          display: 'standalone',
+          start_url: base,
+          scope: base,
+          icons: [
+            {
+              src: `${base}pwa-192x192.png`,
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: `${base}pwa-512x512.png`,
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: `${base}pwa-maskable-512x512.png`,
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          // Only precache the tiny app shell + offline base geometry so install never triggers a rate-limit burst
+          globPatterns: [
+            'index.html',
+            'manifest.webmanifest',
+            'icon.svg',
+            'pwa-192x192.png',
+            'maps/countries-110m.json',
+          ],
+          globIgnores: ['**/assets/aistudio/**', '**/assets/images/**'],
+          cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              urlPattern: /\/assets\/.*\.(js|css|woff2?)$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'app-assets-cache',
+                expiration: {
+                  maxEntries: 30,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+              },
+            },
+            {
+              urlPattern: /\/(src\/assets|assets)\/.*\.(jpg|jpeg|png|svg)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'poi-images-cache',
+                expiration: {
+                  maxEntries: 30,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
+        },
+        devOptions: {
+          enabled: false,
+          type: 'module',
+        },
+      }),
+      {
+        name: 'disable-hmr-client-ws',
+        apply: 'serve' as const,
+        enforce: 'post' as const,
+        transform(code: string, id: string) {
+          if (id.includes('vite/dist/client/client.mjs') || id.includes('@vite/client')) {
+            const startMarker = 'const transport = normalizeModuleRunnerTransport(';
+            const endMarker = 'let willUnload = false;';
+            const startIdx = code.indexOf(startMarker);
+            const endIdx = code.indexOf(endMarker, startIdx);
+            if (startIdx !== -1 && endIdx !== -1) {
+              return (
+                code.slice(0, startIdx) +
+                'const transport = { async connect() {}, async disconnect() {}, async send() {}, async invoke() { return undefined; } };\n' +
+                code.slice(endIdx)
+              );
+            }
+          }
+        },
+      },
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build' as const,
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+        },
+      },
+    ],
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'lucide-react',
+        'motion/react',
+        'maplibre-gl',
+        'd3-geo',
+        'topojson-client',
+        'idb-keyval',
+      ],
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('node_modules/maplibre-gl')) return 'maplibre';
+            if (id.includes('node_modules/d3-geo') || id.includes('node_modules/topojson-client')) {
+              return 'topo-geo';
+            }
+            if (id.includes('node_modules/firebase')) {
+              return 'firebase-auth';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
+    resolve: {
+      alias: {
+        '@': path.resolve(import.meta.dirname, '.'),
+      },
+    },
+    server: {
+      hmr: false as const,
+      ws: false as const,
+      watch: null,
+    },
+  };
+});
