@@ -181,10 +181,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
   const phaseBadgeClass =
     altEstimate.phase === 'Climb'
-      ? 'bg-[#0A84FF]/18 text-[#38BDF8] border-[#0A84FF]/30'
+      ? 'bg-[#4ADE80]/18 text-[#4ADE80] border-[#4ADE80]/30'
       : altEstimate.phase === 'Descent'
-      ? 'bg-[#FF9F0A]/18 text-[#FF9F0A] border-[#FF9F0A]/30'
-      : 'bg-[#30D158]/18 text-[#30D158] border-[#30D158]/30';
+      ? 'bg-[#FACC15]/18 text-[#FACC15] border-[#FACC15]/30'
+      : 'bg-[#6366F1]/20 text-[#818CF8] border-[#6366F1]/35';
   const lightingBadgeClass =
     flightConditions.lighting === 'night'
       ? 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30'
@@ -342,69 +342,40 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </div>
 
-        {/* FlightDeck-Style Curved Arc Airport Card */}
-        <div className="mt-3 ios-glass-card rounded-[20px] px-3.5 py-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-[22px] font-bold text-white tracking-tight leading-none">
-                {flight.origin.iata}
-              </div>
-              <div className="text-[11px] text-white/55 mt-1 truncate max-w-[104px]">
-                {flight.origin.city}
-              </div>
+        {/* Airport Pair Row */}
+        <div className="mt-3 flex items-end justify-between gap-2">
+          <div>
+            <div className="text-[24px] font-bold text-white tracking-tight leading-none">
+              {flight.origin.iata}
             </div>
+            <div className="text-[12px] text-white/60 mt-1">{flight.origin.city}</div>
+          </div>
 
-            {/* Curved Flight Arc + Plane Icon */}
-            <div className="flex-1 flex flex-col items-center px-1 min-w-0">
-              <svg
-                viewBox="0 0 120 26"
-                className="w-full max-w-[120px] h-6 overflow-visible"
-                aria-hidden="true"
+          <div className="text-center pb-0.5 flex flex-col items-center">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[12px] font-medium text-white/75 tabular-nums">
+                {remH > 0 ? `${remH}h ` : ''}{remM}m left
+              </span>
+              <button
+                type="button"
+                onClick={onReverseRoute}
+                aria-label="Check return flight"
+                title={`Check return flight (${flight.destination.iata} → ${flight.origin.iata})`}
+                className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/75 hover:text-white transition"
               >
-                <path
-                  d="M 6 20 Q 60 2 114 20"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.22)"
-                  strokeWidth="1.5"
-                  strokeDasharray="3 3"
-                  strokeLinecap="round"
-                />
-                <circle cx="6" cy="20" r="2.2" fill="rgba(255,255,255,0.65)" />
-                <circle cx="114" cy="20" r="2.2" fill="rgba(255,255,255,0.65)" />
-                <g transform="translate(60, 11) rotate(90)">
-                  <path
-                    d="M0 -6 L1.5 -1.5 L6 0.5 L6 2 L1.5 1 L1.5 4.2 L3.2 5.4 L3.2 6.5 L0 5.6 L-3.2 6.5 L-3.2 5.4 L-1.5 4.2 L-1.5 1 L-6 2 L-6 0.5 L-1.5 -1.5 Z"
-                    fill="#FFFFFF"
-                  />
-                </g>
-              </svg>
-              <div className="flex items-center gap-1.5 -mt-0.5">
-                <span className="text-[10.5px] font-medium text-white/65 tabular-nums">
-                  {remH > 0 ? `${remH}h ` : ''}{remM}m · {flight.distanceMiles.toLocaleString()} mi
-                </span>
-                <button
-                  type="button"
-                  onClick={onReverseRoute}
-                  aria-label="Check return flight"
-                  title={`Check return flight (${flight.destination.iata} → ${flight.origin.iata})`}
-                  className="w-5 h-5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/70 hover:text-white transition"
-                >
-                  <ArrowLeftRight className="w-2.5 h-2.5" />
-                </button>
-              </div>
-              <div className="text-[10.5px] text-white/45 font-mono-tabular mt-0.5">
-                {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
-              </div>
+                <ArrowLeftRight className="w-3 h-3" />
+              </button>
             </div>
+            <div className="text-[11px] text-white/45 font-mono-tabular mt-0.5">
+              {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
+            </div>
+          </div>
 
-            <div className="text-right min-w-0">
-              <div className="text-[22px] font-bold text-white tracking-tight leading-none">
-                {flight.destination.iata}
-              </div>
-              <div className="text-[11px] text-white/55 mt-1 truncate max-w-[104px]">
-                {flight.destination.city}
-              </div>
+          <div className="text-right">
+            <div className="text-[24px] font-bold text-white tracking-tight leading-none">
+              {flight.destination.iata}
             </div>
+            <div className="text-[12px] text-white/60 mt-1">{flight.destination.city}</div>
           </div>
         </div>
       </div>

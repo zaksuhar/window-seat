@@ -341,6 +341,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const svgAheadLineRef = useRef<SVGPathElement | null>(null);
   const svgFlownGlowRef = useRef<SVGPathElement | null>(null);
   const svgFlownLineRef = useRef<SVGPathElement | null>(null);
+  const svgAltGradRef = useRef<SVGLinearGradientElement | null>(null);
   const flightsRef = useRef(flights);
   flightsRef.current = flights;
   const [mapReady, setMapReady] = useState(false);
@@ -481,6 +482,22 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const aheadD = projectToD(map, aheadCoords, is3DGlobe);
       const flownD = projectToD(map, flownCoords, is3DGlobe);
+
+      if (svgAltGradRef.current && activeCoords.length >= 2) {
+        const startPt = map.project(activeCoords[0]);
+        const endPt = map.project(activeCoords[activeCoords.length - 1]);
+        if (
+          Number.isFinite(startPt.x) &&
+          Number.isFinite(startPt.y) &&
+          Number.isFinite(endPt.x) &&
+          Number.isFinite(endPt.y)
+        ) {
+          svgAltGradRef.current.setAttribute('x1', startPt.x.toFixed(1));
+          svgAltGradRef.current.setAttribute('y1', startPt.y.toFixed(1));
+          svgAltGradRef.current.setAttribute('x2', endPt.x.toFixed(1));
+          svgAltGradRef.current.setAttribute('y2', endPt.y.toFixed(1));
+        }
+      }
 
       svgAheadCasingRef.current?.setAttribute('d', aheadD);
       svgAheadLineRef.current?.setAttribute('d', aheadD);
@@ -1314,6 +1331,24 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           <filter id="wsRouteGlow" x="-20%" y="-20%" width="140%" height="140%">
             <feGaussianBlur stdDeviation="3.5" />
           </filter>
+          {/* FlightDeck altitude gradient: Yellow/Green takeoff -> Cyan/Indigo cruise -> Cyan/Green/Yellow approach */}
+          <linearGradient
+            ref={svgAltGradRef}
+            id="wsFlightDeckGrad"
+            gradientUnits="userSpaceOnUse"
+            x1="0"
+            y1="0"
+            x2="100"
+            y2="0"
+          >
+            <stop offset="0%" stopColor="#FACC15" />
+            <stop offset="12%" stopColor="#4ADE80" />
+            <stop offset="26%" stopColor="#22D3EE" />
+            <stop offset="50%" stopColor="#6366F1" />
+            <stop offset="74%" stopColor="#22D3EE" />
+            <stop offset="88%" stopColor="#4ADE80" />
+            <stop offset="100%" stopColor="#FACC15" />
+          </linearGradient>
         </defs>
         {/* Home / Passport dotted light-grey/white upcoming flight arcs */}
         <path
@@ -1355,22 +1390,22 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeDasharray="5 6"
           opacity="0.88"
         />
-        {/* Active flight glowing solid white flown path behind plane */}
+        {/* Active flight FlightDeck altitude-gradient flown path behind plane */}
         <path
           ref={svgFlownGlowRef}
           fill="none"
-          stroke="#FFFFFF"
+          stroke="url(#wsFlightDeckGrad)"
           strokeWidth="10"
           strokeLinecap="round"
           strokeLinejoin="round"
           filter="url(#wsRouteGlow)"
-          opacity="0.45"
+          opacity="0.48"
         />
         <path
           ref={svgFlownLineRef}
           fill="none"
-          stroke="#FFFFFF"
-          strokeWidth="3.2"
+          stroke="url(#wsFlightDeckGrad)"
+          strokeWidth="3.6"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
