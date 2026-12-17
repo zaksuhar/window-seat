@@ -191,8 +191,8 @@ export default function App() {
           const next = pickUpcomingFlight(upcoming);
           setActiveFlightId(next?.id ?? null);
           if (next) {
-            setFlightProgressPct(next.status === 'In Flight' ? 56 : 4);
-            setIsSimulating(true);
+            setFlightProgressPct(next.status === 'In Flight' ? 56 : 18);
+            setIsSimulating(false);
           } else if (upcoming.length === 0) {
             setActiveTab('flights');
           }
@@ -457,9 +457,9 @@ export default function App() {
     setViewedPastFlight(null);
     setActiveFlightId(flight.id);
     setSelectedPoiId(null);
-    setIsSimulating(true);
+    setIsSimulating(false);
     setFollowPlane(false);
-    setFlightProgressPct(flight.status === 'In Flight' ? 56 : 4);
+    setFlightProgressPct(flight.status === 'In Flight' ? 56 : 18);
     setActiveTab('detail');
     setDockDetent('half');
     triggeredPoisRef.current.clear();
@@ -533,9 +533,9 @@ export default function App() {
     setFlights((prev) => sortUpcomingFlights([added, ...prev.filter((f) => f.id !== added.id)]));
     setActiveFlightId(added.id);
     setSelectedPoiId(null);
-    setIsSimulating(true);
+    setIsSimulating(false);
     setFollowPlane(false);
-    setFlightProgressPct(4);
+    setFlightProgressPct(18);
     setActiveTab('detail');
     setDockDetent('half');
   };
@@ -830,23 +830,37 @@ export default function App() {
             : 'bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-none border-t border-white/15 lg:border-t-0'
         }`}
       >
-        {/* Desktop Brand Header with Plane-Window Mountain Logo */}
-        <div className="hidden lg:flex items-center justify-between px-5 py-3.5 border-b border-white/[0.08]">
-          <div className="flex items-center gap-2.5">
+        {/* Desktop Brand Header with Plane-Window Mountain Logo + Primary Search CTA */}
+        <div className="hidden lg:flex items-center justify-between gap-2 px-5 py-3.5 border-b border-white/[0.08]">
+          <div className="flex items-center gap-2.5 min-w-0">
             <WindowSeatLogo className="w-6 h-6 text-white shrink-0" />
-            <span className="font-display text-base font-bold tracking-tight text-white">
+            <span className="font-display text-base font-bold tracking-tight text-white truncate">
               Window Seat
             </span>
           </div>
-          {activeFlight && activeTab !== 'detail' && (
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={returnToActiveFlightPill}
-              className="min-h-[32px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white transition"
+              onClick={openSearch}
+              className={`min-h-[32px] px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 transition ${
+                activeTab === 'search'
+                  ? 'bg-white text-black'
+                  : 'bg-white/[0.1] hover:bg-white/[0.18] text-white'
+              }`}
             >
-              Back to {getFlightCompactTitle(activeFlight)}
+              <Search className="w-3.5 h-3.5" />
+              <span>Check Route</span>
             </button>
-          )}
+            {activeFlight && activeTab !== 'detail' && (
+              <button
+                type="button"
+                onClick={returnToActiveFlightPill}
+                className="min-h-[32px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white transition"
+              >
+                {getFlightCompactTitle(activeFlight)}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Mobile & Tablet Draggable Grabber (only rendered below 1024px) */}

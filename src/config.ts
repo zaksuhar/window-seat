@@ -46,7 +46,7 @@ export const APP_CONFIG: AppConfig = {
 
   defaults: {
     storagePrefix: 'window_seat_',
-    autoStartFlightSimulation: true,
+    autoStartFlightSimulation: false,
     basePlaybackPctPerSec: 2.8,
     defaultCruiseAltitudeFt: 35000,
   },

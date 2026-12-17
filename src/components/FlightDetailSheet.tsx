@@ -545,32 +545,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </div>
             </div>
 
-            {/* Pre-Takeoff Seat Prompt (Liquid Glass, Neutral) */}
-            {!seatConfirmed && (
-              <button
-                type="button"
-                onClick={onOpenSeatPicker}
-                className="w-full min-h-[56px] text-left p-3.5 rounded-[22px] ios-glass-card hover:bg-white/[0.09] transition flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-white/[0.08] text-[#FACC15] flex items-center justify-center shrink-0">
-                    <Armchair className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate">
-                      Select Window Seat Before Takeoff
-                    </div>
-                    <p className="text-[11px] text-white/60 mt-0.5 truncate">
-                      Highlight Left or Right attractions along your path
-                    </p>
-                  </div>
-                </div>
-                <span className="min-h-[36px] px-3 rounded-full bg-white text-black text-xs font-semibold flex items-center whitespace-nowrap shrink-0">
-                  Pick Seat
-                </span>
-              </button>
-            )}
-
             {/* 2-Card Action Row: Offline + Seat */}
             <div className="grid grid-cols-2 gap-3 min-w-0">
               <button
@@ -728,18 +702,29 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   </div>
                 </div>
 
-                {/* BOX 1: Overview & Highlighted Recommendation */}
+                {/* BOX 1: Crisp Decision Card (Best Window Side) */}
                 <div className="ios-glass-card rounded-[22px] p-4 space-y-2.5 border-white/20">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#30D158]">
-                        Recommended Side
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#30D158]">
+                        Best Window Side
                       </div>
-                      <h2 className="text-lg font-bold text-white tracking-tight">
-                        {recommendedSide === 'LEFT'
-                          ? 'Left Side (Seat A)'
-                          : 'Right Side (Seat F/K)'}
-                      </h2>
+                      <div className="flex items-baseline gap-2 mt-0.5">
+                        <h2 className="text-2xl font-extrabold text-white tracking-tight">
+                          {recommendedSide}
+                        </h2>
+                        <span className="text-xs font-medium text-white/60">
+                          {recommendedSide === 'LEFT' ? 'Seat A' : 'Seat F / K'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] text-[10px] font-bold">
+                          {Math.abs(leftRating - rightRating) >= 1.0 ? 'HIGH confidence' : 'MODERATE confidence'}
+                        </span>
+                        <span className="text-[11px] text-white/45">
+                          Avoid {recommendedSide === 'LEFT' ? 'RIGHT' : 'LEFT'}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
@@ -751,7 +736,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                         onClick={handleRefresh}
                         disabled={refreshLoading || !isOnline}
                         aria-label="Refresh overview"
-                        className="min-w-[44px] min-h-[44px] rounded-full bg-white/[0.08] hover:bg-white/[0.15] disabled:opacity-40 flex items-center justify-center text-white transition"
+                        className="min-w-[38px] min-h-[38px] rounded-full bg-white/[0.08] hover:bg-white/[0.15] disabled:opacity-40 flex items-center justify-center text-white transition"
                       >
                         {refreshLoading ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
