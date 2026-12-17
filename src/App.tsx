@@ -71,6 +71,11 @@ import {
   type AuroraForecast,
 } from './utils/liveTelemetry';
 import { buildRouteGuideFlight } from './utils/routePlanner';
+import {
+  discoverLiveCorridorPois,
+  mergeLivePois,
+  optimizeFlightOverviewLive,
+} from './utils/liveRouteIntelligence';
 import { WindowSeatLogo } from './components/WindowSeatLogo';
 
 const OfflineAndAlertsView = React.lazy(() =>
@@ -325,20 +330,62 @@ export default function App() {
     };
   }, [effectivelyOffline]);
 
+  const liveOptimizedFlightsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!activeFlight) return;
     let cancelled = false;
-    fetchRouteWeather(activeFlight, effectivelyOffline).then((report) => {
+    const flightSnapshot = activeFlight;
+
+    const shouldDiscoverWiki =
+      !effectivelyOffline &&
+      !liveOptimizedFlightsRef.current.has(flightSnapshot.id) &&
+      (flightSnapshot.isRoutePreview ||
+        flightSnapshot.pois.length < 6 ||
+        flightSnapshot.pois.some((p) => p.id.startsWith('poi-enroute-mid-')));
+
+    Promise.all([
+      fetchRouteWeather(flightSnapshot, effectivelyOffline),
+      shouldDiscoverWiki
+        ? discoverLiveCorridorPois(flightSnapshot, effectivelyOffline)
+        : Promise.resolve([]),
+    ]).then(([report, liveWikiPois]) => {
       if (cancelled) return;
       setRouteWeatherByFlight((prev) => ({
         ...prev,
-        [activeFlight.id]: report,
+        [flightSnapshot.id]: report,
       }));
+
+      if (effectivelyOffline || liveOptimizedFlightsRef.current.has(flightSnapshot.id)) {
+        return;
+      }
+      liveOptimizedFlightsRef.current.add(flightSnapshot.id);
+
+      const mergedPois = mergeLivePois(flightSnapshot.pois, liveWikiPois);
+      const liveOverview = optimizeFlightOverviewLive(
+        flightSnapshot,
+        mergedPois,
+        report,
+        auroraForecast
+      );
+
+      setFlights((prev) =>
+        prev.map((f) => {
+          if (f.id !== flightSnapshot.id) return f;
+          const enriched: FlightRecord = {
+            ...f,
+            pois: mergedPois,
+            aiOverview: liveOverview,
+          };
+          cacheFlightRouteOffline(enriched);
+          return enriched;
+        })
+      );
     });
     return () => {
       cancelled = true;
     };
-  }, [activeFlight?.id, effectivelyOffline]);
+  }, [activeFlight?.id, effectivelyOffline, auroraForecast]);
 
   // Auto-sync live takeoff (adsb.lol) when opening a logged flight scheduled for today
   useEffect(() => {
@@ -695,12 +742,13 @@ export default function App() {
 
   const handleRefreshAI = async () => {
     if (!activeFlight) return;
-    const [freshWeather, freshAurora, liveTelemetry] = await Promise.all([
+    const [freshWeather, freshAurora, liveTelemetry, liveWikiPois] = await Promise.all([
       fetchRouteWeather(activeFlight, effectivelyOffline),
       fetchNoaaAuroraForecast(effectivelyOffline),
       activeFlight.flightNumber
         ? fetchLiveFlightTelemetry(activeFlight.flightNumber, effectivelyOffline)
         : Promise.resolve(null),
+      discoverLiveCorridorPois(activeFlight, effectivelyOffline),
     ]);
 
     setRouteWeatherByFlight((prev) => ({
@@ -709,35 +757,30 @@ export default function App() {
     }));
     setAuroraForecast(freshAurora);
 
-    const rebuilt = buildRouteGuideFlight({
-      flightNumber: activeFlight.flightNumber,
-      originQuery: activeFlight.origin.iata,
-      destinationQuery: activeFlight.destination.iata,
-      departureDate: activeFlight.departureTimeISO.slice(0, 10),
-      seatCode: activeFlight.seat?.code,
-      bookingCode: activeFlight.bookingCode,
-    });
-
-    const nextOverview = {
-      ...activeFlight.aiOverview,
-      sunlightNote: rebuilt.aiOverview.sunlightNote,
-      generatedAt: new Date().toISOString(),
-    };
+    const mergedPois = mergeLivePois(activeFlight.pois, liveWikiPois);
+    const nextOverview = optimizeFlightOverviewLive(
+      activeFlight,
+      mergedPois,
+      freshWeather,
+      freshAurora
+    );
 
     setFlights((prev) =>
-      prev.map((f) =>
-        f.id === activeFlight.id
-          ? {
-              ...f,
-              status: liveTelemetry?.isAirborne ? 'In Flight' : f.status,
-              cruiseAltitudeFt:
-                liveTelemetry?.isAirborne && liveTelemetry.altitudeFt > 1000
-                  ? Math.max(f.cruiseAltitudeFt, liveTelemetry.altitudeFt)
-                  : f.cruiseAltitudeFt,
-              aiOverview: nextOverview,
-            }
-          : f
-      )
+      prev.map((f) => {
+        if (f.id !== activeFlight.id) return f;
+        const enriched: FlightRecord = {
+          ...f,
+          pois: mergedPois,
+          status: liveTelemetry?.isAirborne ? 'In Flight' : f.status,
+          cruiseAltitudeFt:
+            liveTelemetry?.isAirborne && liveTelemetry.altitudeFt > 1000
+              ? Math.max(f.cruiseAltitudeFt, liveTelemetry.altitudeFt)
+              : f.cruiseAltitudeFt,
+          aiOverview: nextOverview,
+        };
+        cacheFlightRouteOffline(enriched);
+        return enriched;
+      })
     );
   };
 
