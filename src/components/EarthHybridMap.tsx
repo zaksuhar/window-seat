@@ -8,7 +8,6 @@ import {
   type StyleSpecification,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Info, X } from 'lucide-react';
 import type { FlightRecord, ScenicPOI } from '../types/flight';
 import {
   buildFlightTrackCoords,
@@ -1152,50 +1151,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   return (
     <div className="relative w-full h-full bg-[#05080F]">
       <div ref={containerRef} className="w-full h-full" />
-
-      {/* Subtle corner attribution control (Satellite + Terrarium DEM + OSM) */}
-      <div className="absolute top-3 left-3.5 z-20 flex flex-col items-start gap-1.5">
-        <button
-          type="button"
-          onClick={() => setShowAttribution((v) => !v)}
-          aria-label="Map and elevation data attributions"
-          aria-expanded={showAttribution}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/50 hover:bg-black/70 backdrop-blur-md border border-white/10 text-[10.5px] font-medium text-white/75 hover:text-white transition"
-        >
-          <Info className="w-3 h-3 text-white/65 shrink-0" />
-          <span>© Esri · AWS Terrain · OSM</span>
-        </button>
-
-        {showAttribution && (
-          <div className="w-64 p-3 rounded-2xl bg-black/82 backdrop-blur-xl border border-white/15 shadow-2xl text-[11px] text-white/80 space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-white">Map &amp; Terrain Sources</span>
-              <button
-                type="button"
-                onClick={() => setShowAttribution(false)}
-                aria-label="Close attributions"
-                className="p-0.5 rounded-full hover:bg-white/10 text-white/60 hover:text-white"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <p className="text-[10.5px] leading-snug text-white/70">
-              Satellite: Esri, Maxar, Earthstar Geographics
-            </p>
-            <p className="text-[10.5px] leading-snug text-white/70">
-              3D Elevation: Mapzen Terrarium / AWS Open Data
-            </p>
-            <p className="text-[10.5px] leading-snug text-white/70">
-              Vector Labels: OpenFreeMap · © OpenStreetMap contributors
-            </p>
-            {terrainUnavailable && (
-              <p className="text-[10px] text-amber-300/90 pt-0.5">
-                3D terrain tiles unavailable — showing flat satellite mode.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
     </div>
   );
 };

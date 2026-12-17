@@ -28,7 +28,7 @@ export function getFlightSubtitle(flight: FlightRecord): string {
   if (hasRealFlightNumber(flight)) {
     return flight.airlineName;
   }
-  return `${flight.origin.city} to ${flight.destination.city} · Route Preview`;
+  return `Route Guide · ${flight.distanceMiles.toLocaleString()} mi`;
 }
 
 export function getMapCallsign(flight: FlightRecord): string {

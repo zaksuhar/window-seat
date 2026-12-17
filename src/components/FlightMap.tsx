@@ -15,6 +15,8 @@ import {
   Search,
   Settings,
   Layers,
+  Info,
+  X,
 } from 'lucide-react';
 import type { FlightRecord, ScenicPOI } from '../types/flight';
 import { loadCachedTopology } from '../utils/offlineStorage';
@@ -123,6 +125,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [fitRouteNonce, setFitRouteNonce] = useState<number>(0);
   const [focusPlaneNonce, setFocusPlaneNonce] = useState<number>(0);
   const [zoomRequest, setZoomRequest] = useState<{ delta: number; nonce: number } | null>(null);
+  const [showMapInfo, setShowMapInfo] = useState<boolean>(false);
 
   const showEarthHybrid = satelliteEnabled && !isOffline && !webglFailed;
 
@@ -1069,12 +1072,45 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         />
       )}
 
-      {/* Bottom-left pill: [Hybrid Satellite Layers | 3D/2D Camera Toggle] */}
+      {/* Bottom-left pill: [Hybrid Satellite Layers | 3D/2D Camera Toggle | Map Info] */}
       {!hideFloatingControls && (
         <div
           style={{ ['--ctrl-bottom' as string]: controlsBottomOffset }}
-          className="absolute left-3.5 bottom-[var(--ctrl-bottom)] lg:bottom-5 z-40 ios-spring-ctrl"
+          className="absolute left-3.5 bottom-[var(--ctrl-bottom)] lg:bottom-5 z-40 ios-spring-ctrl flex flex-col items-start gap-2"
         >
+          {showMapInfo && (
+            <div className="w-64 p-3.5 rounded-2xl bg-[#101218]/92 backdrop-blur-xl border border-white/15 shadow-2xl text-[11px] text-white/80 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-white">Map &amp; Live Data Sources</span>
+                <button
+                  type="button"
+                  onClick={() => setShowMapInfo(false)}
+                  aria-label="Close map sources"
+                  className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/60"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="text-[10.5px] leading-relaxed text-white/65 space-y-1">
+                <div>
+                  <span className="text-white/90 font-medium">Satellite:</span> Esri World Imagery
+                </div>
+                <div>
+                  <span className="text-white/90 font-medium">3D Terrain:</span> AWS Terrarium DEM
+                </div>
+                <div>
+                  <span className="text-white/90 font-medium">Vector &amp; Labels:</span> OpenFreeMap / OSM
+                </div>
+                <div>
+                  <span className="text-white/90 font-medium">Weather &amp; Aurora:</span> Open-Meteo · NOAA SWPC
+                </div>
+                <div>
+                  <span className="text-white/90 font-medium">Live Telemetry:</span> adsb.lol Community ADS-B
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="ios-glass-pill h-[44px] rounded-full flex items-center overflow-hidden">
             <button
               type="button"
@@ -1095,7 +1131,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   ? 'Earth Hybrid On (tap to switch to dark vector map)'
                   : 'Switch to Earth Hybrid (Satellite + 3D Terrain)'
               }
-              className={`w-[46px] h-[44px] flex items-center justify-center transition ${
+              className={`w-[44px] h-[44px] flex items-center justify-center transition ${
                 showEarthHybrid
                   ? 'bg-[#0A84FF] text-white'
                   : 'text-white hover:bg-white/10'
@@ -1109,9 +1145,22 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               onClick={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
               aria-label={mode === '3d' ? 'Switch to flat 2D view' : 'Switch to 3D terrain view'}
               title={mode === '3d' ? 'Switch to flat 2D view' : 'Switch to 3D terrain view'}
-              className="min-w-[46px] h-[44px] px-3 flex items-center justify-center text-[14px] font-semibold text-white hover:bg-white/10 transition"
+              className="min-w-[44px] h-[44px] px-2.5 flex items-center justify-center text-[13px] font-semibold text-white hover:bg-white/10 transition"
             >
               {mode === '3d' ? '3D' : '2D'}
+            </button>
+            <div className="w-px h-5 bg-white/15" />
+            <button
+              type="button"
+              onClick={() => setShowMapInfo((v) => !v)}
+              aria-label="Show map and data sources"
+              aria-expanded={showMapInfo}
+              title="Map & Data Sources"
+              className={`w-[40px] h-[44px] flex items-center justify-center transition ${
+                showMapInfo ? 'bg-white/18 text-white' : 'text-white/75 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Info className="w-[16px] h-[16px]" />
             </button>
           </div>
         </div>

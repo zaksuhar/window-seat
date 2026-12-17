@@ -6,6 +6,8 @@ import {
   Bell,
   X,
   Camera,
+  PanelLeftOpen,
+  PanelLeftClose,
 } from 'lucide-react';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
@@ -121,6 +123,7 @@ export default function App() {
   const [isWideScreen, setIsWideScreen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
   );
+  const [desktopSidebarExpanded, setDesktopSidebarExpanded] = useState<boolean>(false);
   const [dockDetent, setDockDetent] = useState<DockDetent>('pill');
   const [dragHeightVh, setDragHeightVh] = useState<number | null>(null);
 
@@ -907,7 +910,11 @@ export default function App() {
       {/* Desktop Full-Height Side-by-Side Widget / Mobile & Tablet 3-Stage Apple Liquid Glass Dock */}
       <aside
         style={{ ['--sheet-h' as string]: isPillMode ? '74px' : `${activeMobileVh}dvh` }}
-        className={`order-2 lg:order-1 h-[var(--sheet-h)] lg:w-[430px] xl:w-[450px] lg:h-full lg:border-r lg:border-white/[0.1] ios-glass-sheet flex flex-col z-30 shrink-0 ${
+        className={`order-2 lg:order-1 h-[var(--sheet-h)] ${
+          desktopSidebarExpanded
+            ? 'lg:w-[560px] xl:w-[620px]'
+            : 'lg:w-[430px] xl:w-[450px]'
+        } lg:h-full lg:border-r lg:border-white/[0.1] lg:transition-[width] lg:duration-200 ios-glass-sheet flex flex-col z-30 shrink-0 ${
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
@@ -915,7 +922,7 @@ export default function App() {
             : 'bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-none border-t border-white/15 lg:border-t-0'
         }`}
       >
-        {/* Desktop Brand Header with Plane-Window Mountain Logo + Primary Search CTA */}
+        {/* Desktop Brand Header with Plane-Window Mountain Logo + Primary Search CTA + Expand Toggle */}
         <div className="hidden lg:flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.08] overflow-hidden">
           <div className="flex items-center gap-2 min-w-0">
             <WindowSeatLogo className="w-6 h-6 text-white shrink-0" />
@@ -945,6 +952,19 @@ export default function App() {
                 {getFlightCompactTitle(activeFlight)}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setDesktopSidebarExpanded((v) => !v)}
+              aria-label={desktopSidebarExpanded ? 'Collapse sidebar width' : 'Expand sidebar width'}
+              title={desktopSidebarExpanded ? 'Narrow sidebar' : 'Expand sidebar'}
+              className="w-[30px] h-[30px] rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/80 hover:text-white transition shrink-0"
+            >
+              {desktopSidebarExpanded ? (
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              ) : (
+                <PanelLeftOpen className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
         </div>
 
