@@ -1133,6 +1133,14 @@ export default function App() {
           onOpenMyFlights={openPassportFlights}
           onOpenSearch={openSearch}
           onOpenSettings={openSettings}
+          onShowHint={(title, subtitle) =>
+            setScenicToast({
+              id: `hint-${Date.now()}`,
+              title,
+              subtitle,
+              side: 'BOTH',
+            })
+          }
           onZoomSpeedFactorChange={(factor) => {
             zoomSpeedFactorRef.current = factor;
           }}

@@ -79,6 +79,7 @@ interface FlightMapProps {
   onOpenMyFlights: () => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
+  onShowHint?: (title: string, subtitle: string) => void;
   onZoomSpeedFactorChange?: (factor: number) => void;
   poiVisibilityById?: Record<string, PoiVisibilityEvaluation>;
 }
@@ -112,6 +113,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   onOpenMyFlights,
   onOpenSearch,
   onOpenSettings,
+  onShowHint,
   onZoomSpeedFactorChange,
   poiVisibilityById,
 }) => {
@@ -419,6 +421,13 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   );
 
   const handleShowFullPath = useCallback(() => {
+    if (flights.length === 0) {
+      onShowHint?.('No Flights Added Yet', 'Tap + Add Flight to check a route and see its path.');
+      return;
+    }
+    if (!activeFlight) {
+      onShowHint?.('World Overview', 'Select any flight in My Flights to focus its full path.');
+    }
     followActiveRef.current = false;
     onUserPanMap();
     onShowFullPath?.();
@@ -427,9 +436,17 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     } else {
       fitGlobeRoute(activeFlight);
     }
-  }, [onUserPanMap, onShowFullPath, useMapLibreGlobe, fitGlobeRoute, activeFlight]);
+  }, [flights.length, activeFlight, onShowHint, onUserPanMap, onShowFullPath, useMapLibreGlobe, fitGlobeRoute]);
 
   const handleZoomInOnFlight = useCallback(() => {
+    if (flights.length === 0) {
+      onShowHint?.('No Flights Added Yet', 'Tap + Add Flight to track a flight on the map.');
+      return;
+    }
+    if (!activeFlight) {
+      onShowHint?.('Select a Flight First', 'Tap a flight in My Flights to center on the plane.');
+      return;
+    }
     followActiveRef.current = true;
     onFocusPlane();
     setFocusPlaneNonce((n) => n + 1);
@@ -448,6 +465,9 @@ export const FlightMap: React.FC<FlightMapProps> = ({
       });
     }
   }, [
+    flights.length,
+    activeFlight,
+    onShowHint,
     onFocusPlane,
     useMapLibreGlobe,
     targetFlight,
