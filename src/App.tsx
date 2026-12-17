@@ -122,7 +122,7 @@ export default function App() {
   );
   const [selectedPoiId, setSelectedPoiId] = useState<string | null>(null);
 
-  const [flightProgressPct, setFlightProgressPct] = useState<number>(4);
+  const [flightProgressPct, setFlightProgressPct] = useState<number>(0);
   const [isSimulating, setIsSimulating] = useState<boolean>(
     APP_CONFIG.defaults.autoStartFlightSimulation
   );
@@ -216,7 +216,7 @@ export default function App() {
         setActiveFlightId(sharedFlight.id);
         setActiveTab('detail');
         setDockDetent('half');
-        setFlightProgressPct(18);
+        setFlightProgressPct(0);
         setIsSimulating(false);
         return;
       }
@@ -232,7 +232,7 @@ export default function App() {
           const next = pickUpcomingFlight(upcoming);
           setActiveFlightId(next?.id ?? null);
           if (next) {
-            setFlightProgressPct(next.status === 'In Flight' ? 56 : 18);
+            setFlightProgressPct(next.status === 'In Flight' ? 56 : 0);
             setIsSimulating(false);
           } else if (upcoming.length === 0) {
             setActiveTab('flights');
@@ -277,7 +277,7 @@ export default function App() {
           if (currId && upcoming.some((f) => f.id === currId)) return currId;
           const next = pickUpcomingFlight(upcoming);
           if (next) {
-            setFlightProgressPct(next.status === 'In Flight' ? 56 : 4);
+            setFlightProgressPct(next.status === 'In Flight' ? 56 : 0);
           }
           return next?.id ?? null;
         });
@@ -604,7 +604,7 @@ export default function App() {
     setSelectedPoiId(null);
     setIsSimulating(false);
     setFollowPlane(false);
-    setFlightProgressPct(flight.status === 'In Flight' ? 56 : 18);
+    setFlightProgressPct(flight.status === 'In Flight' ? 56 : 0);
     setActiveTab('detail');
     setDockDetent('half');
     triggeredPoisRef.current.clear();
@@ -680,7 +680,7 @@ export default function App() {
     setSelectedPoiId(null);
     setIsSimulating(false);
     setFollowPlane(false);
-    setFlightProgressPct(18);
+    setFlightProgressPct(0);
     setActiveTab('detail');
     setDockDetent('half');
   };
