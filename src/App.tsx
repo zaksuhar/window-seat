@@ -1208,6 +1208,7 @@ export default function App() {
           isOffline={effectivelyOffline}
           controlsBottomOffset={controlsBottomOffset}
           hideFloatingControls={isFullMobileSheet}
+          mobileDockDetent={dockDetent}
           onFocusPlane={() => {
             if (activeTab === 'flights' && activeFlight) {
               setActiveTab('detail');
