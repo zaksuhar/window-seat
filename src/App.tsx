@@ -46,7 +46,7 @@ import {
 // Gmail auth is loaded lazily on demand to keep initial startup fast and lightweight
 import { FlightMap } from './components/FlightMap';
 import { MyFlightsSheet } from './components/MyFlightsSheet';
-import { FlightDetailSheet, type DockDetent } from './components/FlightDetailSheet';
+import { FlightDetailSheet, type DockDetent, type ExpandedPhotoState } from './components/FlightDetailSheet';
 import { PoiCategoryIcon } from './components/PoiCategoryIcon';
 import { PoiThumbnail } from './components/PoiThumbnail';
 import { getPoiThumbnailUrl } from './data/poiImages';
@@ -128,6 +128,7 @@ export default function App() {
   const [dragHeightVh, setDragHeightVh] = useState<number | null>(null);
 
   const [seatPickerFlightId, setSeatPickerFlightId] = useState<string | null>(null);
+  const [expandedPhoto, setExpandedPhoto] = useState<ExpandedPhotoState | null>(null);
 
   // Gmail Workspace Auth (token kept strictly in memory)
   const [gmailUser, setGmailUser] = useState<User | null>(null);
@@ -802,8 +803,8 @@ export default function App() {
     }
   };
 
-  // 3 dock detents on mobile & tablet: pill (10dvh) <-> bottom third (36dvh) <-> full screen (94dvh)
-  const detentToVh = (d: DockDetent) => (d === 'full' ? 94 : d === 'half' ? 36 : 10);
+  // 3 dock detents on mobile & tablet: pill (76px) <-> bottom third (36dvh) <-> full screen (86dvh)
+  const detentToVh = (d: DockDetent) => (d === 'full' ? 86 : d === 'half' ? 36 : 10);
 
   const handleSheetDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
@@ -819,7 +820,7 @@ export default function App() {
     if (!sheetDragRef.current.active) return;
     const dy = sheetDragRef.current.startY - e.clientY;
     const deltaVh = (dy / window.innerHeight) * 100;
-    const nextVh = Math.max(9, Math.min(96, sheetDragRef.current.startVh + deltaVh));
+    const nextVh = Math.max(9, Math.min(88, sheetDragRef.current.startVh + deltaVh));
     setDragHeightVh(nextVh);
   };
 
@@ -909,7 +910,7 @@ export default function App() {
 
       {/* Desktop Full-Height Side-by-Side Widget / Mobile & Tablet 3-Stage Apple Liquid Glass Dock */}
       <aside
-        style={{ ['--sheet-h' as string]: isPillMode ? '74px' : `${activeMobileVh}dvh` }}
+        style={{ ['--sheet-h' as string]: isPillMode ? '76px' : `${activeMobileVh}dvh` }}
         className={`order-2 lg:order-1 h-[var(--sheet-h)] ${
           desktopSidebarExpanded
             ? 'lg:w-[560px] xl:w-[620px]'
@@ -918,7 +919,7 @@ export default function App() {
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
-            ? 'bottom-3 left-3 right-3 pb-safe rounded-full border border-white/15'
+            ? 'bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 rounded-[28px] border border-white/15'
             : 'bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-none border-t border-white/15 lg:border-t-0'
         }`}
       >
@@ -1046,16 +1047,11 @@ export default function App() {
                   followPlane={followPlane}
                   selectedPoiId={selectedPoiId}
                   routeWeather={activeRouteWeather}
-                  lightingOverride={lightingOverride}
-                  weatherOverride={weatherOverride}
                   sunPreference={sunPreference}
                   auroraForecast={auroraForecast}
                   poiVisibilityById={poiVisibilityById}
-                  onChangeLightingOverride={setLightingOverride}
-                  onChangeWeatherOverride={setWeatherOverride}
                   onChangeSunPreference={setSunPreference}
                   onExpandToHalf={() => setDockDetent('half')}
-                  onExpandToFull={() => setDockDetent('full')}
                   onChangeProgress={(pct) => {
                     setIsSimulating(false);
                     setFlightProgressPct(pct);
@@ -1066,16 +1062,19 @@ export default function App() {
                   onSelectPoi={(poi) => {
                     setFollowPlane(false);
                     setSelectedPoiId(poi.id);
+                    if (!isWideScreen && dockDetent !== 'pill') {
+                      setDockDetent('pill');
+                    }
                   }}
+                  onExpandPhoto={setExpandedPhoto}
                   onOpenSeatPicker={() => setSeatPickerFlightId(activeFlight.id)}
-                  onRefreshAI={handleRefreshAI}
                   onReverseRoute={handleReverseRoute}
                   onCopyRouteLink={handleCopyRouteLink}
                   onDownloadOfflinePack={() => handleDownloadFlightOffline(activeFlight.id)}
                   onTriggerPoiAlert={(poi) => triggerPoiAlert(activeFlight, poi, 0)}
+                  onAddAnotherFlight={openSearch}
                   onDeleteFlight={handleDeleteFlight}
                   onClose={openPassportFlights}
-                  isOnline={!effectivelyOffline}
                 />
               ) : (
                 <MyFlightsSheet
@@ -1086,6 +1085,7 @@ export default function App() {
                   onSelectPastFlight={handleSelectPastFlight}
                   onOpenAddFlight={openSearch}
                   onQuickSelectSeat={(f) => setSeatPickerFlightId(f.id)}
+                  onDeleteFlight={handleDeleteFlight}
                   onExpandToHalf={() => setDockDetent('half')}
                   onClose={returnToActiveFlightPill}
                 />
@@ -1218,6 +1218,25 @@ export default function App() {
                   src={getPoiThumbnailUrl(selectedPoi)}
                   alt={selectedPoi.name}
                   category={selectedPoi.category}
+                  onExpand={
+                    getPoiThumbnailUrl(selectedPoi)
+                      ? () =>
+                          setExpandedPhoto({
+                            url: getPoiThumbnailUrl(selectedPoi)!,
+                            title: selectedPoi.name,
+                            subtitle: `${
+                              selectedPoi.side === 'BOTH'
+                                ? 'Visible Both Sides'
+                                : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`
+                            } · ${formatWhenToLook(
+                              selectedPoi.etaMinutes,
+                              activeFlight.durationMinutes,
+                              selectedPoi.distanceNm
+                            )}`,
+                            tip: selectedPoi.photographyTip,
+                          })
+                      : undefined
+                  }
                 />
                 <div className="min-w-0 flex-1 flex items-start gap-1.5 text-[11px] text-white/60">
                   <Camera className="w-3.5 h-3.5 text-[#0A84FF] shrink-0 mt-0.5" />
@@ -1228,6 +1247,53 @@ export default function App() {
           )}
         </AnimatePresence>
       </main>
+
+      {/* Click-to-Expand Full-Screen Photo Lightbox */}
+      <AnimatePresence>
+        {expandedPhoto && (
+          <motion.div
+            key="photo-lightbox"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setExpandedPhoto(null)}
+            className="fixed inset-0 z-[70] bg-black/90 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8"
+          >
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-w-2xl w-full rounded-3xl overflow-hidden bg-[#12141A] border border-white/15 shadow-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => setExpandedPhoto(null)}
+                aria-label="Close expanded photo"
+                className="absolute top-3 right-3 z-10 w-10 h-10 rounded-full bg-black/65 hover:bg-black/85 border border-white/20 flex items-center justify-center text-white transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <img
+                src={expandedPhoto.url}
+                alt={expandedPhoto.title}
+                className="w-full max-h-[65dvh] object-cover bg-black"
+              />
+              <div className="p-4 sm:p-5 space-y-1">
+                <div className="text-xs font-semibold text-[#38BDF8]">
+                  {expandedPhoto.subtitle}
+                </div>
+                <h3 className="text-lg font-bold text-white">{expandedPhoto.title}</h3>
+                {expandedPhoto.tip && (
+                  <p className="text-xs text-white/70 leading-relaxed pt-1">
+                    {expandedPhoto.tip}
+                  </p>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Seat Picker Modal */}
       <AnimatePresence>

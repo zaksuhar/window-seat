@@ -6,9 +6,9 @@ import {
   ChevronRight,
   Armchair,
   WifiOff,
-  Mail,
   X,
   History,
+  Trash2,
 } from 'lucide-react';
 import type { FlightRecord, PassportHistoryEntry } from '../types/flight';
 import { getFlightPrimaryTitle, hasRealFlightNumber } from '../utils/flightDisplay';
@@ -25,6 +25,7 @@ interface MyFlightsSheetProps {
   onSelectPastFlight?: (flight: FlightRecord) => void;
   onOpenAddFlight: () => void;
   onQuickSelectSeat: (flight: FlightRecord) => void;
+  onDeleteFlight?: (flightId: string) => void;
   onExpandToHalf: () => void;
   onClose: () => void;
 }
@@ -37,6 +38,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
   onSelectPastFlight,
   onOpenAddFlight,
   onQuickSelectSeat,
+  onDeleteFlight,
   onExpandToHalf,
   onClose,
 }) => {
@@ -121,17 +123,17 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
           <button
             type="button"
             onClick={onOpenAddFlight}
-            aria-label="Search or scan Gmail for flight"
-            className="min-h-[40px] px-3.5 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+            aria-label="Add flight or check route"
+            className="min-h-[38px] px-3.5 rounded-full bg-white hover:bg-white/90 active:scale-95 text-black text-xs font-semibold flex items-center gap-1.5 transition"
           >
-            <Mail className="w-3.5 h-3.5" />
-            <span>Add / Scan</span>
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Flight</span>
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Back to active flight"
-            className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 text-white flex items-center justify-center transition"
+            className="min-w-[38px] min-h-[38px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 text-white flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -266,9 +268,25 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                           />
                         )}
                       </div>
-                      <span className="text-xs text-[#8E8E93] tabular-nums shrink-0">
-                        {flight.dateLabel}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-xs text-[#8E8E93] tabular-nums">
+                          {flight.dateLabel}
+                        </span>
+                        {onDeleteFlight && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteFlight(flight.id);
+                            }}
+                            aria-label={`Remove ${getFlightPrimaryTitle(flight)}`}
+                            title="Remove flight"
+                            className="w-7 h-7 rounded-full hover:bg-red-500/15 text-white/35 hover:text-red-400 flex items-center justify-center transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="mt-1 flex items-center justify-between gap-2">

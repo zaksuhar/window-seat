@@ -112,7 +112,6 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
       },
       'active-flown-route': {
         type: 'geojson',
-        lineMetrics: true,
         data: EMPTY_FC,
       },
     },
@@ -995,7 +994,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         ? '9'
         : '5';
 
-      const showLabel = isSelected || isNearby || (isUsersSide && !isDimmed);
+      const showLabel = isSelected || isNearby;
       label.style.display = showLabel ? 'block' : 'none';
       label.className = `mb-1 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shadow-md ${
         isSelected
