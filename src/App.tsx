@@ -1417,8 +1417,9 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
               <img
-                src={expandedPhoto.url}
+                src={expandedPhoto.url.replace(/\/\d+px-/, '/720px-')}
                 alt={expandedPhoto.title}
+                decoding="async"
                 className="w-full max-h-[65dvh] object-cover bg-black"
               />
               <div className="p-4 sm:p-5 space-y-1">

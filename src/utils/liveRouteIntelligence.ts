@@ -9,7 +9,7 @@ import {
 import type { AuroraForecast } from './liveTelemetry';
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php';
-const LIVE_CACHE_PREFIX = 'ws_live_intel_v1_';
+const LIVE_CACHE_PREFIX = 'ws_live_intel_v2_';
 const memoryIntelCache = new Map<string, ScenicPOI[]>();
 
 interface WikiGeoPage {
@@ -32,6 +32,22 @@ const BLOCKLIST_PATTERNS = [
   /\b(historic district|house|mansion|farm|ranch|barn|mill|factory|plant|warehouse)\b/i,
 ];
 
+const EXTRACT_REJECT_PATTERNS = [
+  /\bis (a|an) (small |former )?(unincorporated|census-designated place|cdp|town|village|hamlet|city|suburb|neighborhood|neighbourhood|borough|municipality|community|settlement|ghost town|county|parish|township|precinct)\b/i,
+  /\bis (a|an) (historic )?(hotel|inn|motel|resort|building|house|mansion|church|school|college|university|hospital|museum|restaurant|bar|store|mall|airport|station)\b/i,
+  /\b(was born|was an american|is an american|politician|actor|singer|athlete|footballer|baseball)\b/i,
+];
+
+const BAD_IMAGE_PATTERNS = [
+  /\.svg(\?|$)/i,
+  /(flag_of_|seal_of_|coat_of_arms|locator_map|location_map|blank_map|map_of_|diagram|logo|emblem|icon)/i,
+];
+
+function isValidAerialPhotoUrl(url?: string): boolean {
+  if (!url) return false;
+  return !BAD_IMAGE_PATTERNS.some((rx) => rx.test(url));
+}
+
 interface ScenicClassification {
   category: ScenicPOI['category'];
   score: number;
@@ -40,12 +56,26 @@ interface ScenicClassification {
 }
 
 function classifyScenicArticle(title: string, extract: string): ScenicClassification | null {
-  const combined = `${title} ${extract.slice(0, 260)}`;
+  // Reject "Town, State" titles (e.g. "Volcano, California", "Mountain View, California")
+  if (/,\s*[A-Z][a-z]+/.test(title)) return null;
+
   for (const rx of BLOCKLIST_PATTERNS) {
     if (rx.test(title)) return null;
   }
 
-  if (/\b(volcano|caldera|crater|lava|geyser)\b/i.test(combined)) {
+  const intro = extract.slice(0, 260);
+  for (const rx of EXTRACT_REJECT_PATTERNS) {
+    if (rx.test(intro)) return null;
+  }
+
+  // Require the intro extract to confirm an actual physical/geographic feature or iconic landmark
+  const confirmsFeature =
+    /\b(volcano|caldera|crater|glacier|fjord|waterfall|canyon|gorge|mesa|butte|mountain|peak|summit|ridge|range|national park|state park|monument|statue|castle|fortress|palace|lighthouse|bridge|observatory|skyscraper|tower|skyline|bay|harbor|harbour|cape|peninsula|cliff|headland|coastline|beach|cove|reef|strait|sound|island|atoll|archipelago|lake|river|reservoir|dam|delta|lagoon|estuary)\b/i.test(
+      intro
+    );
+  if (!confirmsFeature) return null;
+
+  if (/\b(volcano|caldera|crater|lava|geyser)\b/i.test(intro)) {
     return {
       category: 'Volcano',
       score: 10,
@@ -53,7 +83,7 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       tip: 'Look slightly downward for the summit rim and dark volcanic slopes contrasting with surrounding terrain.',
     };
   }
-  if (/\b(glacier|icefield|ice sheet|fjord)\b/i.test(combined)) {
+  if (/\b(glacier|icefield|ice sheet|fjord)\b/i.test(intro)) {
     return {
       category: 'Glacier',
       score: 9.8,
@@ -61,7 +91,7 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       tip: 'Bright white glacial tongues and turquoise meltwater valleys stand out cleanly even from cruise altitude.',
     };
   }
-  if (/\b(waterfall|falls|cascade|cataract)\b/i.test(title)) {
+  if (/\b(waterfall|falls|cascade|cataract)\b/i.test(title) && /\b(waterfall|falls|cascade)\b/i.test(intro)) {
     return {
       category: 'Coastline',
       score: 9.6,
@@ -69,7 +99,7 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       tip: 'Best spotted at lower altitudes on climb-out or approach — recent rainfall makes the white ribbons pop.',
     };
   }
-  if (/\b(canyon|gorge|mesa|butte|badlands|ravine|chasm)\b/i.test(combined)) {
+  if (/\b(canyon|gorge|mesa|butte|badlands|ravine|chasm)\b/i.test(intro)) {
     return {
       category: 'Canyon',
       score: 9.4,
@@ -167,7 +197,7 @@ async function queryWikiGeoPoint(
     `&ggscoord=${lat.toFixed(4)}|${lon.toFixed(4)}` +
     `&ggsradius=${Math.min(10000, Math.max(2000, Math.round(radiusMeters)))}` +
     `&ggslimit=10&prop=coordinates|pageimages|extracts` +
-    `&piprop=thumbnail&pithumbsize=320&exintro=1&explaintext=1&exsentences=2` +
+    `&piprop=thumbnail&pithumbsize=180&exintro=1&explaintext=1&exsentences=2` +
     `&format=json&origin=*`;
 
   const res = await fetch(url, { signal });
@@ -246,9 +276,12 @@ export async function discoverLiveCorridorPois(
         const cls = classifyScenicArticle(title, page.extract ?? '');
         if (!cls) continue;
 
-        // Require a real thumbnail for en-route cruise items so the feed stays ultra high quality
-        const hasPhoto = Boolean(page.thumbnail?.source);
-        if (!hasPhoto && cls.score < 9.0) continue;
+        // Require a real photographic thumbnail (reject SVGs, flags, maps, seals)
+        const photoUrl = isValidAerialPhotoUrl(page.thumbnail?.source)
+          ? page.thumbnail?.source
+          : undefined;
+        const hasPhoto = Boolean(photoUrl);
+        if (!hasPhoto && cls.score < 9.2) continue;
 
         seenTitles.add(normTitle);
         const { side, distMiles } = computeWindowSideForPoint(coords, pct, coord.lat, coord.lon);
@@ -267,7 +300,7 @@ export async function discoverLiveCorridorPois(
           distanceNm: Math.max(2, Math.round(distMiles * 0.87)),
           summary: cleanExtract(page.extract, title),
           photographyTip: cls.tip,
-          thumbnailUrl: page.thumbnail?.source,
+          thumbnailUrl: photoUrl,
           litAtNight: cls.litAtNight,
           sourceTag: 'Corridor Analysis',
         };

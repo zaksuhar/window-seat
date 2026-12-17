@@ -34,7 +34,11 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({ src, alt, onExpand }
         <img
           src={src}
           alt={alt}
+          width={60}
+          height={60}
           loading="lazy"
+          decoding="async"
+          fetchPriority="low"
           onError={() => setFailed(true)}
           className="w-full h-full object-cover"
         />
@@ -46,7 +50,11 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({ src, alt, onExpand }
     <img
       src={src}
       alt={alt}
+      width={60}
+      height={60}
       loading="lazy"
+      decoding="async"
+      fetchPriority="low"
       onError={() => setFailed(true)}
       className="w-[60px] h-[60px] rounded-xl object-cover border border-white/15 bg-white/[0.04] shrink-0"
     />
