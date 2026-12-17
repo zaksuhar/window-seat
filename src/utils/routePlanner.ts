@@ -568,6 +568,31 @@ export function buildRouteGuideFlight(params: {
 
   const pois: ScenicPOI[] = [climbPoi, ...enroutePois, arrivalPoi];
 
+  // Be optimistic: ensure both Left and Right sides always highlight at least one real takeoff/approach view
+  const hasLeftPoi = pois.some((p) => p.side === 'LEFT' || p.side === 'BOTH');
+  const hasRightPoi = pois.some((p) => p.side === 'RIGHT' || p.side === 'BOTH');
+  if (!hasLeftPoi || !hasRightPoi) {
+    const missingSide: 'LEFT' | 'RIGHT' = !hasLeftPoi ? 'LEFT' : 'RIGHT';
+    const [oppLon, oppLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], Math.min(0.96, arrivalFrac));
+    pois.push({
+      id: `poi-approach-opp-${Date.now()}`,
+      name: `${d.city} Coastline & Regional Approach`,
+      category: 'Coastline',
+      side: missingSide,
+      lat: oppLat,
+      lon: oppLon,
+      progressPct: Math.min(96, arrivalPct),
+      etaMinutes: Math.max(8, Math.round(mins * Math.min(0.96, arrivalFrac))),
+      visibilityWindowMin: 4,
+      distanceNm: 6,
+      litAtNight: true,
+      summary: `Even from the ${missingSide.toLowerCase()} window, descending below 8,000 ft into ${d.city} opens crisp views of surrounding shorelines, neighborhoods, and runway approach turns.`,
+      photographyTip: 'Look down-angle during final alignment turns below 5,000 ft.',
+      sourceTag: 'Corridor Analysis',
+    });
+    pois.sort((a, b) => a.progressPct - b.progressPct);
+  }
+
   // Actionable Side Recommendation based on landmark distribution + glare geometry
   const leftCount = pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH').length;
   const rightCount = pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH').length;

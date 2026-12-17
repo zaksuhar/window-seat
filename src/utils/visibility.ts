@@ -520,7 +520,7 @@ export function summarizeFlightWeather(
   const { condition, label } = getLightingCondition(curLat, curLon, utcMs, lightingOverride);
 
   const hasWaterfalls = flight.pois.some((p) => isWaterfallPoi(p));
-  const heavyClouds = segWeather.cloudCoverPct >= 75 || segWeather.visibilityMeters < 5500;
+  const heavyClouds = segWeather.cloudCoverPct >= 82 || segWeather.visibilityMeters < 4500;
   const partlyCloudy = segWeather.cloudCoverPct >= 45 && segWeather.cloudCoverPct < 75;
   const wetWeather = segWeather.recentRainMm >= 1.5;
 
@@ -593,7 +593,7 @@ export function evaluatePoiVisibility(
   const aurora = isCelestialNightPoi(poi);
   const waterfall = isWaterfallPoi(poi);
 
-  const heavyClouds = segWeather.cloudCoverPct >= 75 || segWeather.visibilityMeters < 5500;
+  const heavyClouds = segWeather.cloudCoverPct >= 82 || segWeather.visibilityMeters < 4500;
   const partlyCloudy = segWeather.cloudCoverPct >= 45 && segWeather.cloudCoverPct < 75;
   const wetWeather = segWeather.recentRainMm >= 1.5;
 

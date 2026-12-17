@@ -485,14 +485,20 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 min-w-0">
-            {/* Left Side Card */}
-            <div
-              className={`ios-glass-card rounded-[20px] p-3.5 space-y-2 transition ${
-                highlightedSide === 'LEFT'
+            {/* Left Side Card (Interactive: click to preview & highlight Left views) */}
+            <button
+              type="button"
+              onClick={() => setPoiFilter((prev) => (prev === 'LEFT' ? 'all' : 'LEFT'))}
+              className={`text-left ios-glass-card rounded-[20px] p-3.5 space-y-2 transition active:scale-[0.98] cursor-pointer ${
+                poiFilter === 'LEFT'
+                  ? '!border-[#0A84FF]/80 bg-[#0A84FF]/[0.1] opacity-100'
+                  : poiFilter === 'RIGHT'
+                  ? 'opacity-65 hover:opacity-90'
+                  : highlightedSide === 'LEFT'
                   ? seatConfirmed && userSide === 'LEFT'
                     ? '!border-[#0A84FF]/70 bg-[#0A84FF]/[0.07]'
                     : '!border-[#30D158]/65 bg-[#30D158]/[0.06]'
-                  : 'opacity-80'
+                  : 'opacity-80 hover:opacity-100'
               }`}
             >
               <div className="flex items-start justify-between gap-1.5">
@@ -501,6 +507,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {seatConfirmed && userSide === 'LEFT' ? (
                     <span className="text-[10px] font-semibold text-[#0A84FF]">
                       Your Seat {flight.seat!.code}
+                    </span>
+                  ) : poiFilter === 'LEFT' ? (
+                    <span className="text-[10px] font-semibold text-[#38BDF8]">
+                      Viewing Left
                     </span>
                   ) : !seatConfirmed && recommendedSide === 'LEFT' ? (
                     <span className="text-[10px] font-semibold text-[#30D158]">
@@ -513,7 +523,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <span
                   className={`px-2.5 py-0.5 rounded-full font-mono-tabular text-xs font-bold shrink-0 ${getRatingBadgeStyle(
                     leftRating,
-                    highlightedSide === 'LEFT'
+                    poiFilter === 'LEFT' || (poiFilter === 'all' && highlightedSide === 'LEFT')
                   )}`}
                 >
                   {leftRating.toFixed(1)}
@@ -522,16 +532,22 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <p className="text-[11.5px] text-white/75 leading-snug line-clamp-4">
                 {flight.aiOverview.leftSideSummary}
               </p>
-            </div>
+            </button>
 
-            {/* Right Side Card */}
-            <div
-              className={`ios-glass-card rounded-[20px] p-3.5 space-y-2 transition ${
-                highlightedSide === 'RIGHT'
+            {/* Right Side Card (Interactive: click to preview & highlight Right views) */}
+            <button
+              type="button"
+              onClick={() => setPoiFilter((prev) => (prev === 'RIGHT' ? 'all' : 'RIGHT'))}
+              className={`text-left ios-glass-card rounded-[20px] p-3.5 space-y-2 transition active:scale-[0.98] cursor-pointer ${
+                poiFilter === 'RIGHT'
+                  ? '!border-[#FF9F0A]/80 bg-[#FF9F0A]/[0.1] opacity-100'
+                  : poiFilter === 'LEFT'
+                  ? 'opacity-65 hover:opacity-90'
+                  : highlightedSide === 'RIGHT'
                   ? seatConfirmed && userSide === 'RIGHT'
                     ? '!border-[#FF9F0A]/70 bg-[#FF9F0A]/[0.07]'
                     : '!border-[#30D158]/65 bg-[#30D158]/[0.06]'
-                  : 'opacity-80'
+                  : 'opacity-80 hover:opacity-100'
               }`}
             >
               <div className="flex items-start justify-between gap-1.5">
@@ -540,6 +556,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {seatConfirmed && userSide === 'RIGHT' ? (
                     <span className="text-[10px] font-semibold text-[#FF9F0A]">
                       Your Seat {flight.seat!.code}
+                    </span>
+                  ) : poiFilter === 'RIGHT' ? (
+                    <span className="text-[10px] font-semibold text-[#FF9F0A]">
+                      Viewing Right
                     </span>
                   ) : !seatConfirmed && recommendedSide === 'RIGHT' ? (
                     <span className="text-[10px] font-semibold text-[#30D158]">
@@ -552,7 +572,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <span
                   className={`px-2.5 py-0.5 rounded-full font-mono-tabular text-xs font-bold shrink-0 ${getRatingBadgeStyle(
                     rightRating,
-                    highlightedSide === 'RIGHT'
+                    poiFilter === 'RIGHT' || (poiFilter === 'all' && highlightedSide === 'RIGHT')
                   )}`}
                 >
                   {rightRating.toFixed(1)}
@@ -561,7 +581,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <p className="text-[11.5px] text-white/75 leading-snug line-clamp-4">
                 {flight.aiOverview.rightSideSummary}
               </p>
-            </div>
+            </button>
           </div>
         </section>
 
