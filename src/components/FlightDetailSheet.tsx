@@ -342,40 +342,69 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </div>
 
-        {/* Airport Pair Row */}
-        <div className="mt-3.5 flex items-end justify-between gap-2">
-          <div>
-            <div className="text-[24px] font-bold text-white tracking-tight leading-none">
-              {flight.origin.iata}
+        {/* FlightDeck-Style Curved Arc Airport Card */}
+        <div className="mt-3 ios-glass-card rounded-[20px] px-3.5 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[22px] font-bold text-white tracking-tight leading-none">
+                {flight.origin.iata}
+              </div>
+              <div className="text-[11px] text-white/55 mt-1 truncate max-w-[104px]">
+                {flight.origin.city}
+              </div>
             </div>
-            <div className="text-[12px] text-white/60 mt-1">{flight.origin.city}</div>
-          </div>
 
-          <div className="text-center pb-0.5 flex flex-col items-center">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[12px] font-medium text-white/75 tabular-nums">
-                {remH > 0 ? `${remH}h ` : ''}{remM}m left
-              </span>
-              <button
-                type="button"
-                onClick={onReverseRoute}
-                aria-label="Check return flight"
-                title={`Check return flight (${flight.destination.iata} → ${flight.origin.iata})`}
-                className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/75 hover:text-white transition"
+            {/* Curved Flight Arc + Plane Icon */}
+            <div className="flex-1 flex flex-col items-center px-1 min-w-0">
+              <svg
+                viewBox="0 0 120 26"
+                className="w-full max-w-[120px] h-6 overflow-visible"
+                aria-hidden="true"
               >
-                <ArrowLeftRight className="w-3 h-3" />
-              </button>
+                <path
+                  d="M 6 20 Q 60 2 114 20"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.22)"
+                  strokeWidth="1.5"
+                  strokeDasharray="3 3"
+                  strokeLinecap="round"
+                />
+                <circle cx="6" cy="20" r="2.2" fill="rgba(255,255,255,0.65)" />
+                <circle cx="114" cy="20" r="2.2" fill="rgba(255,255,255,0.65)" />
+                <g transform="translate(60, 11) rotate(90)">
+                  <path
+                    d="M0 -6 L1.5 -1.5 L6 0.5 L6 2 L1.5 1 L1.5 4.2 L3.2 5.4 L3.2 6.5 L0 5.6 L-3.2 6.5 L-3.2 5.4 L-1.5 4.2 L-1.5 1 L-6 2 L-6 0.5 L-1.5 -1.5 Z"
+                    fill="#FFFFFF"
+                  />
+                </g>
+              </svg>
+              <div className="flex items-center gap-1.5 -mt-0.5">
+                <span className="text-[10.5px] font-medium text-white/65 tabular-nums">
+                  {remH > 0 ? `${remH}h ` : ''}{remM}m · {flight.distanceMiles.toLocaleString()} mi
+                </span>
+                <button
+                  type="button"
+                  onClick={onReverseRoute}
+                  aria-label="Check return flight"
+                  title={`Check return flight (${flight.destination.iata} → ${flight.origin.iata})`}
+                  className="w-5 h-5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/70 hover:text-white transition"
+                >
+                  <ArrowLeftRight className="w-2.5 h-2.5" />
+                </button>
+              </div>
+              <div className="text-[10.5px] text-white/45 font-mono-tabular mt-0.5">
+                {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
+              </div>
             </div>
-            <div className="text-[11px] text-white/45 font-mono-tabular mt-0.5">
-              {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
-            </div>
-          </div>
 
-          <div className="text-right">
-            <div className="text-[24px] font-bold text-white tracking-tight leading-none">
-              {flight.destination.iata}
+            <div className="text-right min-w-0">
+              <div className="text-[22px] font-bold text-white tracking-tight leading-none">
+                {flight.destination.iata}
+              </div>
+              <div className="text-[11px] text-white/55 mt-1 truncate max-w-[104px]">
+                {flight.destination.city}
+              </div>
             </div>
-            <div className="text-[12px] text-white/60 mt-1">{flight.destination.city}</div>
           </div>
         </div>
       </div>
@@ -906,48 +935,74 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {/* Flighty-Style Departure & Arrival Weather Rows */}
-          <div className="ios-glass-card rounded-[20px] divide-y divide-white/[0.08] overflow-hidden">
-            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Sun className="w-4 h-4 text-[#FACC15] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate">
-                    Departure Weather · {flight.origin.iata}
-                  </div>
-                  <div className="text-[11px] text-white/55 truncate">
-                    {routeWeather.origin.recentRainMm > 0.5
-                      ? `Light rain · ${routeWeather.origin.cloudCoverPct}% clouds`
-                      : routeWeather.origin.cloudCoverPct <= 25
-                      ? `Clear skies · ${routeWeather.origin.cloudCoverPct}% clouds`
-                      : `Scattered clouds · ${routeWeather.origin.cloudCoverPct}% clouds`}
+          {/* Flighty-Style "Good to Know" Live Conditions Stack (Takeoff, Mid-Flight Phenomena & Approach) */}
+          <div className="space-y-2 pt-1">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
+              Good to Know · Today&apos;s Conditions
+            </h3>
+            <div className="ios-glass-card rounded-[20px] divide-y divide-white/[0.08] overflow-hidden">
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Sun className="w-4 h-4 text-[#FACC15] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">
+                      Takeoff &amp; Climb · {flight.origin.iata}
+                    </div>
+                    <div className="text-[11px] text-white/55 truncate">
+                      {routeWeather.origin.recentRainMm > 0.5
+                        ? `Light rain · ${routeWeather.origin.cloudCoverPct}% clouds`
+                        : routeWeather.origin.cloudCoverPct <= 25
+                        ? `Clear skies · ${routeWeather.origin.cloudCoverPct}% clouds`
+                        : `Scattered clouds · ${routeWeather.origin.cloudCoverPct}% clouds`}
+                    </div>
                   </div>
                 </div>
+                <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
+                  {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi vis
+                </span>
               </div>
-              <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
-                {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi vis
-              </span>
-            </div>
 
-            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Cloud className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate">
-                    Arrival Weather · {flight.destination.iata}
-                  </div>
-                  <div className="text-[11px] text-white/55 truncate">
-                    {routeWeather.destination.recentRainMm > 0.5
-                      ? `Rain / waterfalls active · ${routeWeather.destination.cloudCoverPct}% clouds`
-                      : routeWeather.destination.cloudCoverPct <= 25
-                      ? `Clear approach · ${routeWeather.destination.cloudCoverPct}% clouds`
-                      : `Partly cloudy · ${routeWeather.destination.cloudCoverPct}% clouds`}
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Sparkles className="w-4 h-4 text-[#30D158] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">
+                      Mid-Flight Phenomena
+                    </div>
+                    <div className="text-[11px] text-white/55 truncate">
+                      {sunGlare.isHighLatitude && auroraForecast.kpIndex >= 3.5
+                        ? `Aurora watch (Kp ${auroraForecast.kpIndex.toFixed(1)}) · ${sunGlare.solarEventLabel}`
+                        : sunGlare.isFullNight
+                        ? `Night flight · city lights & ${auroraForecast.level.toLowerCase()} aurora (Kp ${auroraForecast.kpIndex.toFixed(1)})`
+                        : `${sunGlare.solarEventLabel} · Shade favors ${sunGlare.shadeSide === 'LEFT' ? 'Left (A)' : 'Right (F)'}`}
+                    </div>
                   </div>
                 </div>
+                <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
+                  {sunGlare.isFullNight ? `Kp ${auroraForecast.kpIndex.toFixed(1)}` : `${sunGlare.leftSunPct}/${sunGlare.rightSunPct}%`}
+                </span>
               </div>
-              <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
-                {Math.round(routeWeather.destination.visibilityMeters / 1609)} mi vis
-              </span>
+
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Cloud className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">
+                      Approach &amp; Landing · {flight.destination.iata}
+                    </div>
+                    <div className="text-[11px] text-white/55 truncate">
+                      {routeWeather.destination.recentRainMm > 0.5
+                        ? `Rain / coastal waterfalls active · ${routeWeather.destination.cloudCoverPct}% clouds`
+                        : routeWeather.destination.cloudCoverPct <= 25
+                        ? `Clear final approach · ${routeWeather.destination.cloudCoverPct}% clouds`
+                        : `Partly cloudy approach · ${routeWeather.destination.cloudCoverPct}% clouds`}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
+                  {Math.round(routeWeather.destination.visibilityMeters / 1609)} mi vis
+                </span>
+              </div>
             </div>
           </div>
 
