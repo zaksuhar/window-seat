@@ -205,7 +205,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             onExpandToHalf();
           }
         }}
-        className="flex-1 min-h-0 px-4 flex items-center justify-between gap-3 cursor-pointer select-none"
+        className="h-full px-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none"
       >
         <div className="flex items-center gap-3 min-w-0">
           <AirlineEmblem
@@ -281,18 +281,44 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenSeatPicker}
-              className="text-right group"
+              aria-label={seatConfirmed ? `Edit seat ${flight.seat!.code}` : 'Pick seat'}
+              title={seatConfirmed ? `Seat ${flight.seat!.code} — tap to edit` : 'Pick your window seat'}
+              className={`h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border active:scale-95 transition whitespace-nowrap ${
+                seatConfirmed
+                  ? flight.seat!.side === 'LEFT'
+                    ? 'bg-[#0A84FF]/18 text-[#38BDF8] border-[#0A84FF]/35 hover:bg-[#0A84FF]/28'
+                    : 'bg-[#FF9F0A]/18 text-[#FF9F0A] border-[#FF9F0A]/35 hover:bg-[#FF9F0A]/28'
+                  : 'bg-white/[0.08] text-white/90 border-white/15 hover:bg-white/[0.15]'
+              }`}
             >
-              <div className="text-[19px] font-bold text-white tabular-nums leading-none">
-                {sideLetter}
-              </div>
-              <div className="text-[10px] font-medium text-white/60 group-hover:text-white mt-1 leading-none">
-                {sideSubLabel}
-              </div>
+              <Armchair className="w-3.5 h-3.5 shrink-0" />
+              <span>{seatConfirmed ? `${flight.seat!.code} · Edit` : 'Pick Seat'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onDownloadOfflinePack}
+              aria-label={flight.offlinePackDownloaded ? 'Offline ready' : 'Save route offline'}
+              title={
+                flight.offlinePackDownloaded
+                  ? 'Offline Ready — route cached for airplane mode'
+                  : 'Save route for offline airplane mode'
+              }
+              className={`w-8 h-8 rounded-full flex items-center justify-center active:scale-95 transition ${
+                flight.offlinePackDownloaded
+                  ? 'bg-[#30D158]/18 text-[#30D158] border border-[#30D158]/30'
+                  : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/80 hover:text-white'
+              }`}
+            >
+              {flight.offlinePackDownloaded ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
             </button>
 
             <button
@@ -300,9 +326,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               onClick={onCopyRouteLink}
               aria-label="Share route link"
               title="Copy shareable route link"
-              className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+              className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
             >
-              <Share2 className="w-4 h-4" />
+              <Share2 className="w-3.5 h-3.5" />
             </button>
 
             <button
@@ -439,62 +465,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           )}
         </div>
 
-        {/* 3. Offline & Seat Row */}
-        <div className="grid grid-cols-2 gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={onDownloadOfflinePack}
-            className="text-left p-3.5 rounded-[20px] ios-glass-card hover:bg-white/[0.09] transition"
-          >
-            <div className="flex items-center justify-between">
-              {flight.offlinePackDownloaded ? (
-                <Check className="w-4 h-4 text-[#30D158]" />
-              ) : (
-                <Download className="w-4 h-4 text-white/80" />
-              )}
-              <span className="font-mono-tabular text-[11px] font-medium text-white/45">
-                {flight.bookingCode || flight.aircraftCode}
-              </span>
-            </div>
-            <div className="text-sm font-bold text-white mt-1.5">
-              {flight.offlinePackDownloaded ? 'Offline Ready' : 'Save Offline'}
-            </div>
-            <div className="text-[11px] text-white/55">
-              {flight.offlinePackDownloaded ? 'Route cached' : 'Download map'}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSeatPicker}
-            className="text-left p-3.5 rounded-[20px] ios-glass-card hover:bg-white/[0.09] transition"
-          >
-            <div className="flex items-center justify-between">
-              <Armchair
-                className={`w-4 h-4 ${
-                  seatConfirmed
-                    ? flight.seat!.side === 'LEFT'
-                      ? 'text-[#0A84FF]'
-                      : 'text-[#FF9F0A]'
-                    : 'text-white/55'
-                }`}
-              />
-              <span className="text-[11px] font-medium text-[#0A84FF]">
-                {seatConfirmed ? 'Edit' : 'Pick'}
-              </span>
-            </div>
-            <div className="text-sm font-bold text-white mt-1.5">
-              {seatConfirmed ? `Seat ${flight.seat!.code}` : 'No Seat Set'}
-            </div>
-            <div className="text-[11px] text-white/55">
-              {seatConfirmed
-                ? `${flight.seat!.side === 'LEFT' ? 'Left' : 'Right'} Window`
-                : 'Tap to choose'}
-            </div>
-          </button>
-        </div>
-
-        {/* 4. Overview Section: Left vs Right Side (Only Recommended or Selected Seat Highlighted) */}
+        {/* 3. Overview Section: Left vs Right Side (Pulled Right Above the Fold) */}
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">

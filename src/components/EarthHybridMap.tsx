@@ -224,9 +224,9 @@ function buildHybridStyle(
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#64748B',
-          'line-opacity': ['coalesce', ['get', 'glowOpacity'], 0.2],
-          'line-width': ['coalesce', ['get', 'glowWidth'], 6],
+          'line-color': '#FFFFFF',
+          'line-opacity': ['coalesce', ['get', 'glowOpacity'], 0.14],
+          'line-width': ['coalesce', ['get', 'glowWidth'], 5],
           'line-blur': 3,
         },
       },
@@ -239,9 +239,9 @@ function buildHybridStyle(
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#94A3B8',
-          'line-opacity': ['coalesce', ['get', 'opacity'], 0.85],
-          'line-width': ['coalesce', ['get', 'width'], 2.4],
+          'line-color': '#CBD5E1',
+          'line-opacity': ['coalesce', ['get', 'opacity'], 0.8],
+          'line-width': ['coalesce', ['get', 'width'], 2.2],
           'line-dasharray': [2.2, 2.2],
         },
       },
@@ -255,8 +255,8 @@ function buildHybridStyle(
         },
         paint: {
           'line-color': '#05080F',
-          'line-opacity': 0.55,
-          'line-width': 4.8,
+          'line-opacity': 0.5,
+          'line-width': 4.4,
         },
       },
       {
@@ -268,9 +268,9 @@ function buildHybridStyle(
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#94A3B8',
-          'line-opacity': 0.9,
-          'line-width': 2.5,
+          'line-color': '#E2E8F0',
+          'line-opacity': 0.86,
+          'line-width': 2.3,
           'line-dasharray': [2.2, 2.2],
         },
       },
@@ -283,9 +283,9 @@ function buildHybridStyle(
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#0A84FF',
-          'line-opacity': 0.45,
-          'line-width': 11,
+          'line-color': '#FFFFFF',
+          'line-opacity': 0.42,
+          'line-width': 10,
           'line-blur': 4,
         },
       },
@@ -298,8 +298,8 @@ function buildHybridStyle(
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#0A84FF',
-          'line-width': 4,
+          'line-color': '#FFFFFF',
+          'line-width': 3.4,
         },
       },
     ],
@@ -1313,62 +1313,62 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             <feGaussianBlur stdDeviation="3.5" />
           </filter>
         </defs>
-        {/* Home / Passport dotted grey upcoming flight arcs */}
+        {/* Home / Passport dotted light-grey/white upcoming flight arcs */}
         <path
           ref={svgInactiveGlowRef}
           fill="none"
-          stroke="#64748B"
-          strokeWidth="6"
+          stroke="#FFFFFF"
+          strokeWidth="5"
           strokeLinecap="round"
           strokeLinejoin="round"
           filter="url(#wsRouteGlow)"
-          opacity="0.22"
+          opacity="0.16"
         />
         <path
           ref={svgInactiveLineRef}
           fill="none"
-          stroke="#94A3B8"
-          strokeWidth="2.4"
+          stroke="#CBD5E1"
+          strokeWidth="2.2"
           strokeLinecap="butt"
           strokeLinejoin="round"
           strokeDasharray="5 6"
-          opacity="0.88"
+          opacity="0.82"
         />
-        {/* Active flight dotted grey planned ahead path */}
+        {/* Active flight dotted white/light-grey planned ahead path */}
         <path
           ref={svgAheadCasingRef}
           fill="none"
-          stroke="rgba(5, 8, 15, 0.55)"
-          strokeWidth="4.6"
+          stroke="rgba(5, 8, 15, 0.5)"
+          strokeWidth="4.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
         <path
           ref={svgAheadLineRef}
           fill="none"
-          stroke="#CBD5E1"
-          strokeWidth="2.4"
+          stroke="#E2E8F0"
+          strokeWidth="2.2"
           strokeLinecap="butt"
           strokeLinejoin="round"
           strokeDasharray="5 6"
-          opacity="0.9"
+          opacity="0.88"
         />
-        {/* Active flight solid blue actual flown path behind plane */}
+        {/* Active flight glowing solid white flown path behind plane */}
         <path
           ref={svgFlownGlowRef}
           fill="none"
-          stroke="#0A84FF"
+          stroke="#FFFFFF"
           strokeWidth="10"
           strokeLinecap="round"
           strokeLinejoin="round"
           filter="url(#wsRouteGlow)"
-          opacity="0.48"
+          opacity="0.45"
         />
         <path
           ref={svgFlownLineRef}
           fill="none"
-          stroke="#38BDF8"
-          strokeWidth="3.8"
+          stroke="#FFFFFF"
+          strokeWidth="3.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />

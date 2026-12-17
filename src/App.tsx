@@ -1006,19 +1006,19 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* FlightDeck-Style Floating Desktop Sidebar / Mobile & Tablet 3-Stage Apple Liquid Glass Dock */}
+      {/* FlightDeck-Style Floating Desktop Sidebar / Mobile & Tablet 3-Stage Frosted Glass Dock */}
       <aside
-        style={{ ['--sheet-h' as string]: isPillMode ? '76px' : `${activeMobileVh}dvh` }}
+        style={{ ['--sheet-h' as string]: isPillMode ? '68px' : `${activeMobileVh}dvh` }}
         className={`order-2 lg:order-1 h-[var(--sheet-h)] ${
           desktopSidebarExpanded
             ? 'lg:w-[560px] xl:w-[620px]'
             : 'lg:w-[410px] xl:w-[430px]'
-        } lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] lg:transition-[width] lg:duration-200 ios-glass-sheet flex flex-col z-30 shrink-0 overflow-hidden ${
+        } lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] lg:transition-[width] lg:duration-200 flex flex-col z-30 shrink-0 overflow-hidden ${
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
-            ? 'bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 rounded-[28px] border border-white/15'
-            : 'bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t'
+            ? 'ios-glass-pill bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 rounded-full'
+            : 'ios-glass-sheet bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t'
         }`}
       >
         {/* Desktop Brand Header with Plane-Window Mountain Logo + Primary Search CTA + Expand Toggle */}
@@ -1067,18 +1067,18 @@ export default function App() {
           </div>
         </div>
 
-        {/* Mobile & Tablet Draggable Grabber (only rendered below 1024px) */}
-        <div
-          onPointerDown={handleSheetDragStart}
-          onPointerMove={handleSheetDragMove}
-          onPointerUp={handleSheetDragEnd}
-          onPointerCancel={handleSheetDragEnd}
-          className={`lg:hidden w-full flex flex-col items-center justify-center cursor-grab active:cursor-grabbing touch-none shrink-0 ${
-            isPillMode ? 'pt-1.5 pb-0.5' : 'py-2.5'
-          }`}
-        >
-          <span className="w-10 h-1 rounded-full bg-white/30" />
-        </div>
+        {/* Mobile & Tablet Draggable Grabber (hidden in clean centered pill mode) */}
+        {!isPillMode && (
+          <div
+            onPointerDown={handleSheetDragStart}
+            onPointerMove={handleSheetDragMove}
+            onPointerUp={handleSheetDragEnd}
+            onPointerCancel={handleSheetDragEnd}
+            className="lg:hidden w-full flex flex-col items-center justify-center cursor-grab active:cursor-grabbing touch-none shrink-0 py-2.5"
+          >
+            <span className="w-10 h-1 rounded-full bg-white/30" />
+          </div>
+        )}
 
         {/* Sheet Body */}
         <div className="flex-1 min-h-0 min-w-0 overflow-hidden">
