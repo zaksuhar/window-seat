@@ -1298,7 +1298,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     });
   }, [mapReady, activeFlight, selectedPoiId]);
 
-  // Continuous smooth follow during scrubber playback when followPlane is active
+  // Continuous smooth 60fps follow during scrubber playback when followPlane is active
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !activeFlight || !followPlane) return;
@@ -1306,7 +1306,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const coords = tracksById[activeFlight.id] ?? [];
     if (coords.length < 2) return;
     const { pos } = getPlanePosition(coords, flightProgressPct);
-    map.setCenter(pos);
+    const cur = map.getCenter();
+    const dLng = pos[0] - cur.lng;
+    const dLat = pos[1] - cur.lat;
+    if (Math.abs(dLng) > 120) {
+      map.jumpTo({ center: pos });
+    } else {
+      map.jumpTo({
+        center: [cur.lng + dLng * 0.28, cur.lat + dLat * 0.28],
+      });
+    }
   }, [mapReady, activeFlight, tracksById, followPlane, flightProgressPct]);
 
   // Respond to + / - zoom rail buttons

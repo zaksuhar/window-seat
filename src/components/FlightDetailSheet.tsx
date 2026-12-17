@@ -11,7 +11,6 @@ import {
   Camera,
   Sun,
   Bell,
-  Download,
   Check,
   Plane,
   Trash2,
@@ -22,6 +21,8 @@ import {
   Sparkles,
   ExternalLink,
   Plus,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import type {
   FlightRecord,
@@ -179,18 +180,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const altEstimate = estimateFlightAltitude(flight, flightProgressPct);
   const flightConditions = summarizeFlightWeather(flight, routeWeather, flightProgressPct);
 
-  const phaseBadgeClass =
-    altEstimate.phase === 'Climb'
-      ? 'bg-[#4ADE80]/18 text-[#4ADE80] border-[#4ADE80]/30'
-      : altEstimate.phase === 'Descent'
-      ? 'bg-[#FACC15]/18 text-[#FACC15] border-[#FACC15]/30'
-      : 'bg-[#6366F1]/20 text-[#818CF8] border-[#6366F1]/35';
-  const lightingBadgeClass =
-    flightConditions.lighting === 'night'
-      ? 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30'
-      : flightConditions.lighting === 'twilight'
-      ? 'bg-[#FF9F0A]/20 text-[#FF9F0A] border-[#FF9F0A]/30'
-      : 'bg-sky-500/18 text-sky-300 border-sky-400/30';
+  const phaseBadgeClass = 'bg-white/[0.08] text-white/85 border-white/15';
+  const lightingBadgeClass = 'bg-white/[0.06] text-white/75 border-white/12';
 
   // DOCK STATE 1: Compact Pill (Clean, never clips)
   if (dockDetent === 'pill') {
@@ -289,10 +280,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               title={seatConfirmed ? `Seat ${flight.seat!.code} — tap to edit` : 'Pick your window seat'}
               className={`h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border active:scale-95 transition whitespace-nowrap ${
                 seatConfirmed
-                  ? flight.seat!.side === 'LEFT'
-                    ? 'bg-[#0A84FF]/18 text-[#38BDF8] border-[#0A84FF]/35 hover:bg-[#0A84FF]/28'
-                    : 'bg-[#FF9F0A]/18 text-[#FF9F0A] border-[#FF9F0A]/35 hover:bg-[#FF9F0A]/28'
-                  : 'bg-white/[0.08] text-white/90 border-white/15 hover:bg-white/[0.15]'
+                  ? 'bg-white/[0.16] text-white border-white/25 hover:bg-white/[0.22]'
+                  : 'bg-white/[0.08] text-white/85 border-white/15 hover:bg-white/[0.15]'
               }`}
             >
               <Armchair className="w-3.5 h-3.5 shrink-0" />
@@ -302,22 +291,32 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <button
               type="button"
               onClick={onDownloadOfflinePack}
-              aria-label={flight.offlinePackDownloaded ? 'Offline ready' : 'Save route offline'}
-              title={
-                flight.offlinePackDownloaded
-                  ? 'Offline Ready — route cached for airplane mode'
-                  : 'Save route for offline airplane mode'
+              aria-label={
+                isOffline
+                  ? 'Offline — connect to plane Wi-Fi'
+                  : flight.offlinePackDownloaded
+                  ? 'Online & offline cached'
+                  : 'Save route for offline mode'
               }
-              className={`w-8 h-8 rounded-full flex items-center justify-center active:scale-95 transition ${
-                flight.offlinePackDownloaded
-                  ? 'bg-[#30D158]/18 text-[#30D158] border border-[#30D158]/30'
-                  : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/80 hover:text-white'
+              title={
+                isOffline
+                  ? 'Offline — tap for plane Wi-Fi help (flightywifi.com)'
+                  : 'Connected to Wi-Fi · tap to cache route offline'
+              }
+              className={`w-8 h-8 rounded-full flex items-center justify-center active:scale-95 transition border ${
+                !isOffline
+                  ? 'bg-white/[0.12] text-white border-white/20 hover:bg-white/[0.2]'
+                  : flight.offlinePackDownloaded
+                  ? 'bg-white/[0.08] text-white/80 border-white/15 hover:bg-white/[0.16]'
+                  : 'bg-white/[0.06] text-white/55 border-white/12 hover:bg-white/[0.14]'
               }`}
             >
-              {flight.offlinePackDownloaded ? (
+              {!isOffline ? (
+                <Wifi className="w-3.5 h-3.5" />
+              ) : flight.offlinePackDownloaded ? (
                 <Check className="w-3.5 h-3.5" />
               ) : (
-                <Download className="w-3.5 h-3.5" />
+                <WifiOff className="w-3.5 h-3.5" />
               )}
             </button>
 
@@ -426,8 +425,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               title={followPlane ? 'Following plane' : 'Follow plane'}
               className={`w-10 h-10 rounded-full flex items-center justify-center transition shrink-0 active:scale-95 ${
                 followPlane
-                  ? 'bg-[#0A84FF] text-white'
-                  : 'bg-white/[0.1] hover:bg-white/[0.18] text-white'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/85'
               }`}
             >
               <Plane className="w-4 h-4" />
@@ -457,9 +456,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
 
           {isOffline && (
-            <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] text-[#38BDF8]">
-              <span className="truncate">
-                Offline Mode — route cached locally. Connect to airplane Wi-Fi for live takeoff status.
+            <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] text-white/70">
+              <span className="leading-snug">
+                Offline Mode — connect to plane Wi-Fi for live status. Need help?{' '}
+                <a
+                  href="http://flightywifi.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-white underline underline-offset-2 font-semibold"
+                >
+                  flightywifi.com ↗
+                </a>
               </span>
             </div>
           )}

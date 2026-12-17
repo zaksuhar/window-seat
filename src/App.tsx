@@ -96,6 +96,8 @@ interface ScenicToast {
   subtitle: string;
   side: ScenicPOI['side'];
   poiId?: string;
+  actionLabel?: string;
+  actionUrl?: string;
 }
 
 function pickUpcomingFlight(list: FlightRecord[]): FlightRecord | null {
@@ -536,19 +538,24 @@ export default function App() {
       lastTime = now;
       accDt += dt;
 
-      if (accDt >= 0.05) {
+      if (accDt >= 0.016) {
         const elapsed = accDt;
         accDt = 0;
         const speedPctPerSec =
           APP_CONFIG.defaults.basePlaybackPctPerSec * zoomSpeedFactorRef.current;
+        let reachedEnd = false;
         setFlightProgressPct((prev) => {
           const next = prev + speedPctPerSec * elapsed;
           if (next >= 100) {
-            triggeredPoisRef.current.clear();
-            return 0;
+            reachedEnd = true;
+            return 100;
           }
           return next;
         });
+        if (reachedEnd) {
+          setIsSimulating(false);
+          return;
+        }
       }
       rafId = requestAnimationFrame(step);
     };
@@ -786,6 +793,7 @@ export default function App() {
 
   const handleDownloadFlightOffline = (flightId: string) => {
     const target = flights.find((f) => f.id === flightId);
+    const wasAlreadyCached = Boolean(target?.offlinePackDownloaded);
     if (target) {
       cacheFlightRouteOffline(target);
     }
@@ -801,10 +809,19 @@ export default function App() {
       )
     );
     setScenicToast({
-      id: `offline-${flightId}`,
-      title: 'Offline Corridor Cached',
-      subtitle: 'Flight path, overview & landmarks saved for airplane mode.',
+      id: `offline-${flightId}-${Date.now()}`,
+      title: effectivelyOffline
+        ? 'Offline Mode — Connect to Plane Wi-Fi'
+        : wasAlreadyCached
+        ? 'Plane Wi-Fi & Offline Ready'
+        : 'Route Cached for Airplane Mode',
+      subtitle:
+        effectivelyOffline || !wasAlreadyCached
+          ? 'Connect to plane Wi-Fi for live takeoff & weather. Need help?'
+          : 'Route, overview & landmarks are saved locally for offline playback.',
       side: 'BOTH',
+      actionLabel: 'flightywifi.com',
+      actionUrl: 'http://flightywifi.com',
     });
   };
 
@@ -971,23 +988,39 @@ export default function App() {
               }}
               role="button"
               tabIndex={0}
-              className="ios-glass-pill rounded-full px-3.5 py-2 flex items-center gap-2.5 cursor-pointer"
+              className="ios-glass-pill rounded-[22px] px-3.5 py-2.5 flex items-center gap-2.5 cursor-pointer"
             >
               <div
                 className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
                   scenicToast.side === 'RIGHT'
-                    ? 'bg-[#FF9F0A]/20 text-[#FF9F0A]'
+                    ? 'bg-[#FF9F0A]/18 text-[#FF9F0A]'
                     : scenicToast.side === 'LEFT'
-                    ? 'bg-[#0A84FF]/20 text-[#0A84FF]'
-                    : 'bg-[#30D158]/20 text-[#30D158]'
+                    ? 'bg-[#0A84FF]/18 text-[#38BDF8]'
+                    : 'bg-white/[0.1] text-white/85'
                 }`}
               >
                 <Bell className="w-3.5 h-3.5" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-xs font-bold text-white truncate">{scenicToast.title}</div>
-                <p className="text-[11px] text-white/70 truncate">
+                <div className="text-xs font-bold text-white leading-snug break-words">
+                  {scenicToast.title}
+                </div>
+                <p className="text-[11px] text-white/70 leading-snug break-words mt-0.5">
                   {scenicToast.subtitle}
+                  {scenicToast.actionUrl && scenicToast.actionLabel && (
+                    <>
+                      {' '}
+                      <a
+                        href={scenicToast.actionUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-white underline underline-offset-2 font-semibold hover:text-white/80"
+                      >
+                        {scenicToast.actionLabel} ↗
+                      </a>
+                    </>
+                  )}
                 </p>
               </div>
               <button
@@ -997,7 +1030,7 @@ export default function App() {
                   setScenicToast(null);
                 }}
                 aria-label="Dismiss notification"
-                className="min-w-[32px] min-h-[32px] rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition shrink-0"
+                className="min-w-[30px] min-h-[30px] rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition shrink-0 self-start"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
