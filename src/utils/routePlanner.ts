@@ -1,6 +1,7 @@
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
 import { PRESET_FLIGHTS } from '../data/presetFlights';
 import { AIRPORTS, findAirport } from '../data/airports';
+import { computeBearingDeg, slerpGreatCirclePoint } from './flightTrack';
 
 export function haversineMiles(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 3958.8;
@@ -289,26 +290,48 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
   },
 ];
 
-function pointToSegmentSide(
+function pointToGreatCircleSide(
   oLat: number,
   oLon: number,
   dLat: number,
   dLon: number,
   pLat: number,
   pLon: number
-): { side: 'LEFT' | 'RIGHT' | 'BOTH'; progressPct: number; distDeg: number } {
-  const dx = dLon - oLon;
-  const dy = dLat - oLat;
-  const lenSq = dx * dx + dy * dy || 1;
-  const t = Math.max(0.05, Math.min(0.95, ((pLon - oLon) * dx + (pLat - oLat) * dy) / lenSq));
-  const projLon = oLon + t * dx;
-  const projLat = oLat + t * dy;
-  const distDeg = Math.hypot((pLat - projLat) * 1.15, (pLon - projLon) * Math.cos(((oLat + dLat) * Math.PI) / 360));
-  // Cross product (d - o) x (p - o): > 0 means left of track when facing d
-  const cross = dx * (pLat - oLat) - dy * (pLon - oLon);
-  const absOff = Math.abs(cross) / Math.sqrt(lenSq);
-  const side: 'LEFT' | 'RIGHT' | 'BOTH' = absOff < 0.12 ? 'BOTH' : cross > 0 ? 'LEFT' : 'RIGHT';
-  return { side, progressPct: Math.round(t * 100), distDeg };
+): { side: 'LEFT' | 'RIGHT' | 'BOTH'; progressPct: number; distMiles: number } {
+  const origin: [number, number] = [oLon, oLat];
+  const dest: [number, number] = [dLon, dLat];
+  const steps = 40;
+  let bestT = 0.5;
+  let bestDist = Infinity;
+  let bestPt: [number, number] = slerpGreatCirclePoint(origin, dest, 0.5);
+
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const pt = slerpGreatCirclePoint(origin, dest, t);
+    const dist = haversineMiles(pt[1], pt[0], pLat, pLon);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestT = t;
+      bestPt = pt;
+    }
+  }
+
+  const nextPt = slerpGreatCirclePoint(origin, dest, Math.min(1, bestT + 0.02));
+  const heading = computeBearingDeg(bestPt, nextPt);
+  const bearingToPoi = computeBearingDeg(bestPt, [pLon, pLat]);
+  const rel = ((bearingToPoi - heading + 540) % 360) - 180; // + = right, - = left
+  const side: 'LEFT' | 'RIGHT' | 'BOTH' =
+    bestDist <= 4 || Math.abs(rel) < 12 || Math.abs(rel) > 168
+      ? 'BOTH'
+      : rel > 0
+      ? 'RIGHT'
+      : 'LEFT';
+
+  return {
+    side,
+    progressPct: Math.round(bestT * 100),
+    distMiles: Math.max(2, Math.round(bestDist)),
+  };
 }
 
 function describeDepartureView(origin: AirportInfo, dest: AirportInfo, bearingDeg: number): {
@@ -444,24 +467,24 @@ export function buildRouteGuideFlight(params: {
   const climbSpec = describeDepartureView(o, d, bearing);
   const arrivalSpec = describeArrivalView(o, d, bearing);
 
-  // Find up to 2 curated real-world landmarks near the route path
+  // Find up to 6 curated real-world landmarks along the true spherical great-circle path
+  const corridorRadiusMiles = miles > 1500 ? 180 : miles > 500 ? 110 : 55;
   const corridorHits = KNOWN_LANDMARKS.map((lm) => ({
     lm,
-    ...pointToSegmentSide(o.lat, o.lon, d.lat, d.lon, lm.lat, lm.lon),
+    ...pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, lm.lat, lm.lon),
   }))
     .filter(
       (item) =>
-        item.distDeg < (miles > 1500 ? 8.5 : 4.2) &&
-        item.progressPct >= 16 &&
-        item.progressPct <= 84 &&
+        item.distMiles <= corridorRadiusMiles &&
+        item.progressPct >= 10 &&
+        item.progressPct <= 90 &&
         !item.lm.name.toLowerCase().includes(o.city.toLowerCase()) &&
         !item.lm.name.toLowerCase().includes(d.city.toLowerCase())
     )
-    .sort((a, b) => a.distDeg - b.distDeg)
+    .sort((a, b) => a.distMiles - b.distMiles)
     .slice(0, 6);
 
-  const midLat = (o.lat + d.lat) / 2;
-  const midLon = (o.lon + d.lon) / 2;
+  const [midLon, midLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], 0.5);
 
   const enroutePois: ScenicPOI[] =
     corridorHits.length > 0
@@ -477,7 +500,7 @@ export function buildRouteGuideFlight(params: {
             progressPct: hit.progressPct,
             etaMinutes: Math.max(8, Math.round((mins * hit.progressPct) / 100)),
             visibilityWindowMin: 6,
-            distanceNm: Math.max(4, Math.round(hit.distDeg * 52)),
+            distanceNm: Math.max(4, Math.round(hit.distMiles * 0.87)),
             litAtNight: hit.lm.litAtNight,
             summary: hit.lm.summary,
             photographyTip: hit.lm.photographyTip,
@@ -506,14 +529,16 @@ export function buildRouteGuideFlight(params: {
   const arrivalFrac = Math.max(0.92, Math.min(0.992, 1 - 12 / Math.max(25, miles)));
   const climbPct = Math.max(2, Math.round(climbFrac * 100));
   const arrivalPct = Math.min(98, Math.round(arrivalFrac * 100));
+  const [climbLon, climbLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], climbFrac);
+  const [arrLon, arrLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], arrivalFrac);
 
   const climbPoi: ScenicPOI = {
     id: `poi-climb-${Date.now()}`,
     name: climbSpec.name,
     category: climbSpec.category,
     side: climbSpec.side,
-    lat: o.lat + (d.lat - o.lat) * climbFrac,
-    lon: o.lon + (d.lon - o.lon) * climbFrac,
+    lat: climbLat,
+    lon: climbLon,
     progressPct: climbPct,
     etaMinutes: Math.max(3, Math.round(mins * climbFrac)),
     visibilityWindowMin: 5,
@@ -529,8 +554,8 @@ export function buildRouteGuideFlight(params: {
     name: arrivalSpec.name,
     category: arrivalSpec.category,
     side: arrivalSpec.side,
-    lat: o.lat + (d.lat - o.lat) * arrivalFrac,
-    lon: o.lon + (d.lon - o.lon) * arrivalFrac,
+    lat: arrLat,
+    lon: arrLon,
     progressPct: arrivalPct,
     etaMinutes: Math.max(10, Math.round(mins * arrivalFrac)),
     visibilityWindowMin: 5,

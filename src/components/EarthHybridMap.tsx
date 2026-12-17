@@ -403,6 +403,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       checkGlobeFront: boolean
     ): string => {
       if (coords.length < 2) return '';
+      const container = map.getContainer();
+      const maxJumpPx = Math.max(container.clientWidth, container.clientHeight, 600) * 1.6;
       const center = map.getCenter();
       let d = '';
       let penDown = false;
@@ -420,7 +422,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           penDown = false;
           continue;
         }
-        if (penDown && Math.hypot(pt.x - prevX, pt.y - prevY) > 600) {
+        if (penDown && Math.hypot(pt.x - prevX, pt.y - prevY) > maxJumpPx) {
           penDown = false;
         }
         d += `${penDown ? 'L' : 'M'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;

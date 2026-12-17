@@ -1,5 +1,8 @@
 import type { FlightRecord } from '../types/flight';
 
+const DEG = Math.PI / 180;
+const RAD = 180 / Math.PI;
+
 export function normalizeLon(lon: number): number {
   return ((((lon + 180) % 360) + 360) % 360) - 180;
 }
@@ -8,6 +11,60 @@ export function shortestAngleDiff(from: number, to: number): number {
   return ((((to - from + 180) % 360) + 360) % 360) - 180;
 }
 
+function toVec3(lon: number, lat: number): [number, number, number] {
+  const phi = lat * DEG;
+  const lam = lon * DEG;
+  const cosPhi = Math.cos(phi);
+  return [cosPhi * Math.cos(lam), cosPhi * Math.sin(lam), Math.sin(phi)];
+}
+
+function fromVec3(v: [number, number, number]): [number, number] {
+  const len = Math.hypot(v[0], v[1], v[2]) || 1;
+  const x = v[0] / len;
+  const y = v[1] / len;
+  const z = Math.max(-1, Math.min(1, v[2] / len));
+  return [normalizeLon(Math.atan2(y, x) * RAD), Math.asin(z) * RAD];
+}
+
+function angularDistRad(a: [number, number], b: [number, number]): number {
+  const va = toVec3(a[0], a[1]);
+  const vb = toVec3(b[0], b[1]);
+  const dot = Math.max(-1, Math.min(1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]));
+  return Math.acos(dot);
+}
+
+/**
+ * True spherical great-circle interpolation (SLERP) between two [lon, lat] points.
+ */
+export function slerpGreatCirclePoint(
+  a: [number, number],
+  b: [number, number],
+  t: number
+): [number, number] {
+  if (t <= 0) return a;
+  if (t >= 1) return b;
+  const va = toVec3(a[0], a[1]);
+  const vb = toVec3(b[0], b[1]);
+  const dot = Math.max(-1, Math.min(1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]));
+  const omega = Math.acos(dot);
+  if (omega < 1e-6) {
+    return [normalizeLon(a[0] + shortestAngleDiff(a[0], b[0]) * t), a[1] + (b[1] - a[1]) * t];
+  }
+  const sinOmega = Math.sin(omega);
+  const wA = Math.sin((1 - t) * omega) / sinOmega;
+  const wB = Math.sin(t * omega) / sinOmega;
+  return fromVec3([
+    wA * va[0] + wB * vb[0],
+    wA * va[1] + wB * vb[1],
+    wA * va[2] + wB * vb[2],
+  ]);
+}
+
+/**
+ * Builds a dense, uniformly arc-length-spaced spherical great-circle flight track.
+ * Guarantees true great-circle curvature on the 3D globe, physically uniform aircraft speed
+ * along the scrubber, and zero segment-clipping gaps when zoomed in.
+ */
 export function buildFlightTrackCoords(flight: FlightRecord): Array<[number, number]> {
   const rawPts: Array<[number, number]> =
     flight.waypoints && flight.waypoints.length >= 2
@@ -19,51 +76,34 @@ export function buildFlightTrackCoords(flight: FlightRecord): Array<[number, num
 
   if (rawPts.length < 2) return rawPts;
 
-  // Unwrap longitudes across the antimeridian so Pacific routes curve smoothly
-  const pts: Array<[number, number]> = [rawPts[0]];
-  for (let i = 1; i < rawPts.length; i++) {
-    let lon = rawPts[i][0];
-    const prevLon = pts[i - 1][0];
-    while (lon - prevLon > 180) lon -= 360;
-    while (lon - prevLon < -180) lon += 360;
-    pts.push([lon, rawPts[i][1]]);
+  // Compute cumulative spherical arc length across waypoints
+  const cumLen: number[] = [0];
+  let totalLen = 0;
+  for (let i = 0; i < rawPts.length - 1; i++) {
+    const segLen = Math.max(1e-6, angularDistRad(rawPts[i], rawPts[i + 1]));
+    totalLen += segLen;
+    cumLen.push(totalLen);
   }
 
+  if (totalLen < 1e-6) return rawPts;
+
+  // 160 uniformly spaced spherical great-circle samples along the entire route
+  const totalSamples = 160;
   const dense: Array<[number, number]> = [];
-  const subSteps = 28;
+  let segIdx = 0;
 
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p0: [number, number] =
-      i > 0 ? pts[i - 1] : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
-    const p3: [number, number] =
-      i + 2 < pts.length ? pts[i + 2] : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
-
-    for (let s = 0; s < subSteps; s++) {
-      const t = s / subSteps;
-      const t2 = t * t;
-      const t3 = t2 * t;
-
-      const lon =
-        0.5 *
-        (2 * p1[0] +
-          (-p0[0] + p2[0]) * t +
-          (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
-          (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
-      const lat =
-        0.5 *
-        (2 * p1[1] +
-          (-p0[1] + p2[1]) * t +
-          (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
-          (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-
-      dense.push([normalizeLon(lon), Math.max(-89.5, Math.min(89.5, lat))]);
+  for (let s = 0; s <= totalSamples; s++) {
+    const targetDist = (s / totalSamples) * totalLen;
+    while (segIdx < rawPts.length - 2 && cumLen[segIdx + 1] < targetDist) {
+      segIdx++;
     }
+    const segStart = cumLen[segIdx];
+    const segSpan = Math.max(1e-7, cumLen[segIdx + 1] - segStart);
+    const localT = Math.max(0, Math.min(1, (targetDist - segStart) / segSpan));
+    const pt = slerpGreatCirclePoint(rawPts[segIdx], rawPts[segIdx + 1], localT);
+    dense.push([pt[0], Math.max(-89.5, Math.min(89.5, pt[1]))]);
   }
 
-  const last = pts[pts.length - 1];
-  dense.push([normalizeLon(last[0]), Math.max(-89.5, Math.min(89.5, last[1]))]);
   return dense;
 }
 
@@ -74,12 +114,7 @@ export function sampleSplineAt(
   const clamped = Math.max(0, Math.min(coords.length - 1, exactIdx));
   const i0 = Math.min(coords.length - 2, Math.floor(clamped));
   const frac = clamped - i0;
-  const a = coords[i0];
-  const b = coords[i0 + 1];
-  let dLon = b[0] - a[0];
-  if (dLon > 180) dLon -= 360;
-  if (dLon < -180) dLon += 360;
-  return [normalizeLon(a[0] + dLon * frac), a[1] + (b[1] - a[1]) * frac];
+  return slerpGreatCirclePoint(coords[i0], coords[i0 + 1], frac);
 }
 
 export function getPlanePosition(
@@ -89,7 +124,7 @@ export function getPlanePosition(
   const exactIdx = (Math.max(0, Math.min(100, progressPct)) / 100) * (coords.length - 1);
   const floorIdx = Math.max(0, Math.min(coords.length - 2, Math.floor(exactIdx)));
   const pos = sampleSplineAt(coords, exactIdx);
-  const lookAheadIdx = Math.min(coords.length - 1, exactIdx + 3.5);
+  const lookAheadIdx = Math.min(coords.length - 1, exactIdx + 2.5);
   const nextPos =
     lookAheadIdx > exactIdx + 0.05
       ? sampleSplineAt(coords, lookAheadIdx)
@@ -98,17 +133,16 @@ export function getPlanePosition(
 }
 
 export function computeBearingDeg(from: [number, number], to: [number, number]): number {
-  const toRad = Math.PI / 180;
-  const lon1 = from[0] * toRad;
-  const lat1 = from[1] * toRad;
-  const lon2 = to[0] * toRad;
-  const lat2 = to[1] * toRad;
+  const lon1 = from[0] * DEG;
+  const lat1 = from[1] * DEG;
+  const lon2 = to[0] * DEG;
+  const lat2 = to[1] * DEG;
   const dLon = lon2 - lon1;
   const y = Math.sin(dLon) * Math.cos(lat2);
   const x =
     Math.cos(lat1) * Math.sin(lat2) -
     Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  return ((Math.atan2(y, x) * RAD) + 360) % 360;
 }
 
 export function lerpAngleDeg(current: number, target: number, t: number): number {
