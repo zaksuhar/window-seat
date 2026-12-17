@@ -50,7 +50,9 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
     delayIndex: '0.3 / 5 On Time',
     airwaySummary: 'SWEEP1 · V15 · UPP · HILO BAY VOR',
     trustedSources: [
-      { title: 'FlightAware · ASA1129 PHOG-PHTO Route', url: 'https://www.flightaware.com/live/flight/ASA1129' },
+      { title: 'FlightAware · ASA1129 PHOG-PHTO', url: 'https://www.flightaware.com/live/flight/ASA1129' },
+      { title: 'Flightradar24 · AS1129 History', url: 'https://www.flightradar24.com/data/flights/as1129' },
+      { title: 'Google · OGG to ITO Best Side', url: 'https://www.google.com/search?q=OGG+to+ITO+best+side+of+plane+flight+path' },
     ],
     seat: null,
     waypoints: [
@@ -211,7 +213,9 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
     delayIndex: '0.4 / 5 On Time',
     airwaySummary: 'KONA1 · V2 · RULOR · LNY · JULLE5',
     trustedSources: [
-      { title: 'FlightAware · ASA1067 PHKO-PHNL Route', url: 'https://www.flightaware.com/live/flight/ASA1067' },
+      { title: 'FlightAware · ASA1067 PHKO-PHNL', url: 'https://www.flightaware.com/live/flight/ASA1067' },
+      { title: 'Flightradar24 · AS1067 History', url: 'https://www.flightradar24.com/data/flights/as1067' },
+      { title: 'Google · KOA to HNL Best Side', url: 'https://www.google.com/search?q=KOA+to+HNL+best+side+of+plane+flight+path' },
     ],
     seat: null,
     waypoints: [
@@ -356,8 +360,9 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
     delayIndex: '0.5 / 5 Good',
     airwaySummary: 'MKK5 · CLUTS · R464 · SFO · BAM · CYS · LENDY6',
     trustedSources: [
-      { title: 'FlightAware · DAL650 PHNL-KJFK Route', url: 'https://www.flightaware.com/live/flight/DAL650' },
-      { title: 'FAA Pacific Gateway R464', url: 'https://www.fly.faa.gov/' },
+      { title: 'FlightAware · DAL650 PHNL-KJFK', url: 'https://www.flightaware.com/live/flight/DAL650' },
+      { title: 'Flightradar24 · DL650 History', url: 'https://www.flightradar24.com/data/flights/dl650' },
+      { title: 'Google · HNL to JFK Best Side', url: 'https://www.google.com/search?q=HNL+to+JFK+best+side+of+plane+flight+path' },
     ],
     seat: null,
     waypoints: [
@@ -525,7 +530,9 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
     delayIndex: '0.7 / 5 Good',
     airwaySummary: 'TNNIS6 · GAYEL · Q818 · BUF · DTW · MKG',
     trustedSources: [
-      { title: 'FlightAware · EDV5780 KLGA-KMKE Route', url: 'https://www.flightaware.com/live/flight/EDV5780' },
+      { title: 'FlightAware · EDV5780 KLGA-KMKE', url: 'https://www.flightaware.com/live/flight/EDV5780' },
+      { title: 'Flightradar24 · DL5780 History', url: 'https://www.flightradar24.com/data/flights/dl5780' },
+      { title: 'Google · LGA to MKE Best Side', url: 'https://www.google.com/search?q=LGA+to+MKE+best+side+of+plane+flight+path' },
     ],
     seat: null,
     waypoints: [

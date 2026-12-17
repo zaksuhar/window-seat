@@ -25,7 +25,6 @@ import {
   buildOfflineFallbackWeather,
   computeRouteSunGlare,
   getGroundViewConfidence,
-  summarizeFlightWeather,
 } from '../utils/visibility';
 import type { DockDetent } from './FlightDetailSheet';
 import { GoogleSignInButton } from './GoogleSignInButton';
@@ -105,7 +104,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     });
     const glare = computeRouteSunGlare(previewFlight);
     const weather = buildOfflineFallbackWeather(previewFlight);
-    const conditions = summarizeFlightWeather(previewFlight, weather, 50);
     const groundView = getGroundViewConfidence(weather.midpoint.cloudCoverPct);
     const bestSide = glare.isFullNight
       ? previewFlight.aiOverview.recommendedSide
@@ -115,7 +113,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     return {
       flight: previewFlight,
       glare,
-      conditions,
       groundView,
       bestSide,
     };

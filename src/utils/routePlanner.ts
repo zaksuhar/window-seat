@@ -533,6 +533,30 @@ export function buildRouteGuideFlight(params: {
   };
   const matchedAirline = hasRealNo ? AIRLINE_INFO[airlineCode] : undefined;
 
+  const flightSlug = hasRealNo ? trimmedFlightNo.replace(/\s+/g, '') : '';
+  const trustedSources = [
+    {
+      title: hasRealNo
+        ? `FlightAware · ${trimmedFlightNo} (${o.icao}–${d.icao})`
+        : `FlightAware · ${o.iata} → ${d.iata} Routes`,
+      url: hasRealNo
+        ? `https://www.flightaware.com/live/flight/${encodeURIComponent(flightSlug)}`
+        : `https://www.flightaware.com/live/findflight?origin=${encodeURIComponent(o.icao)}&destination=${encodeURIComponent(d.icao)}`,
+    },
+    {
+      title: hasRealNo
+        ? `Flightradar24 · ${trimmedFlightNo} History`
+        : `Flightradar24 · ${o.iata} Routes`,
+      url: hasRealNo
+        ? `https://www.flightradar24.com/data/flights/${encodeURIComponent(flightSlug.toLowerCase())}`
+        : `https://www.flightradar24.com/data/airports/${encodeURIComponent(o.iata.toLowerCase())}/routes`,
+    },
+    {
+      title: `Google · ${o.iata} to ${d.iata} Best Side`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`${o.iata} to ${d.iata} best side of plane scenic flight path`)}`,
+    },
+  ];
+
   return {
     id: `${hasRealNo ? 'flight' : 'preview'}-${Date.now()}`,
     flightNumber: hasRealNo ? trimmedFlightNo : '',
@@ -561,6 +585,7 @@ export function buildRouteGuideFlight(params: {
     bookingCode: params.bookingCode || undefined,
     status: 'Scheduled',
     airwaySummary: `${o.iata} → ${d.iata} · ${miles.toLocaleString()} mi`,
+    trustedSources,
     seat: parseSeatCode(params.seatCode || ''),
     waypoints,
     pois,

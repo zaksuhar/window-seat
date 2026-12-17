@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   X,
   ArrowUpRight,
@@ -136,7 +136,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
   const leftRating = Number(flight.aiOverview.leftRating ?? 8.0);
   const rightRating = Number(flight.aiOverview.rightRating ?? 7.5);
-  const sunGlare = computeRouteSunGlare(flight, lightingOverride);
+  const sunGlare = useMemo(
+    () => computeRouteSunGlare(flight, lightingOverride),
+    [flight, lightingOverride]
+  );
   const avgCloudPct = Math.round(
     (routeWeather.origin.cloudCoverPct +
       routeWeather.midpoint.cloudCoverPct +

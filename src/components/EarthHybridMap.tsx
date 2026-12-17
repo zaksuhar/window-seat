@@ -625,6 +625,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       poiMarkersRef.current.clear();
       planeMarkerRef.current?.remove();
       planeMarkerRef.current = null;
+      planeSunDotRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -709,6 +710,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       flownSrc?.setData(EMPTY_FC);
       planeMarkerRef.current?.remove();
       planeMarkerRef.current = null;
+      planeSunDotRef.current = null;
       return;
     }
 

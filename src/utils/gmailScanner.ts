@@ -86,6 +86,64 @@ function getHeader(
   return match?.value ?? '';
 }
 
+function extractFlightsFromEmailsLocally(
+  emails: Array<{
+    id: string;
+    subject: string;
+    from: string;
+    date: string;
+    snippet: string;
+    body: string;
+  }>
+): ExtractedGmailFlight[] {
+  const results: ExtractedGmailFlight[] = [];
+  const seen = new Set<string>();
+
+  for (const email of emails) {
+    const combined = `${email.subject}\n${email.snippet}\n${email.body}`;
+    const routeMatch =
+      combined.match(/\b([A-Z]{3})\s*(?:->|→|–|-|to)\s*([A-Z]{3})\b/) ??
+      combined.match(/\(([A-Z]{3})\)[\s\S]{0,40}\(([A-Z]{3})\)/);
+    if (!routeMatch) continue;
+
+    const originQuery = routeMatch[1];
+    const destinationQuery = routeMatch[2];
+    if (originQuery === destinationQuery) continue;
+
+    const flightMatch = combined.match(/\b([A-Z]{2})\s?(\d{2,4})\b/);
+    const flightNumber = flightMatch ? `${flightMatch[1]} ${flightMatch[2]}` : '';
+    const seatMatch = combined.match(/\bSeat\s*(?:#|:)?\s*(\d{1,2}[A-K])\b/i);
+    const pnrMatch = combined.match(/\b(?:Confirmation|Record Locator|PNR|Booking)\s*(?:#|:)?\s*([A-Z0-9]{6})\b/i);
+    const isoDateMatch = combined.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+    const fallbackDate = (() => {
+      const parsed = Date.parse(email.date);
+      return Number.isFinite(parsed)
+        ? new Date(parsed).toISOString().slice(0, 10)
+        : new Date().toISOString().slice(0, 10);
+    })();
+
+    const key = `${flightNumber}-${originQuery}-${destinationQuery}-${isoDateMatch?.[1] || fallbackDate}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    results.push({
+      id: `gmail-flight-${Date.now()}-${results.length}`,
+      flightNumber,
+      airlineName: email.from.replace(/<.*?>/g, '').trim() || 'Airline Itinerary',
+      originQuery,
+      destinationQuery,
+      departureDate: isoDateMatch?.[1] || fallbackDate,
+      seatCode: seatMatch?.[1]?.toUpperCase(),
+      bookingCode: pnrMatch?.[1]?.toUpperCase(),
+      emailSubject: email.subject,
+      emailFrom: email.from,
+      emailDate: email.date,
+    });
+  }
+
+  return results;
+}
+
 export async function scanGmailForFlights(accessToken: string): Promise<{
   flights: ExtractedGmailFlight[];
   scannedMessagesCount: number;
@@ -157,64 +215,6 @@ export async function scanGmailForFlights(accessToken: string): Promise<{
   if (emailPayloads.length === 0) {
     return { flights: [], scannedMessagesCount: 0 };
   }
-
-function extractFlightsFromEmailsLocally(
-  emails: Array<{
-    id: string;
-    subject: string;
-    from: string;
-    date: string;
-    snippet: string;
-    body: string;
-  }>
-): ExtractedGmailFlight[] {
-  const results: ExtractedGmailFlight[] = [];
-  const seen = new Set<string>();
-
-  for (const email of emails) {
-    const combined = `${email.subject}\n${email.snippet}\n${email.body}`;
-    const routeMatch =
-      combined.match(/\b([A-Z]{3})\s*(?:->|→|–|-|to)\s*([A-Z]{3})\b/) ??
-      combined.match(/\(([A-Z]{3})\)[\s\S]{0,40}\(([A-Z]{3})\)/);
-    if (!routeMatch) continue;
-
-    const originQuery = routeMatch[1];
-    const destinationQuery = routeMatch[2];
-    if (originQuery === destinationQuery) continue;
-
-    const flightMatch = combined.match(/\b([A-Z]{2})\s?(\d{2,4})\b/);
-    const flightNumber = flightMatch ? `${flightMatch[1]} ${flightMatch[2]}` : '';
-    const seatMatch = combined.match(/\bSeat\s*(?:#|:)?\s*(\d{1,2}[A-K])\b/i);
-    const pnrMatch = combined.match(/\b(?:Confirmation|Record Locator|PNR|Booking)\s*(?:#|:)?\s*([A-Z0-9]{6})\b/i);
-    const isoDateMatch = combined.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-    const fallbackDate = (() => {
-      const parsed = Date.parse(email.date);
-      return Number.isFinite(parsed)
-        ? new Date(parsed).toISOString().slice(0, 10)
-        : new Date().toISOString().slice(0, 10);
-    })();
-
-    const key = `${flightNumber}-${originQuery}-${destinationQuery}-${isoDateMatch?.[1] || fallbackDate}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-
-    results.push({
-      id: `gmail-flight-${Date.now()}-${results.length}`,
-      flightNumber,
-      airlineName: email.from.replace(/<.*?>/g, '').trim() || 'Airline Itinerary',
-      originQuery,
-      destinationQuery,
-      departureDate: isoDateMatch?.[1] || fallbackDate,
-      seatCode: seatMatch?.[1]?.toUpperCase(),
-      bookingCode: pnrMatch?.[1]?.toUpperCase(),
-      emailSubject: email.subject,
-      emailFrom: email.from,
-      emailDate: email.date,
-    });
-  }
-
-  return results;
-}
 
   const flights = extractFlightsFromEmailsLocally(emailPayloads);
 
