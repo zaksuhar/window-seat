@@ -886,6 +886,51 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
+          {/* Flighty-Style Departure & Arrival Weather Rows */}
+          <div className="ios-glass-card rounded-[20px] divide-y divide-white/[0.08] overflow-hidden">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Sun className="w-4 h-4 text-[#FACC15] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">
+                    Departure Weather · {flight.origin.iata}
+                  </div>
+                  <div className="text-[11px] text-white/55 truncate">
+                    {routeWeather.origin.recentRainMm > 0.5
+                      ? `Light rain · ${routeWeather.origin.cloudCoverPct}% clouds`
+                      : routeWeather.origin.cloudCoverPct <= 25
+                      ? `Clear skies · ${routeWeather.origin.cloudCoverPct}% clouds`
+                      : `Scattered clouds · ${routeWeather.origin.cloudCoverPct}% clouds`}
+                  </div>
+                </div>
+              </div>
+              <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
+                {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi vis
+              </span>
+            </div>
+
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Cloud className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">
+                    Arrival Weather · {flight.destination.iata}
+                  </div>
+                  <div className="text-[11px] text-white/55 truncate">
+                    {routeWeather.destination.recentRainMm > 0.5
+                      ? `Rain / waterfalls active · ${routeWeather.destination.cloudCoverPct}% clouds`
+                      : routeWeather.destination.cloudCoverPct <= 25
+                      ? `Clear approach · ${routeWeather.destination.cloudCoverPct}% clouds`
+                      : `Partly cloudy · ${routeWeather.destination.cloudCoverPct}% clouds`}
+                  </div>
+                </div>
+              </div>
+              <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
+                {Math.round(routeWeather.destination.visibilityMeters / 1609)} mi vis
+              </span>
+            </div>
+          </div>
+
           {/* Aircraft & Backtesting Sources */}
           <div className="ios-glass-card rounded-[20px] p-3.5 space-y-2">
             <div className="flex items-center justify-between">
@@ -923,23 +968,35 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </section>
 
-        {/* 7. Clear Add / Remove Flight Actions */}
-        <div className="pt-1 pb-2 flex items-center justify-between gap-2">
+        {/* 7. Flighty-Style Bottom Action Bar: Add / Remove / Share */}
+        <div className="pt-2 pb-2 flex items-center justify-between gap-2 border-t border-white/[0.08]">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onAddAnotherFlight}
+              className="min-h-[40px] px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white flex items-center gap-1.5 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeleteFlight(flight.id)}
+              aria-label="Remove flight"
+              title="Remove flight"
+              className="min-h-[40px] px-3 rounded-full text-xs font-medium text-white/55 hover:text-red-400 hover:bg-red-500/10 flex items-center gap-1 transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Remove</span>
+            </button>
+          </div>
           <button
             type="button"
-            onClick={onAddAnotherFlight}
-            className="min-h-[42px] px-4 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white flex items-center gap-1.5 transition"
+            onClick={onCopyRouteLink}
+            className="min-h-[40px] px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-[#0A84FF]/25 transition"
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Flight</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onDeleteFlight(flight.id)}
-            className="min-h-[42px] px-4 rounded-full text-xs font-medium text-white/55 hover:text-red-400 hover:bg-red-500/10 flex items-center gap-1.5 transition"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span>Remove Flight</span>
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Share</span>
           </button>
         </div>
       </div>

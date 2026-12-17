@@ -313,6 +313,21 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         },
       },
       {
+        id: 'inactive-routes-glow',
+        type: 'line',
+        source: 'inactive-routes',
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': '#3B82F6',
+          'line-opacity': ['coalesce', ['get', 'glowOpacity'], 0.34],
+          'line-width': ['coalesce', ['get', 'glowWidth'], 8],
+          'line-blur': 4,
+        },
+      },
+      {
         id: 'inactive-routes-layer',
         type: 'line',
         source: 'inactive-routes',
@@ -321,10 +336,9 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#38BDF8',
-          'line-opacity': ['coalesce', ['get', 'opacity'], 0.72],
-          'line-width': ['coalesce', ['get', 'width'], 2.2],
-          'line-dasharray': [2, 2.2],
+          'line-color': '#60A5FA',
+          'line-opacity': ['coalesce', ['get', 'opacity'], 0.92],
+          'line-width': ['coalesce', ['get', 'width'], 2.8],
         },
       },
       {
@@ -336,8 +350,10 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
           'line-join': 'round',
         },
         paint: {
-          'line-color': 'rgba(0, 0, 0, 0.5)',
-          'line-width': 5,
+          'line-color': '#3B82F6',
+          'line-opacity': 0.36,
+          'line-width': 9,
+          'line-blur': 4,
         },
       },
       {
@@ -349,9 +365,9 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
           'line-join': 'round',
         },
         paint: {
-          'line-color': 'rgba(255, 255, 255, 0.9)',
-          'line-width': 2.6,
-          'line-dasharray': [2, 2],
+          'line-color': '#60A5FA',
+          'line-width': 3.2,
+          'line-dasharray': [2.2, 2],
         },
       },
       {
@@ -724,8 +740,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         type: 'Feature',
         properties: {
           id: f.id,
-          opacity: activeFlight ? 0.22 : 0.62,
-          width: activeFlight ? 1.5 : 2.6,
+          opacity: activeFlight ? 0.25 : 0.92,
+          width: activeFlight ? 1.6 : 2.8,
+          glowOpacity: activeFlight ? 0.08 : 0.34,
+          glowWidth: activeFlight ? 4 : 8.5,
         },
         geometry: {
           type: 'LineString',
