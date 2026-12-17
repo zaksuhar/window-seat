@@ -19,8 +19,12 @@ import {
   X,
   Globe,
   Moon,
+  ChevronUp,
+  ChevronDown,
+  Radar,
 } from 'lucide-react';
 import type { FlightRecord, ScenicPOI } from '../types/flight';
+import { fetchNearbyLivePlanes, type NearbyAircraft } from '../utils/liveTelemetry';
 import { loadCachedTopology } from '../utils/offlineStorage';
 import {
   buildFlightTrackCoords,
@@ -85,6 +89,8 @@ interface FlightMapProps {
   onShowHint?: (title: string, subtitle: string) => void;
   onZoomSpeedFactorChange?: (factor: number) => void;
   poiVisibilityById?: Record<string, PoiVisibilityEvaluation>;
+  windowViewSide?: 'LEFT' | 'RIGHT' | null;
+  onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
 }
 
 interface ScreenPoint {
@@ -120,6 +126,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   onShowHint,
   onZoomSpeedFactorChange,
   poiVisibilityById,
+  windowViewSide = null,
+  onSelectNearbyPlane,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -133,6 +141,44 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [zoomRequest, setZoomRequest] = useState<{ delta: number; nonce: number } | null>(null);
   const [showMapMenu, setShowMapMenu] = useState<boolean>(false);
   const [showMapInfo, setShowMapInfo] = useState<boolean>(false);
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(false);
+  const [showNearbyPlanes, setShowNearbyPlanes] = useState<boolean>(false);
+  const [nearbyPlanes, setNearbyPlanes] = useState<NearbyAircraft[]>([]);
+
+  // Automatically switch to 3D Satellite when entering "Look Out Your Window" mode
+  useEffect(() => {
+    if (windowViewSide && !isOffline && !webglFailed) {
+      setMode('3d');
+      setSatelliteEnabled(true);
+    }
+  }, [windowViewSide, isOffline, webglFailed]);
+
+  // Fetch optional nearby live planes (adsb.lol, OFF by default)
+  useEffect(() => {
+    if (!showNearbyPlanes || isOffline) {
+      setNearbyPlanes([]);
+      return;
+    }
+    let cancelled = false;
+    const refLat = activeFlight
+      ? activeFlight.origin.lat + (activeFlight.destination.lat - activeFlight.origin.lat) * (flightProgressPct / 100)
+      : flights[0]?.origin.lat ?? 20.6;
+    const refLon = activeFlight
+      ? activeFlight.origin.lon + (activeFlight.destination.lon - activeFlight.origin.lon) * (flightProgressPct / 100)
+      : flights[0]?.origin.lon ?? -156.5;
+
+    const load = () => {
+      fetchNearbyLivePlanes(refLat, refLon, 150, isOffline).then((list) => {
+        if (!cancelled) setNearbyPlanes(list);
+      });
+    };
+    load();
+    const timer = window.setInterval(load, 20_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [showNearbyPlanes, isOffline, activeFlight?.id]);
 
   const useMapLibreGlobe = !isOffline && !webglFailed;
   const showEarthHybrid = satelliteEnabled && useMapLibreGlobe;
@@ -1084,6 +1130,9 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                 setMode('2d');
               }}
               poiVisibilityById={poiVisibilityById}
+              windowViewSide={windowViewSide}
+              nearbyPlanes={showNearbyPlanes ? nearbyPlanes : []}
+              onSelectNearbyPlane={onSelectNearbyPlane}
             />
           </Suspense>
         </MapErrorBoundary>
@@ -1099,55 +1148,157 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         />
       )}
 
-      {/* Single Top-Right Floating Pill (Popular Toggles Pulled Out):
-          1. Passport  2. Search  3. Settings
-          4. Arrow <-> Flight Path  5. Satellite <-> Dark  6. 3D <-> 2D
-          7. Layers (popover: Zoom In, Zoom Out, Data Providers Info)
-          On Mobile Expanded (full): collapsed to 1 Layers button */}
+      {/* Adaptive Top-Right Floating Pill:
+          - Full screen mobile: 1 button -> expands popover with ALL controls & settings
+          - Half screen mobile: collapsible rail with chevron toggle + pulled-out +/- zoom
+          - Pill & Desktop: full sleek rail with popular toggles + +/- zoom + Layers (Nearby Live Planes & Data Providers) */}
       {(() => {
         const isMobileExpanded = !isSideBySide && (mobileDockDetent === 'full' || hideFloatingControls);
+        const isMobileHalf = !isSideBySide && !isMobileExpanded && mobileDockDetent === 'half';
+        const isCollapsedRail = isMobileExpanded || (isMobileHalf && railCollapsed);
 
         return (
           <div className="absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
-            {/* Compact Layers Popover: Zoom In, Zoom Out, Data Providers Info */}
+            {/* Popover: Full Settings on Mobile Expanded, or Map Layers (Nearby Live Planes + Data Providers) otherwise */}
             {showMapMenu && (
-              <div className="w-52 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2.5">
+              <div className="w-56 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white text-xs">Map Tools</span>
+                  <span className="font-semibold text-white text-xs">
+                    {isMobileExpanded ? 'Controls & Map' : 'Map Layers'}
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
                       setShowMapMenu(false);
                       setShowMapInfo(false);
                     }}
-                    aria-label="Close map tools"
+                    aria-label="Close map menu"
                     className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/60"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                {/* Zoom Controls */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleZoomStep('in')}
-                    aria-label="Zoom in"
-                    className="py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white flex items-center justify-center gap-1 transition"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span className="font-medium">Zoom In</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleZoomStep('out')}
-                    aria-label="Zoom out"
-                    className="py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white flex items-center justify-center gap-1 transition"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                    <span className="font-medium">Zoom Out</span>
-                  </button>
-                </div>
+                {/* On Full-Screen Mobile, surface ALL navigation & view controls right inside the expanded menu */}
+                {isMobileExpanded && (
+                  <>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMapMenu(false);
+                          onOpenMyFlights();
+                        }}
+                        className={`py-1.5 rounded-xl border text-[10.5px] font-semibold flex flex-col items-center gap-1 transition ${
+                          activeTab === 'flights'
+                            ? 'bg-white/20 text-white border-white/25'
+                            : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
+                        }`}
+                      >
+                        <PassportIcon className="w-3.5 h-3.5" />
+                        <span>Flights</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMapMenu(false);
+                          onOpenSearch();
+                        }}
+                        className={`py-1.5 rounded-xl border text-[10.5px] font-semibold flex flex-col items-center gap-1 transition ${
+                          activeTab === 'search'
+                            ? 'bg-white/20 text-white border-white/25'
+                            : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
+                        }`}
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                        <span>Search</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMapMenu(false);
+                          onOpenSettings();
+                        }}
+                        className={`py-1.5 rounded-xl border text-[10.5px] font-semibold flex flex-col items-center gap-1 transition ${
+                          activeTab === 'settings'
+                            ? 'bg-white/20 text-white border-white/25'
+                            : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
+                        }`}
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                        <span>Settings</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isOffline || webglFailed) {
+                            setMode('2d');
+                            return;
+                          }
+                          setSatelliteEnabled((s) => !s);
+                        }}
+                        className="py-1.5 px-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white font-semibold flex items-center justify-center gap-1.5 transition"
+                      >
+                        {showEarthHybrid ? <Moon className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
+                        <span>{showEarthHybrid ? 'Dark' : 'Satellite'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
+                        className="py-1.5 px-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white font-semibold flex items-center justify-center gap-1 transition"
+                      >
+                        <span>{mode === '3d' ? 'Switch 2D' : 'Switch 3D'}</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleZoomStep('in')}
+                        className="py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white flex items-center justify-center gap-1 transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span className="font-medium">Zoom In</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleZoomStep('out')}
+                        className="py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white flex items-center justify-center gap-1 transition"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                        <span className="font-medium">Zoom Out</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {/* Optional Nearby Live Planes (adsb.lol, OFF by default) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isOffline) {
+                      onShowHint?.('Offline Mode', 'Connect to Wi-Fi to view live nearby planes.');
+                      return;
+                    }
+                    setShowNearbyPlanes((v) => !v);
+                  }}
+                  className={`w-full py-2 px-2.5 rounded-xl border flex items-center justify-between gap-2 transition ${
+                    showNearbyPlanes
+                      ? 'bg-white/18 border-white/25 text-white'
+                      : 'bg-white/[0.05] border-white/[0.08] text-white/75 hover:bg-white/[0.1]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 font-medium">
+                    <Radar className="w-3.5 h-3.5" />
+                    Nearby Live Planes
+                  </span>
+                  <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded-full bg-white/10">
+                    {showNearbyPlanes ? (nearbyPlanes.length > 0 ? `${nearbyPlanes.length} ON` : 'ON') : 'OFF'}
+                  </span>
+                </button>
 
                 {/* Data Providers Info Toggle */}
                 <div className="pt-1 border-t border-white/10">
@@ -1176,20 +1327,29 @@ export const FlightMap: React.FC<FlightMapProps> = ({
             )}
 
             <div className="ios-glass-pill rounded-full p-1 flex flex-col items-center gap-0.5">
-              {isMobileExpanded ? (
+              {isCollapsedRail ? (
                 <button
                   type="button"
-                  onClick={() => setShowMapMenu((v) => !v)}
-                  aria-label="Map tools and data providers"
-                  aria-expanded={showMapMenu}
-                  title="Zoom & Data Providers"
+                  onClick={() => {
+                    if (isMobileExpanded) {
+                      setShowMapMenu((v) => !v);
+                    } else {
+                      setRailCollapsed(false);
+                    }
+                  }}
+                  aria-label={isMobileExpanded ? 'Expand all controls' : 'Expand map controls'}
+                  title={isMobileExpanded ? 'Controls & Map' : 'Expand Map Controls'}
                   className={`w-[38px] h-[38px] rounded-full flex items-center justify-center transition ${
                     showMapMenu
                       ? 'bg-white/20 text-white'
                       : 'text-white/85 hover:bg-white/12'
                   }`}
                 >
-                  <Layers className="w-[17px] h-[17px]" />
+                  {isMobileExpanded ? (
+                    <Layers className="w-[17px] h-[17px]" />
+                  ) : (
+                    <ChevronDown className="w-[17px] h-[17px]" />
+                  )}
                 </button>
               ) : (
                 <>
@@ -1202,13 +1362,13 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }}
                     aria-label="My Flights"
                     title="My Flights"
-                    className={`w-[38px] h-[35px] rounded-full flex items-center justify-center transition ${
+                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'flights'
                         ? 'bg-white/20 text-white'
                         : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <PassportIcon className="w-[17px] h-[17px]" />
+                    <PassportIcon className="w-[16px] h-[16px]" />
                   </button>
 
                   {/* 2. Search */}
@@ -1220,13 +1380,13 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }}
                     aria-label="Search flights"
                     title="Search Flights"
-                    className={`w-[38px] h-[35px] rounded-full flex items-center justify-center transition ${
+                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'search'
                         ? 'bg-white/20 text-white'
                         : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Search className="w-[16px] h-[16px]" />
+                    <Search className="w-[15px] h-[15px]" />
                   </button>
 
                   {/* 3. Settings */}
@@ -1238,13 +1398,13 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }}
                     aria-label="Settings"
                     title="Settings"
-                    className={`w-[38px] h-[35px] rounded-full flex items-center justify-center transition ${
+                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'settings'
                         ? 'bg-white/20 text-white'
                         : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Settings className="w-[16px] h-[16px]" />
+                    <Settings className="w-[15px] h-[15px]" />
                   </button>
 
                   <div className="w-5 h-px bg-white/15 my-0.5" />
@@ -1262,16 +1422,16 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }}
                     aria-label={followPlane ? 'Fit full flight route' : 'Track aircraft location'}
                     title={followPlane ? 'Fit to Route' : 'Follow Plane'}
-                    className={`w-[38px] h-[35px] rounded-full flex items-center justify-center transition ${
+                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       followPlane
                         ? 'bg-white/20 text-white'
                         : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     {followPlane ? (
-                      <Route className="w-[16px] h-[16px]" />
+                      <Route className="w-[15px] h-[15px]" />
                     ) : (
-                      <Navigation className="w-[16px] h-[16px]" />
+                      <Navigation className="w-[15px] h-[15px]" />
                     )}
                   </button>
 
@@ -1288,16 +1448,16 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }}
                     aria-label={showEarthHybrid ? 'Switch to dark map' : 'Switch to satellite map'}
                     title={showEarthHybrid ? 'Switch to Dark Map' : 'Switch to Satellite Map'}
-                    className={`w-[38px] h-[35px] rounded-full flex items-center justify-center transition ${
+                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       showEarthHybrid
                         ? 'bg-white/20 text-white'
                         : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     {showEarthHybrid ? (
-                      <Moon className="w-[16px] h-[16px]" />
+                      <Moon className="w-[15px] h-[15px]" />
                     ) : (
-                      <Globe className="w-[16px] h-[16px]" />
+                      <Globe className="w-[15px] h-[15px]" />
                     )}
                   </button>
 
@@ -1310,26 +1470,65 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }}
                     aria-label={mode === '3d' ? 'Switch to 2D flat map' : 'Switch to 3D globe'}
                     title={mode === '3d' ? 'Switch to 2D' : 'Switch to 3D'}
-                    className="w-[38px] h-[35px] rounded-full flex items-center justify-center text-[11px] font-bold text-white/85 hover:text-white hover:bg-white/10 transition"
+                    className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-[11px] font-bold text-white/85 hover:text-white hover:bg-white/10 transition"
                   >
                     {mode === '3d' ? '2D' : '3D'}
                   </button>
 
-                  {/* 7. Layers (Zoom In, Zoom Out, Data Providers Info) */}
+                  {/* 7. Layers (Nearby Live Planes + Data Providers Info) */}
                   <button
                     type="button"
                     onClick={() => setShowMapMenu((v) => !v)}
-                    aria-label="Zoom and data providers"
+                    aria-label="Map layers, nearby planes and data providers"
                     aria-expanded={showMapMenu}
-                    title="Zoom & Data Providers"
-                    className={`w-[38px] h-[35px] rounded-full flex items-center justify-center transition ${
-                      showMapMenu
+                    title="Map Layers & Data Providers"
+                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
+                      showMapMenu || showNearbyPlanes
                         ? 'bg-white/20 text-white'
                         : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Layers className="w-[16px] h-[16px]" />
+                    <Layers className="w-[15px] h-[15px]" />
                   </button>
+
+                  <div className="w-5 h-px bg-white/15 my-0.5" />
+
+                  {/* 8. Zoom + / - pulled out for instant access */}
+                  <button
+                    type="button"
+                    onClick={() => handleZoomStep('in')}
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                    className="w-[38px] h-[32px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition"
+                  >
+                    <Plus className="w-[15px] h-[15px]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleZoomStep('out')}
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                    className="w-[38px] h-[32px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition"
+                  >
+                    <Minus className="w-[15px] h-[15px]" />
+                  </button>
+
+                  {/* Half-screen mobile collapse toggle */}
+                  {isMobileHalf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMapMenu(false);
+                        setRailCollapsed(true);
+                      }}
+                      aria-label="Collapse map controls"
+                      title="Collapse controls"
+                      className="w-[38px] h-[30px] rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition"
+                    >
+                      <ChevronUp className="w-[15px] h-[15px]" />
+                    </button>
+                  )}
                 </>
               )}
             </div>

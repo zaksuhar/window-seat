@@ -17,6 +17,7 @@ import {
 } from '../utils/flightTrack';
 import { getMapCallsign } from '../utils/flightDisplay';
 import { getAirlineBrandMeta } from './AirlineEmblem';
+import type { NearbyAircraft } from '../utils/liveTelemetry';
 import {
   computeSunAzimuthDeg,
   computeSunElevationDeg,
@@ -49,6 +50,9 @@ export interface EarthHybridMapProps {
   onZoomChange?: (zoom: number) => void;
   onFallbackToFlat2D?: (reason: string) => void;
   poiVisibilityById?: Record<string, PoiVisibilityEvaluation>;
+  windowViewSide?: 'LEFT' | 'RIGHT' | null;
+  nearbyPlanes?: NearbyAircraft[];
+  onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
 }
 
 const EMPTY_FC: GeoJSON.FeatureCollection = {
@@ -143,7 +147,7 @@ function buildHybridStyle(
         data: initialData?.flown ?? EMPTY_FC,
       },
     },
-    terrain: is3D && initialSatellite ? { source: 'terrain-dem', exaggeration: 1.45 } : undefined,
+    terrain: is3D && initialSatellite ? { source: 'terrain-dem', exaggeration: 1.65 } : undefined,
     layers: [
       {
         id: 'background',
@@ -209,7 +213,7 @@ function buildHybridStyle(
           visibility: is3D && initialSatellite ? 'visible' : 'none',
         },
         paint: {
-          'hillshade-exaggeration': 0.36,
+          'hillshade-exaggeration': 0.44,
           'hillshade-shadow-color': 'rgba(0, 0, 0, 0.56)',
           'hillshade-highlight-color': 'rgba(255, 248, 228, 0.22)',
           'hillshade-accent-color': 'rgba(15, 23, 42, 0.3)',
@@ -332,6 +336,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onZoomChange,
   onFallbackToFlat2D,
   poiVisibilityById,
+  windowViewSide = null,
+  nearbyPlanes = [],
+  onSelectNearbyPlane,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -514,6 +521,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const lastFocusedPoiRef = useRef<string | null>(null);
 
   const airportMarkersRef = useRef<Marker[]>([]);
+  const nearbyPlaneMarkersRef = useRef<Marker[]>([]);
+  const onSelectNearbyPlaneRef = useRef(onSelectNearbyPlane);
+  onSelectNearbyPlaneRef.current = onSelectNearbyPlane;
   const poiMarkersRef = useRef<Map<string, PoiMarkerRecord>>(new Map());
   const planeMarkerRef = useRef<Marker | null>(null);
   const planeSvgRef = useRef<SVGSVGElement | null>(null);
@@ -801,7 +811,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
       if (use3D && satelliteEnabled) {
-        map.setTerrain({ source: 'terrain-dem', exaggeration: 1.45 });
+        map.setTerrain({ source: 'terrain-dem', exaggeration: 1.65 });
         if (map.getLayer('terrain-hillshade')) {
           map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
         }
@@ -1297,6 +1307,80 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       essential: true,
     });
   }, [mapReady, activeFlight, selectedPoiId]);
+
+  // True "Look Out Your Window" 3D Camera Mode (70 deg pitch, bearing perpendicular +/-90 deg to flight heading)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !activeFlight || !windowViewSide) return;
+    const coords = tracksById[activeFlight.id] ?? [];
+    if (coords.length < 2) return;
+    const { pos, nextPos } = getPlanePosition(coords, flightProgressPct);
+    const heading = computeBearingDeg(pos, nextPos);
+    const lookBearing = (heading + (windowViewSide === 'RIGHT' ? 90 : -90) + 360) % 360;
+
+    isProgrammaticMoveRef.current = true;
+    map.easeTo({
+      center: pos,
+      zoom: Math.max(map.getZoom(), 11.2),
+      pitch: 70,
+      bearing: lookBearing,
+      duration: 520,
+      essential: true,
+    });
+  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct]);
+
+  // Render optional translucent nearby live planes (adsb.lol, OFF by default)
+  useEffect(() => {
+    const map = mapRef.current;
+    for (const m of nearbyPlaneMarkersRef.current) m.remove();
+    nearbyPlaneMarkersRef.current = [];
+    if (!map || !mapReady || !nearbyPlanes || nearbyPlanes.length === 0) return;
+
+    const markers: Marker[] = [];
+    for (const plane of nearbyPlanes) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', `Nearby live plane ${plane.callsign}`);
+      btn.className =
+        'group flex flex-col items-center cursor-pointer opacity-45 hover:opacity-95 transition-opacity';
+
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('class', 'w-5 h-5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]');
+      svg.style.transform = `rotate(${plane.trackDeg - map.getBearing()}deg)`;
+      const p = document.createElementNS(svgNS, 'path');
+      p.setAttribute(
+        'd',
+        'M12 2 L14 9 L21 12.5 L21 14.5 L14 12.5 L13.4 18 L16 20 L16 21.5 L12 20.5 L8 21.5 L8 20 L10.6 18 L10 12.5 L3 14.5 L3 12.5 L10 9 Z'
+      );
+      p.setAttribute('fill', '#E2E8F0');
+      svg.appendChild(p);
+      btn.appendChild(svg);
+
+      const tag = document.createElement('span');
+      tag.textContent = plane.callsign;
+      tag.className =
+        'mt-0.5 px-1.5 py-0.5 rounded bg-black/75 border border-white/15 text-[9px] font-mono-tabular text-white/85 whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity';
+      btn.appendChild(tag);
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onSelectNearbyPlaneRef.current?.(plane);
+      });
+
+      const marker = new Marker({ element: btn, anchor: 'center' })
+        .setLngLat([plane.lon, plane.lat])
+        .addTo(map);
+      markers.push(marker);
+    }
+    nearbyPlaneMarkersRef.current = markers;
+
+    return () => {
+      for (const m of nearbyPlaneMarkersRef.current) m.remove();
+      nearbyPlaneMarkersRef.current = [];
+    };
+  }, [mapReady, styleRevision, nearbyPlanes]);
 
   // Continuous smooth 60fps follow during scrubber playback when followPlane is active
   useEffect(() => {

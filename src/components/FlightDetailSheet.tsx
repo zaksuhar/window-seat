@@ -23,6 +23,7 @@ import {
   Plus,
   Wifi,
   WifiOff,
+  Eye,
 } from 'lucide-react';
 import type {
   FlightRecord,
@@ -87,16 +88,19 @@ interface FlightDetailSheetProps {
   onAddAnotherFlight: () => void;
   onDeleteFlight: (flightId: string) => void;
   onClose: () => void;
+  windowViewSide?: 'LEFT' | 'RIGHT' | null;
+  onToggleWindowView?: (side: 'LEFT' | 'RIGHT' | null) => void;
+  onLogPreviewFlight?: () => void;
 }
 
 function getRatingBadgeStyle(score: number, isHighlighted: boolean): string {
   if (isHighlighted) {
-    return 'bg-[#30D158] text-[#051B0B]';
+    return 'bg-white text-black';
   }
   if (score >= 8.0) {
-    return 'bg-white/20 text-white';
+    return 'bg-white/16 text-white';
   }
-  return 'bg-white/12 text-white/80';
+  return 'bg-white/10 text-white/75';
 }
 
 export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
@@ -127,6 +131,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onAddAnotherFlight,
   onDeleteFlight,
   onClose,
+  windowViewSide = null,
+  onToggleWindowView,
+  onLogPreviewFlight,
 }) => {
   const [poiFilter, setPoiFilter] = useState<'all' | 'mine' | 'LEFT' | 'RIGHT'>('all');
 
@@ -273,6 +280,19 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {flight.isRoutePreview && onLogPreviewFlight && (
+              <button
+                type="button"
+                onClick={onLogPreviewFlight}
+                aria-label="Log this flight to My Flights"
+                title="Save this route to My Flights for live tracking"
+                className="h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white text-black hover:bg-white/90 active:scale-95 transition whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Log</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenSeatPicker}
@@ -478,33 +498,23 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
               Overview
             </h2>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                groundView.tone === 'good'
-                  ? 'bg-[#30D158]/20 text-[#30D158]'
-                  : groundView.tone === 'fair'
-                  ? 'bg-[#FF9F0A]/20 text-[#FF9F0A]'
-                  : 'bg-white/10 text-white/70'
-              }`}
-            >
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.08] text-white/75 border border-white/[0.1]">
               {groundView.label} · {avgCloudPct}% clouds
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 min-w-0">
-            {/* Left Side Card (Interactive: click to preview & highlight Left views) */}
+            {/* Left Side Card (Interactive: monochrome highlight with subtle Best Side accent) */}
             <button
               type="button"
               onClick={() => setPoiFilter((prev) => (prev === 'LEFT' ? 'all' : 'LEFT'))}
               className={`text-left ios-glass-card rounded-[20px] p-3.5 space-y-2 transition active:scale-[0.98] cursor-pointer ${
                 poiFilter === 'LEFT'
-                  ? '!border-[#0A84FF]/80 bg-[#0A84FF]/[0.1] opacity-100'
+                  ? '!border-white/60 bg-white/[0.1] opacity-100'
                   : poiFilter === 'RIGHT'
-                  ? 'opacity-65 hover:opacity-90'
+                  ? 'opacity-60 hover:opacity-90'
                   : highlightedSide === 'LEFT'
-                  ? seatConfirmed && userSide === 'LEFT'
-                    ? '!border-[#0A84FF]/70 bg-[#0A84FF]/[0.07]'
-                    : '!border-[#30D158]/65 bg-[#30D158]/[0.06]'
+                  ? '!border-white/40 bg-white/[0.07]'
                   : 'opacity-80 hover:opacity-100'
               }`}
             >
@@ -512,11 +522,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-white leading-tight">Left (A)</div>
                   {seatConfirmed && userSide === 'LEFT' ? (
-                    <span className="text-[10px] font-semibold text-[#0A84FF]">
+                    <span className="text-[10px] font-semibold text-white/90">
                       Your Seat {flight.seat!.code}
                     </span>
                   ) : poiFilter === 'LEFT' ? (
-                    <span className="text-[10px] font-semibold text-[#38BDF8]">
+                    <span className="text-[10px] font-semibold text-white/90">
                       Viewing Left
                     </span>
                   ) : !seatConfirmed && recommendedSide === 'LEFT' ? (
@@ -541,19 +551,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </p>
             </button>
 
-            {/* Right Side Card (Interactive: click to preview & highlight Right views) */}
+            {/* Right Side Card (Interactive: monochrome highlight with subtle Best Side accent) */}
             <button
               type="button"
               onClick={() => setPoiFilter((prev) => (prev === 'RIGHT' ? 'all' : 'RIGHT'))}
               className={`text-left ios-glass-card rounded-[20px] p-3.5 space-y-2 transition active:scale-[0.98] cursor-pointer ${
                 poiFilter === 'RIGHT'
-                  ? '!border-[#FF9F0A]/80 bg-[#FF9F0A]/[0.1] opacity-100'
+                  ? '!border-white/60 bg-white/[0.1] opacity-100'
                   : poiFilter === 'LEFT'
-                  ? 'opacity-65 hover:opacity-90'
+                  ? 'opacity-60 hover:opacity-90'
                   : highlightedSide === 'RIGHT'
-                  ? seatConfirmed && userSide === 'RIGHT'
-                    ? '!border-[#FF9F0A]/70 bg-[#FF9F0A]/[0.07]'
-                    : '!border-[#30D158]/65 bg-[#30D158]/[0.06]'
+                  ? '!border-white/40 bg-white/[0.07]'
                   : 'opacity-80 hover:opacity-100'
               }`}
             >
@@ -561,11 +569,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-white leading-tight">Right (F/K)</div>
                   {seatConfirmed && userSide === 'RIGHT' ? (
-                    <span className="text-[10px] font-semibold text-[#FF9F0A]">
+                    <span className="text-[10px] font-semibold text-white/90">
                       Your Seat {flight.seat!.code}
                     </span>
                   ) : poiFilter === 'RIGHT' ? (
-                    <span className="text-[10px] font-semibold text-[#FF9F0A]">
+                    <span className="text-[10px] font-semibold text-white/90">
                       Viewing Right
                     </span>
                   ) : !seatConfirmed && recommendedSide === 'RIGHT' ? (
@@ -594,11 +602,36 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
         {/* 5. Timeline Section (Directly Beneath Overview — Main Focus of the App) */}
         <section className="space-y-3 pt-1">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
-              Timeline ({flight.pois.length})
-            </h2>
-            <div className="flex items-center gap-1 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08]">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-white/60 shrink-0">
+                Timeline ({flight.pois.length})
+              </h2>
+              {onToggleWindowView && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetSide: 'LEFT' | 'RIGHT' =
+                      poiFilter === 'LEFT'
+                        ? 'LEFT'
+                        : poiFilter === 'RIGHT'
+                        ? 'RIGHT'
+                        : userSide ?? recommendedSide;
+                    onToggleWindowView(windowViewSide ? null : targetSide);
+                  }}
+                  title="Preview 3D terrain looking 90° out your window seat"
+                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold flex items-center gap-1 border transition whitespace-nowrap ${
+                    windowViewSide
+                      ? 'bg-white text-black border-white'
+                      : 'bg-white/[0.07] text-white/80 border-white/[0.12] hover:bg-white/[0.14] hover:text-white'
+                  }`}
+                >
+                  <Eye className="w-3 h-3 shrink-0" />
+                  <span>{windowViewSide ? `${windowViewSide === 'LEFT' ? 'L' : 'R'} Window` : '3D Window'}</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-1 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] shrink-0">
               {[
                 { id: 'all', label: 'All' },
                 ...(userSide

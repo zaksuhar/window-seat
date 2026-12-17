@@ -100,6 +100,132 @@ export async function fetchLiveFlightTelemetry(
   }
 }
 
+export interface NearbyAircraft {
+  hex: string;
+  callsign: string;
+  lat: number;
+  lon: number;
+  altitudeFt: number;
+  groundSpeedKt: number;
+  trackDeg: number;
+  aircraftType?: string;
+}
+
+export interface NearbyRouteInfo {
+  originIata: string;
+  destinationIata: string;
+  source: 'adsb.lol' | 'heading-estimate';
+}
+
+/**
+ * Fetches up to 24 live nearby airborne aircraft around a map coordinate via adsb.lol (keyless).
+ */
+export async function fetchNearbyLivePlanes(
+  lat: number,
+  lon: number,
+  radiusNm = 140,
+  isOffline = false
+): Promise<NearbyAircraft[]> {
+  if (isOffline) return [];
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch(
+      `https://api.adsb.lol/v2/lat/${lat.toFixed(3)}/lon/${lon.toFixed(3)}/dist/${Math.min(
+        250,
+        Math.max(40, Math.round(radiusNm))
+      )}`,
+      { signal: controller.signal }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      ac?: Array<{
+        hex?: string;
+        flight?: string;
+        lat?: number;
+        lon?: number;
+        alt_baro?: number | 'ground';
+        gs?: number;
+        track?: number;
+        t?: string;
+      }>;
+    };
+    const list = Array.isArray(data.ac) ? data.ac : [];
+    const results: NearbyAircraft[] = [];
+    for (const ac of list) {
+      if (results.length >= 24) break;
+      if (typeof ac.lat !== 'number' || typeof ac.lon !== 'number') continue;
+      if (ac.alt_baro === 'ground') continue;
+      const alt = typeof ac.alt_baro === 'number' ? Math.round(ac.alt_baro) : 0;
+      if (alt < 400) continue;
+      const callsign = (ac.flight || ac.hex || 'AIRCRAFT').trim().toUpperCase();
+      results.push({
+        hex: ac.hex || callsign,
+        callsign,
+        lat: ac.lat,
+        lon: ac.lon,
+        altitudeFt: alt,
+        groundSpeedKt: typeof ac.gs === 'number' ? Math.round(ac.gs) : 0,
+        trackDeg: typeof ac.track === 'number' ? ac.track : 0,
+        aircraftType: ac.t,
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+/**
+ * Looks up a live plane's origin & destination via adsb.lol routeset (keyless).
+ */
+export async function lookupNearbyAircraftRoute(
+  plane: NearbyAircraft
+): Promise<NearbyRouteInfo | null> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch('https://api.adsb.lol/api/0/routeset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        planes: [{ callsign: plane.callsign, lat: plane.lat, lng: plane.lon }],
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{
+      _airports?: Array<{ iata?: string }>;
+      airport_codes?: string;
+    }>;
+    const first = Array.isArray(rows) ? rows[0] : null;
+    if (first?._airports && first._airports.length >= 2) {
+      const o = first._airports[0]?.iata;
+      const d = first._airports[first._airports.length - 1]?.iata;
+      if (o && d && o !== d) {
+        return { originIata: o, destinationIata: d, source: 'adsb.lol' };
+      }
+    }
+    if (first?.airport_codes && first.airport_codes.includes('-')) {
+      const parts = first.airport_codes.split('-').map((s) => s.trim());
+      if (parts.length >= 2 && parts[0].length === 3 && parts[parts.length - 1].length === 3) {
+        return {
+          originIata: parts[0],
+          destinationIata: parts[parts.length - 1],
+          source: 'adsb.lol',
+        };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export function buildFallbackAuroraForecast(): AuroraForecast {
   return {
     kpIndex: 2.3,

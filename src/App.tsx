@@ -68,7 +68,10 @@ import {
   buildFallbackAuroraForecast,
   fetchLiveFlightTelemetry,
   fetchNoaaAuroraForecast,
+  lookupNearbyAircraftRoute,
   type AuroraForecast,
+  type NearbyAircraft,
+  type NearbyRouteInfo,
 } from './utils/liveTelemetry';
 import { buildRouteGuideFlight } from './utils/routePlanner';
 import {
@@ -141,6 +144,10 @@ export default function App() {
 
   const [seatPickerFlightId, setSeatPickerFlightId] = useState<string | null>(null);
   const [expandedPhoto, setExpandedPhoto] = useState<ExpandedPhotoState | null>(null);
+  const [windowViewSide, setWindowViewSide] = useState<'LEFT' | 'RIGHT' | null>(null);
+  const [selectedNearbyPlane, setSelectedNearbyPlane] = useState<NearbyAircraft | null>(null);
+  const [selectedNearbyRoute, setSelectedNearbyRoute] = useState<NearbyRouteInfo | null>(null);
+  const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
 
   // Gmail Workspace Auth (token kept strictly in memory)
   const [gmailUser, setGmailUser] = useState<User | null>(null);
@@ -791,6 +798,56 @@ export default function App() {
     );
   };
 
+  const handleLogPreviewFlight = () => {
+    if (!activeFlight) return;
+    setFlights((prev) =>
+      prev.map((f) => {
+        if (f.id !== activeFlight.id) return f;
+        const logged: FlightRecord = {
+          ...f,
+          isRoutePreview: false,
+          airlineName: f.airlineName === 'Route Preview' ? `${f.origin.iata} → ${f.destination.iata}` : f.airlineName,
+          offlinePackDownloaded: true,
+          offlinePackUpdatedAt: new Date().toISOString(),
+        };
+        cacheFlightRouteOffline(logged);
+        return logged;
+      })
+    );
+    setScenicToast({
+      id: `logged-${activeFlight.id}-${Date.now()}`,
+      title: 'Flight Logged to My Flights',
+      subtitle: `${activeFlight.origin.iata} → ${activeFlight.destination.iata} saved & cached for live tracking.`,
+      side: 'BOTH',
+    });
+  };
+
+  const handleSelectNearbyPlane = (plane: NearbyAircraft) => {
+    setSelectedPoiId(null);
+    setSelectedNearbyPlane(plane);
+    setSelectedNearbyRoute(null);
+    setLoadingNearbyRoute(true);
+    lookupNearbyAircraftRoute(plane)
+      .then((info) => {
+        setSelectedNearbyRoute(info);
+      })
+      .finally(() => {
+        setLoadingNearbyRoute(false);
+      });
+  };
+
+  const handleOpenNearbyFlightPath = () => {
+    if (!selectedNearbyPlane || !selectedNearbyRoute) return;
+    const built = buildRouteGuideFlight({
+      flightNumber: selectedNearbyPlane.callsign,
+      originQuery: selectedNearbyRoute.originIata,
+      destinationQuery: selectedNearbyRoute.destinationIata,
+    });
+    setSelectedNearbyPlane(null);
+    setSelectedNearbyRoute(null);
+    handleAddFlight(built);
+  };
+
   const handleDownloadFlightOffline = (flightId: string) => {
     const target = flights.find((f) => f.id === flightId);
     const wasAlreadyCached = Boolean(target?.offlinePackDownloaded);
@@ -1194,6 +1251,12 @@ export default function App() {
                   onSelectPoi={(poi) => {
                     setFollowPlane(false);
                     setSelectedPoiId(poi.id);
+                    if (windowViewSide) {
+                      setFlightProgressPct(poi.progressPct);
+                      if (poi.side === 'LEFT' || poi.side === 'RIGHT') {
+                        setWindowViewSide(poi.side);
+                      }
+                    }
                     if (!isWideScreen && dockDetent !== 'pill') {
                       setDockDetent('pill');
                     }
@@ -1206,7 +1269,21 @@ export default function App() {
                   onTriggerPoiAlert={(poi) => triggerPoiAlert(activeFlight, poi, 0)}
                   onAddAnotherFlight={openSearch}
                   onDeleteFlight={handleDeleteFlight}
-                  onClose={openPassportFlights}
+                  onClose={() => {
+                    setWindowViewSide(null);
+                    openPassportFlights();
+                  }}
+                  windowViewSide={windowViewSide}
+                  onToggleWindowView={(side) => {
+                    setWindowViewSide(side);
+                    if (side) {
+                      setFollowPlane(false);
+                      if (!isWideScreen && dockDetent !== 'pill') {
+                        setDockDetent('pill');
+                      }
+                    }
+                  }}
+                  onLogPreviewFlight={handleLogPreviewFlight}
                 />
               ) : (
                 <MyFlightsSheet
@@ -1255,12 +1332,20 @@ export default function App() {
             }
             setFollowPlane(false);
           }}
-          onUserPanMap={() => setFollowPlane(false)}
+          onUserPanMap={() => {
+            setFollowPlane(false);
+            setWindowViewSide(null);
+          }}
           onSelectPoi={(poi) => {
             setFollowPlane(false);
+            setSelectedNearbyPlane(null);
             setSelectedPoiId(poi.id);
           }}
-          onSelectFlight={handleSelectFlight}
+          onSelectFlight={(f) => {
+            setWindowViewSide(null);
+            setSelectedNearbyPlane(null);
+            handleSelectFlight(f);
+          }}
           onOpenMyFlights={openPassportFlights}
           onOpenSearch={openSearch}
           onOpenSettings={openSettings}
@@ -1276,7 +1361,70 @@ export default function App() {
             zoomSpeedFactorRef.current = factor;
           }}
           poiVisibilityById={poiVisibilityById}
+          windowViewSide={windowViewSide}
+          onSelectNearbyPlane={handleSelectNearbyPlane}
         />
+
+        {/* Nearby Live Plane Info Card (adsb.lol) */}
+        <AnimatePresence>
+          {selectedNearbyPlane && !isFullMobileSheet && (
+            <motion.div
+              key={selectedNearbyPlane.hex}
+              initial={{ opacity: 0, y: 10, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.97 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
+              className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[72px] z-20 lg:w-72 ios-glass-pill rounded-3xl p-3.5 flex-col gap-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-white/50">
+                    Live Nearby Aircraft
+                  </div>
+                  <div className="text-sm font-bold text-white font-mono-tabular truncate">
+                    {selectedNearbyPlane.callsign}
+                    {selectedNearbyPlane.aircraftType ? ` · ${selectedNearbyPlane.aircraftType}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedNearbyPlane(null);
+                    setSelectedNearbyRoute(null);
+                  }}
+                  aria-label="Close nearby aircraft card"
+                  className="w-7 h-7 rounded-full hover:bg-white/12 flex items-center justify-center text-white/60 transition shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-white/75 font-mono-tabular">
+                <span>
+                  {loadingNearbyRoute
+                    ? 'Looking up route…'
+                    : selectedNearbyRoute
+                    ? `${selectedNearbyRoute.originIata} → ${selectedNearbyRoute.destinationIata}`
+                    : 'Live ADS-B position'}
+                </span>
+                <span className="text-white/55">
+                  {selectedNearbyPlane.altitudeFt.toLocaleString()} ft · {selectedNearbyPlane.groundSpeedKt} kt
+                </span>
+              </div>
+
+              {selectedNearbyRoute && (
+                <button
+                  type="button"
+                  onClick={handleOpenNearbyFlightPath}
+                  className="w-full py-2 px-3 rounded-xl bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-[0.98] transition"
+                >
+                  Open Flight Path ({selectedNearbyRoute.originIata} → {selectedNearbyRoute.destinationIata})
+                </button>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Floating Selected Landmark Card (Full-width on mobile with ‹ / › POI switcher) */}
         <AnimatePresence>
