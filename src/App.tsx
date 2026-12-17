@@ -48,7 +48,7 @@ import { FlightDetailSheet, type DockDetent } from './components/FlightDetailShe
 import { PoiCategoryIcon } from './components/PoiCategoryIcon';
 import { PoiThumbnail } from './components/PoiThumbnail';
 import { getPoiThumbnailUrl } from './data/poiImages';
-import { getFlightCompactTitle } from './utils/flightDisplay';
+import { formatWhenToLook, getFlightCompactTitle } from './utils/flightDisplay';
 import { getPoiGoogleSearchUrl } from './utils/poiSearch';
 import {
   buildOfflineFallbackWeather,
@@ -180,6 +180,33 @@ export default function App() {
 
       const saved = await loadSavedFlights();
       hasHydratedSavedRef.current = true;
+
+      // Support shareable route links: ?from=LGA&to=MKE&time=10:30
+      const urlParams =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const sharedFrom = urlParams?.get('from')?.trim();
+      const sharedTo = urlParams?.get('to')?.trim();
+      const sharedTime = urlParams?.get('time')?.trim() || undefined;
+      const sharedDate = urlParams?.get('date')?.trim() || undefined;
+
+      if (sharedFrom && sharedTo) {
+        const sharedFlight = buildRouteGuideFlight({
+          originQuery: sharedFrom,
+          destinationQuery: sharedTo,
+          departureDate: sharedDate,
+          departureTime: sharedTime,
+        });
+        setFlights((prev) =>
+          sortUpcomingFlights([sharedFlight, ...prev.filter((f) => f.id !== sharedFlight.id)])
+        );
+        setActiveFlightId(sharedFlight.id);
+        setActiveTab('detail');
+        setDockDetent('half');
+        setFlightProgressPct(18);
+        setIsSimulating(false);
+        return;
+      }
+
       if (saved && saved.length > 0) {
         const { upcoming, passed } = partitionUpcomingAndPastFlights(saved);
         if (passed.length > 0) {
@@ -554,6 +581,43 @@ export default function App() {
       setFollowPlane(false);
       setActiveTab('flights');
       setDockDetent('half');
+    }
+  };
+
+  const handleReverseRoute = () => {
+    if (!activeFlight) return;
+    const rawTime = activeFlight.departureTimeISO.match(/T(\d{2}:\d{2})/)?.[1];
+    const reversed = buildRouteGuideFlight({
+      originQuery: activeFlight.destination.iata,
+      destinationQuery: activeFlight.origin.iata,
+      departureDate: activeFlight.departureTimeISO.slice(0, 10),
+      departureTime: rawTime,
+    });
+    handleAddFlight(reversed);
+  };
+
+  const handleCopyRouteLink = async () => {
+    if (!activeFlight || typeof window === 'undefined') return;
+    const rawTime = activeFlight.departureTimeISO.match(/T(\d{2}:\d{2})/)?.[1];
+    const url = new URL(window.location.href);
+    url.searchParams.set('from', activeFlight.origin.iata);
+    url.searchParams.set('to', activeFlight.destination.iata);
+    if (rawTime) url.searchParams.set('time', rawTime);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setScenicToast({
+        id: `share-${Date.now()}`,
+        title: `${activeFlight.origin.iata} → ${activeFlight.destination.iata} Link Copied`,
+        subtitle: 'Share this link to open the same route & window seat pick.',
+        side: 'BOTH',
+      });
+    } catch {
+      setScenicToast({
+        id: `share-${Date.now()}`,
+        title: 'Shareable Route Ready',
+        subtitle: url.toString(),
+        side: 'BOTH',
+      });
     }
   };
 
@@ -972,6 +1036,8 @@ export default function App() {
                   }}
                   onOpenSeatPicker={() => setSeatPickerFlightId(activeFlight.id)}
                   onRefreshAI={handleRefreshAI}
+                  onReverseRoute={handleReverseRoute}
+                  onCopyRouteLink={handleCopyRouteLink}
                   onDownloadOfflinePack={() => handleDownloadFlightOffline(activeFlight.id)}
                   onTriggerPoiAlert={(poi) => triggerPoiAlert(activeFlight, poi, 0)}
                   onDeleteFlight={handleDeleteFlight}
@@ -1064,7 +1130,7 @@ export default function App() {
                     {selectedPoi.side === 'BOTH'
                       ? 'Visible Both Sides'
                       : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`}{' '}
-                    · +{selectedPoi.etaMinutes}m
+                    · {formatWhenToLook(selectedPoi.etaMinutes, activeFlight.durationMinutes, selectedPoi.distanceNm)}
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />

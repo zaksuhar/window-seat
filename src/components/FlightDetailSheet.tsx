@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   X,
   ArrowUpRight,
+  ArrowLeftRight,
+  Share2,
   Armchair,
   Play,
   Pause,
@@ -32,6 +34,7 @@ import type {
 import { getPoiThumbnailUrl } from '../data/poiImages';
 import { estimateFlightAltitude } from '../utils/altitude';
 import {
+  formatWhenToLook,
   getFlightCompactTitle,
   getFlightSubtitle,
   getRealRegistration,
@@ -77,6 +80,8 @@ interface FlightDetailSheetProps {
   onSelectPoi: (poi: ScenicPOI) => void;
   onOpenSeatPicker: () => void;
   onRefreshAI: () => Promise<void>;
+  onReverseRoute: () => void;
+  onCopyRouteLink: () => void;
   onDownloadOfflinePack: () => void;
   onTriggerPoiAlert: (poi: ScenicPOI) => void;
   onDeleteFlight: (flightId: string) => void;
@@ -119,6 +124,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onSelectPoi,
   onOpenSeatPicker,
   onRefreshAI,
+  onReverseRoute,
+  onCopyRouteLink,
   onDownloadOfflinePack,
   onTriggerPoiAlert,
   onDeleteFlight,
@@ -360,9 +367,20 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <div className="text-[13px] text-white/60 mt-1">{flight.origin.city}</div>
           </div>
 
-          <div className="text-center pb-1">
-            <div className="text-[12px] font-medium text-white/75 tabular-nums">
-              {remH > 0 ? `${remH}h ` : ''}{remM}m left
+          <div className="text-center pb-1 flex flex-col items-center">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[12px] font-medium text-white/75 tabular-nums">
+                {remH > 0 ? `${remH}h ` : ''}{remM}m left
+              </span>
+              <button
+                type="button"
+                onClick={onReverseRoute}
+                aria-label="Check return flight"
+                title={`Check return flight (${flight.destination.iata} → ${flight.origin.iata})`}
+                className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/75 hover:text-white transition"
+              >
+                <ArrowLeftRight className="w-3 h-3" />
+              </button>
             </div>
             <div className="text-[11px] text-white/45 font-mono-tabular mt-0.5">
               {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
@@ -727,16 +745,25 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <span className="px-3 py-1 rounded-full bg-[#30D158] text-[#051B0B] font-mono-tabular text-sm font-bold">
                         {recommendedRating.toFixed(1)}
                       </span>
                       <button
                         type="button"
+                        onClick={onCopyRouteLink}
+                        aria-label="Copy shareable route link"
+                        title="Copy shareable route link"
+                        className="min-w-[36px] min-h-[36px] rounded-full bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white/85 hover:text-white transition"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={handleRefresh}
                         disabled={refreshLoading || !isOnline}
                         aria-label="Refresh overview"
-                        className="min-w-[38px] min-h-[38px] rounded-full bg-white/[0.08] hover:bg-white/[0.15] disabled:opacity-40 flex items-center justify-center text-white transition"
+                        className="min-w-[36px] min-h-[36px] rounded-full bg-white/[0.08] hover:bg-white/[0.15] disabled:opacity-40 flex items-center justify-center text-white transition"
                       >
                         {refreshLoading ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -855,7 +882,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                             )}
                           </div>
                           <span className="font-mono-tabular text-[11px] text-white/55 shrink-0">
-                            +{poi.etaMinutes}m
+                            {formatWhenToLook(poi.etaMinutes, flight.durationMinutes, poi.distanceNm, true)}
                           </span>
                           <Search className="w-3.5 h-3.5 text-white/40 group-hover:text-[#0A84FF] shrink-0 transition-colors" />
                         </a>
@@ -937,7 +964,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                             )}
                           </div>
                           <span className="font-mono-tabular text-[11px] text-white/55 shrink-0">
-                            +{poi.etaMinutes}m
+                            {formatWhenToLook(poi.etaMinutes, flight.durationMinutes, poi.distanceNm, true)}
                           </span>
                           <Search className="w-3.5 h-3.5 text-white/40 group-hover:text-[#0A84FF] shrink-0 transition-colors" />
                         </a>
@@ -1082,7 +1109,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                                   : 'Right Window'}
                               </span>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono-tabular">+{poi.etaMinutes}m</span>
+                              <span className="font-mono-tabular">
+                                {formatWhenToLook(poi.etaMinutes, flight.durationMinutes, poi.distanceNm)}
+                              </span>
                               <span aria-hidden="true">·</span>
                               <span className="font-mono-tabular text-white/70">
                                 {poiAlt.phase} {poiAlt.formattedFt}

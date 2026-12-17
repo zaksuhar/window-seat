@@ -43,3 +43,36 @@ export function getRealRegistration(flight: FlightRecord): string | null {
   if (!reg || reg.toUpperCase() === 'N412WS') return null;
   return reg;
 }
+
+/**
+ * Formats POI timing into plain-English "When to look" labels
+ * (e.g. "5m after takeoff", "12m before landing", or "+45m in · 14 mi").
+ */
+export function formatWhenToLook(
+  etaMinutes: number,
+  durationMinutes: number,
+  distanceNm?: number,
+  compact = false
+): string {
+  const eta = Math.max(1, Math.round(etaMinutes));
+  const rem = Math.max(0, Math.round(durationMinutes - eta));
+  const distMi =
+    typeof distanceNm === 'number' && distanceNm > 0
+      ? Math.round(distanceNm * 1.15078)
+      : null;
+
+  let timing: string;
+  if (eta <= 8) {
+    timing = compact ? `${eta}m post-T/O` : `${eta}m after takeoff`;
+  } else if (rem <= 18 && durationMinutes > 25) {
+    const minsBefore = Math.max(1, rem);
+    timing = compact ? `${minsBefore}m pre-land` : `${minsBefore}m before landing`;
+  } else {
+    timing = compact ? `+${eta}m` : `+${eta}m in`;
+  }
+
+  if (!compact && distMi !== null) {
+    return `${timing} · ${distMi} mi`;
+  }
+  return timing;
+}
