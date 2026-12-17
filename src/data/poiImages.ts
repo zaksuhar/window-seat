@@ -31,6 +31,10 @@ const PRESET_POI_THUMBNAILS: Record<string, string> = {
   'dl5780-milwaukee-harbor': '/src/assets/images/poi_milwaukee_harbor_1797495089252.jpg',
 };
 
+const BASE = import.meta.env.BASE_URL || '/';
+
 export function getPoiThumbnailUrl(poi: Pick<ScenicPOI, 'id' | 'thumbnailUrl'>): string | undefined {
-  return poi.thumbnailUrl || PRESET_POI_THUMBNAILS[poi.id];
+  const raw = poi.thumbnailUrl || PRESET_POI_THUMBNAILS[poi.id];
+  if (!raw) return undefined;
+  return raw.startsWith('/') ? `${BASE}${raw.slice(1)}` : raw;
 }

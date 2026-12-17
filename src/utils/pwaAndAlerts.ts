@@ -111,14 +111,17 @@ export async function dispatchScenicPushNotification(
   const title = `${flight.flightNumber} · ${poi.name}`;
   const body = `${sideText} — ${poi.name} ${timingText}. ${poi.photographyTip}`;
 
+  const base = import.meta.env.BASE_URL || '/';
+  const iconUrl = `${base}pwa-192x192.png`;
+
   try {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg && 'showNotification' in reg) {
         await reg.showNotification(title, {
           body,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
+          icon: iconUrl,
+          badge: iconUrl,
           tag: `poi-${flight.id}-${poi.id}`,
           data: { flightId: flight.id, poiId: poi.id },
         });
@@ -127,7 +130,7 @@ export async function dispatchScenicPushNotification(
     }
     new Notification(title, {
       body,
-      icon: '/pwa-192x192.png',
+      icon: iconUrl,
       tag: `poi-${flight.id}-${poi.id}`,
     });
     return true;

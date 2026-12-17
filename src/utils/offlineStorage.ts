@@ -15,13 +15,15 @@ export interface OfflineMapPack {
   downloadedAt?: string;
 }
 
+const BASE = import.meta.env.BASE_URL || '/';
+
 export const DEFAULT_MAP_PACKS: OfflineMapPack[] = [
   {
     id: 'global-110m',
     name: 'Global Flight Base (110m)',
     region: 'Worldwide coastlines, borders & great-circle grid',
     sizeLabel: '108 KB',
-    fileUrl: '/maps/countries-110m.json',
+    fileUrl: `${BASE}maps/countries-110m.json`,
     downloaded: true,
     downloadedAt: '2026-12-14T09:00:00Z',
   },
@@ -30,7 +32,7 @@ export const DEFAULT_MAP_PACKS: OfflineMapPack[] = [
     name: 'High-Detail Terrain & Fjords (50m)',
     region: 'Islands, fjords, peninsulas & regional bays',
     sizeLabel: '740 KB',
-    fileUrl: '/maps/countries-50m.json',
+    fileUrl: `${BASE}maps/countries-50m.json`,
     downloaded: false,
   },
 ];
@@ -139,8 +141,8 @@ export async function loadCachedTopology(preferHighRes: boolean): Promise<unknow
   }
 
   const urls = preferHighRes
-    ? ['/maps/countries-50m.json', '/maps/countries-110m.json']
-    : ['/maps/countries-110m.json', '/maps/countries-50m.json'];
+    ? [`${BASE}maps/countries-50m.json`, `${BASE}maps/countries-110m.json`]
+    : [`${BASE}maps/countries-110m.json`, `${BASE}maps/countries-50m.json`];
 
   for (const url of urls) {
     try {
