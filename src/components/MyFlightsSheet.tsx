@@ -106,12 +106,12 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
   return (
     <div className="flex flex-col h-full bg-transparent overflow-hidden">
       {/* Unified Title Header */}
-      <div className="flex items-center justify-between px-5 pt-0.5 pb-3 border-b border-white/[0.08]">
-        <div>
-          <h1 className="text-[24px] font-bold tracking-tight text-white leading-tight">
+      <div className="flex items-center justify-between gap-3 px-5 pt-2 lg:pt-4 pb-3.5 border-b border-white/[0.08]">
+        <div className="min-w-0">
+          <h1 className="text-[22px] font-bold tracking-tight text-white leading-tight truncate">
             My Flights
           </h1>
-          <p className="text-[12px] text-white/55 mt-0.5">
+          <p className="text-[12px] text-white/55 mt-0.5 truncate">
             {flights.length} upcoming
             {pastEntries.length > 0 ? ` · ${pastEntries.length} in passport` : ''}
           </p>
@@ -142,19 +142,41 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll">
         <div className="divide-y divide-white/[0.08]">
           {flights.length === 0 ? (
-            <div className="px-6 py-10 text-center">
-              <p className="text-sm font-medium text-white">No upcoming flights</p>
-              <p className="text-xs text-white/55 mt-1">
-                Search a route or scan Gmail to plan your next window seat.
-              </p>
-              <button
-                type="button"
-                onClick={onOpenAddFlight}
-                className="mt-5 min-h-[44px] px-5 rounded-full bg-white text-black text-sm font-semibold flex items-center gap-1.5 mx-auto transition"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Search or Scan Gmail</span>
-              </button>
+            <div className="px-5 py-8 space-y-5">
+              <div className="ios-glass-card rounded-[24px] p-5 text-center space-y-3">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-[#38BDF8]">
+                  Window Seat Guide
+                </div>
+                <h2 className="text-xl font-bold text-white tracking-tight leading-snug">
+                  Which side of the plane has the best view?
+                </h2>
+                <p className="text-xs text-white/60 leading-relaxed">
+                  Check any flight route for Left vs. Right window ratings, real-time sun glare, clouds, and landmarks—even offline.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenAddFlight}
+                  className="w-full min-h-[44px] px-5 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-sm font-semibold flex items-center justify-center gap-1.5 transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Check a Route or Scan Gmail</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="ios-glass-card rounded-2xl p-3">
+                  <div className="text-xs font-bold text-white">Sun Glare</div>
+                  <div className="text-[10px] text-white/55 mt-0.5">Shade vs. Sun</div>
+                </div>
+                <div className="ios-glass-card rounded-2xl p-3">
+                  <div className="text-xs font-bold text-white">3D Terrain</div>
+                  <div className="text-[10px] text-white/55 mt-0.5">Peaks &amp; Coasts</div>
+                </div>
+                <div className="ios-glass-card rounded-2xl p-3">
+                  <div className="text-xs font-bold text-white">Offline PWA</div>
+                  <div className="text-[10px] text-white/55 mt-0.5">Airplane Mode</div>
+                </div>
+              </div>
             </div>
           ) : (
             flights.map((flight) => {

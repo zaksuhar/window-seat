@@ -285,12 +285,12 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   // DOCK STATES 2 & 3: Half & Full
   return (
     <div className="flex flex-col h-full bg-transparent overflow-hidden">
-      <div className="flex items-center justify-between px-5 pt-0.5 pb-3 border-b border-white/[0.08]">
-        <div>
-          <h1 className="text-[24px] font-bold tracking-tight text-white leading-tight">
+      <div className="flex items-center justify-between gap-3 px-5 pt-2 lg:pt-4 pb-3.5 border-b border-white/[0.08]">
+        <div className="min-w-0">
+          <h1 className="text-[22px] font-bold tracking-tight text-white leading-tight truncate">
             Explore Routes
           </h1>
-          <p className="text-[12px] text-white/55 mt-0.5">
+          <p className="text-[12px] text-white/55 mt-0.5 truncate">
             Find the best window seat &amp; sights for any flight path
           </p>
         </div>
