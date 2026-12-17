@@ -20,14 +20,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
       - name: Build static PWA
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
-        run: npm run build
+        run: bun run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
