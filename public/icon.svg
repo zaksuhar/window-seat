@@ -1,23 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#090B0E"/>
-  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#1E293B" stroke-width="4"/>
-  <!-- Airplane Window Frame -->
-  <rect x="148" y="88" width="216" height="336" rx="108" fill="#0F172A" stroke="#38BDF8" stroke-width="14"/>
-  <rect x="166" y="106" width="180" height="300" rx="90" fill="url(#skyGrad)"/>
-  <!-- Curved Flight Arc & Horizon -->
-  <path d="M166 292 C210 264, 286 254, 346 276 L346 406 L166 406 Z" fill="#0C4A6E"/>
-  <path d="M166 322 C222 292, 290 296, 346 318 L346 406 L166 406 Z" fill="#090B0E" opacity="0.72"/>
-  <!-- Mountain Peaks -->
-  <path d="M188 310 L236 246 L278 298 L308 264 L344 312 Z" fill="#1E293B"/>
-  <path d="M236 246 L252 268 L232 266 L220 272 Z" fill="#E0F2FE"/>
-  <!-- Flight Arc -->
-  <path d="M182 214 Q256 156 332 204" stroke="#FACC15" stroke-width="8" stroke-linecap="round" stroke-dasharray="1 0"/>
-  <circle cx="332" cy="204" r="10" fill="#FACC15"/>
   <defs>
-    <linearGradient id="skyGrad" x1="256" y1="106" x2="256" y2="406" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#0284C7"/>
-      <stop offset="0.55" stop-color="#0C4A6E"/>
-      <stop offset="1" stop-color="#090B0E"/>
+    <clipPath id="windowClip">
+      <rect x="162" y="102" width="188" height="308" rx="94"/>
+    </clipPath>
+    <linearGradient id="skyGrad" x1="256" y1="102" x2="256" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0369A1"/>
+      <stop offset="0.48" stop-color="#0EA5E9"/>
+      <stop offset="0.72" stop-color="#1E3A5F"/>
+      <stop offset="1" stop-color="#0B1120"/>
+    </linearGradient>
+    <linearGradient id="mtnMain" x1="256" y1="224" x2="256" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#334155"/>
+      <stop offset="1" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="mtnBack" x1="256" y1="244" x2="256" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#475569"/>
+      <stop offset="1" stop-color="#1E293B"/>
     </linearGradient>
   </defs>
+
+  <!-- App Icon Tile -->
+  <rect width="512" height="512" rx="112" fill="#090B0E"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#1E293B" stroke-width="4"/>
+
+  <!-- Airplane Window Outer Frame -->
+  <rect x="144" y="84" width="224" height="344" rx="112" fill="#0F172A" stroke="#38BDF8" stroke-width="14"/>
+
+  <!-- Clipped Window Interior -->
+  <g clip-path="url(#windowClip)">
+    <rect x="162" y="102" width="188" height="308" fill="url(#skyGrad)"/>
+
+    <!-- Golden Flight Arc -->
+    <path d="M174 204 Q256 144 334 192" stroke="#FACC15" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="334" cy="192" r="10" fill="#FACC15"/>
+
+    <!-- Back Mountain Peak (Right) -->
+    <path d="M236 336 L306 238 L374 336 L374 416 L236 416 Z" fill="url(#mtnBack)"/>
+    <path d="M306 238 L328 270 L314 266 L304 276 L294 265 L284 270 Z" fill="#E0F2FE"/>
+
+    <!-- Main Mountain Peak (Left-Center, Crisp & Clear) -->
+    <path d="M138 352 L232 216 L326 352 L326 416 L138 416 Z" fill="url(#mtnMain)"/>
+    <!-- Sunlit Left Ridge Facet -->
+    <path d="M232 216 L138 352 L212 352 L232 216 Z" fill="#475569" opacity="0.55"/>
+    <!-- Crisp Snow Cap -->
+    <path d="M232 216 L262 260 L244 252 L232 266 L218 252 L202 260 Z" fill="#F8FAFC"/>
+  </g>
 </svg>
