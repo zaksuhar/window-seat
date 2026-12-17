@@ -68,11 +68,18 @@ function unwrapLineCoords(coords: Array<[number, number]>): Array<[number, numbe
   return out;
 }
 
-function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): StyleSpecification {
+function buildHybridStyle(
+  initialMode: '3d' | '2d',
+  initialSatellite: boolean,
+  initialData?: {
+    inactive: GeoJSON.FeatureCollection;
+    ahead: GeoJSON.FeatureCollection;
+    flown: GeoJSON.FeatureCollection;
+  }
+): StyleSpecification {
   const is3D = initialMode === '3d';
   return {
     version: 8,
-    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     projection: { type: is3D ? 'globe' : 'mercator' },
     sky: {
       'sky-color': '#050B16',
@@ -108,6 +115,14 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         tileSize: 256,
         maxzoom: 18,
       },
+      'satellite-labels': {
+        type: 'raster',
+        tiles: [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        ],
+        tileSize: 256,
+        maxzoom: 16,
+      },
       'terrain-dem': {
         type: 'raster-dem',
         tiles: ['https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png'],
@@ -115,21 +130,17 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         encoding: 'terrarium',
         maxzoom: 14,
       },
-      openfreemap: {
-        type: 'vector',
-        url: 'https://tiles.openfreemap.org/planet',
-      },
       'inactive-routes': {
         type: 'geojson',
-        data: EMPTY_FC,
+        data: initialData?.inactive ?? EMPTY_FC,
       },
       'active-ahead-route': {
         type: 'geojson',
-        data: EMPTY_FC,
+        data: initialData?.ahead ?? EMPTY_FC,
       },
       'active-flown-route': {
         type: 'geojson',
-        data: EMPTY_FC,
+        data: initialData?.flown ?? EMPTY_FC,
       },
     },
     terrain: is3D && initialSatellite ? { source: 'terrain-dem', exaggeration: 1.45 } : undefined,
@@ -180,6 +191,17 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         },
       },
       {
+        id: 'satellite-labels-layer',
+        type: 'raster',
+        source: 'satellite-labels',
+        layout: {
+          visibility: initialSatellite ? 'visible' : 'none',
+        },
+        paint: {
+          'raster-opacity': 0.85,
+        },
+      },
+      {
         id: 'terrain-hillshade',
         type: 'hillshade',
         source: 'terrain-dem',
@@ -191,141 +213,6 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
           'hillshade-shadow-color': 'rgba(0, 0, 0, 0.56)',
           'hillshade-highlight-color': 'rgba(255, 248, 228, 0.22)',
           'hillshade-accent-color': 'rgba(15, 23, 42, 0.3)',
-        },
-      },
-      {
-        id: 'country-borders',
-        type: 'line',
-        source: 'openfreemap',
-        'source-layer': 'boundary',
-        filter: ['<=', ['get', 'admin_level'], 4],
-        paint: {
-          'line-color': 'rgba(255, 255, 255, 0.28)',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 2, 0.6, 8, 1.2],
-          'line-dasharray': [3, 2],
-        },
-      },
-      {
-        id: 'water-labels',
-        type: 'symbol',
-        source: 'openfreemap',
-        'source-layer': 'water_name',
-        minzoom: 2,
-        layout: {
-          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
-          'text-font': ['Noto Sans Italic'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 2, 10, 8, 13],
-          'text-letter-spacing': 0.14,
-          'text-max-width': 8,
-        },
-        paint: {
-          'text-color': 'rgba(191, 219, 254, 0.78)',
-          'text-halo-color': 'rgba(5, 10, 20, 0.85)',
-          'text-halo-width': 1.4,
-        },
-      },
-      {
-        id: 'place-country-labels',
-        type: 'symbol',
-        source: 'openfreemap',
-        'source-layer': 'place',
-        filter: ['==', ['get', 'class'], 'country'],
-        maxzoom: 7,
-        layout: {
-          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
-          'text-font': ['Noto Sans Bold'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 2, 11, 6, 15],
-          'text-letter-spacing': 0.08,
-          'text-transform': 'uppercase',
-          'text-max-width': 8,
-        },
-        paint: {
-          'text-color': 'rgba(255, 255, 255, 0.86)',
-          'text-halo-color': 'rgba(0, 0, 0, 0.85)',
-          'text-halo-width': 1.8,
-        },
-      },
-      {
-        id: 'place-state-labels',
-        type: 'symbol',
-        source: 'openfreemap',
-        'source-layer': 'place',
-        filter: ['==', ['get', 'class'], 'state'],
-        minzoom: 4,
-        maxzoom: 9,
-        layout: {
-          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 8, 13],
-          'text-letter-spacing': 0.06,
-        },
-        paint: {
-          'text-color': 'rgba(226, 232, 240, 0.75)',
-          'text-halo-color': 'rgba(0, 0, 0, 0.85)',
-          'text-halo-width': 1.5,
-        },
-      },
-      {
-        id: 'place-city-labels',
-        type: 'symbol',
-        source: 'openfreemap',
-        'source-layer': 'place',
-        filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
-        minzoom: 4,
-        layout: {
-          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
-          'text-font': ['Noto Sans Bold'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 10, 14],
-          'text-padding': 4,
-        },
-        paint: {
-          'text-color': '#FFFFFF',
-          'text-halo-color': 'rgba(0, 0, 0, 0.88)',
-          'text-halo-width': 1.6,
-        },
-      },
-      {
-        id: 'peak-labels',
-        type: 'symbol',
-        source: 'openfreemap',
-        'source-layer': 'mountain_peak',
-        minzoom: 8,
-        layout: {
-          'text-field': [
-            'concat',
-            '▲ ',
-            ['coalesce', ['get', 'name:en'], ['get', 'name']],
-          ],
-          'text-font': ['Noto Sans Bold'],
-          'text-size': 11,
-          'text-padding': 3,
-        },
-        paint: {
-          'text-color': '#FDE68A',
-          'text-halo-color': 'rgba(0, 0, 0, 0.9)',
-          'text-halo-width': 1.5,
-        },
-      },
-      {
-        id: 'airport-labels',
-        type: 'symbol',
-        source: 'openfreemap',
-        'source-layer': 'aerodrome_label',
-        minzoom: 7,
-        layout: {
-          'text-field': [
-            'coalesce',
-            ['get', 'iata'],
-            ['get', 'name:en'],
-            ['get', 'name'],
-          ],
-          'text-font': ['Noto Sans Bold'],
-          'text-size': 10.5,
-        },
-        paint: {
-          'text-color': '#CBD5E1',
-          'text-halo-color': 'rgba(0, 0, 0, 0.9)',
-          'text-halo-width': 1.5,
         },
       },
       {
@@ -362,14 +249,13 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         type: 'line',
         source: 'active-ahead-route',
         layout: {
-          'line-cap': 'round',
+          'line-cap': 'butt',
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#3B82F6',
-          'line-opacity': 0.36,
-          'line-width': 9,
-          'line-blur': 4,
+          'line-color': '#05080F',
+          'line-opacity': 0.65,
+          'line-width': 5.5,
         },
       },
       {
@@ -377,12 +263,14 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         type: 'line',
         source: 'active-ahead-route',
         layout: {
-          'line-cap': 'round',
+          'line-cap': 'butt',
           'line-join': 'round',
         },
         paint: {
-          'line-color': '#60A5FA',
-          'line-width': 3.2,
+          'line-color': '#93C5FD',
+          'line-opacity': 0.95,
+          'line-width': 2.8,
+          'line-dasharray': [2.2, 2],
         },
       },
       {
@@ -395,9 +283,9 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         },
         paint: {
           'line-color': '#FACC15',
-          'line-opacity': 0.32,
-          'line-width': 10,
-          'line-blur': 3,
+          'line-opacity': 0.42,
+          'line-width': 11,
+          'line-blur': 4,
         },
       },
       {
@@ -548,11 +436,58 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     }
 
+    const initialInactive: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: (activeFlight ? flights.filter((f) => f.id !== activeFlight.id) : flights).map(
+        (f) => ({
+          type: 'Feature',
+          properties: {
+            id: f.id,
+            opacity: activeFlight ? 0.25 : 0.92,
+            width: activeFlight ? 1.6 : 2.8,
+            glowOpacity: activeFlight ? 0.08 : 0.34,
+            glowWidth: activeFlight ? 4 : 8.5,
+          },
+          geometry: {
+            type: 'LineString',
+            coordinates: unwrapLineCoords(tracksById[f.id] ?? buildFlightTrackCoords(f)),
+          },
+        })
+      ),
+    };
+
+    let initialAhead: GeoJSON.FeatureCollection = EMPTY_FC;
+    let initialFlown: GeoJSON.FeatureCollection = EMPTY_FC;
+    if (activeFlight) {
+      const allCoords = tracksById[activeFlight.id] ?? buildFlightTrackCoords(activeFlight);
+      if (allCoords.length >= 2) {
+        const { pos: pCoord, floorIdx: fIdx } = getPlanePosition(allCoords, progressRef.current);
+        const flownC = unwrapLineCoords([...allCoords.slice(0, fIdx + 1), pCoord]);
+        const aheadC = unwrapLineCoords([pCoord, ...allCoords.slice(fIdx + 1)]);
+        if (aheadC.length >= 2) {
+          initialAhead = {
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: aheadC } }],
+          };
+        }
+        if (flownC.length >= 2 && progressRef.current > 0) {
+          initialFlown = {
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: flownC } }],
+          };
+        }
+      }
+    }
+
     let map: MapLibreMap;
     try {
       map = new MapLibreMap({
         container,
-        style: buildHybridStyle(modeRef.current, satelliteRef.current),
+        style: buildHybridStyle(modeRef.current, satelliteRef.current, {
+          inactive: initialInactive,
+          ahead: initialAhead,
+          flown: initialFlown,
+        }),
         center: activeFlight ? initialCenter : [-118, 30],
         zoom: activeFlight ? (followPlane ? 9.5 : 5.2) : 2.1,
         pitch: modeRef.current === '3d' ? (activeFlight ? 44 : 18) : 0,
@@ -710,6 +645,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     try {
       if (map.getLayer('satellite-layer')) {
         map.setLayoutProperty('satellite-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
+      }
+      if (map.getLayer('satellite-labels-layer')) {
+        map.setLayoutProperty('satellite-labels-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
       }
       if (map.getLayer('dark-basemap-layer')) {
         map.setLayoutProperty('dark-basemap-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
