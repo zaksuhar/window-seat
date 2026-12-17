@@ -298,8 +298,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   return (
     <div className="flex flex-col h-full relative overflow-hidden">
       {/* Flight Deck / Flighty Liquid Glass Top Header */}
-      <div className="px-5 pt-0.5 pb-3">
-        <div className="flex items-start justify-between gap-2">
+      <div className="px-5 pt-1 lg:pt-4 pb-3.5">
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <AirlineEmblem
               airlineCode={flight.airlineCode}
@@ -307,7 +307,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               size="lg"
             />
             <div className="min-w-0">
-              <h1 className="text-[24px] font-bold text-white tracking-tight leading-tight truncate">
+              <h1 className="text-[21px] font-bold text-white tracking-tight leading-tight truncate">
                 {getFlightCompactTitle(flight)}
               </h1>
               <p className="text-[12px] text-white/55 truncate mt-0.5">
@@ -317,25 +317,25 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
 
           {/* R/L Best Side (or User Seat Side) & X Interests + Close Button */}
-          <div className="flex items-start gap-4 shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={onOpenSeatPicker}
               className="text-right group"
             >
-              <div className="text-[22px] font-bold text-white tabular-nums leading-none">
+              <div className="text-[20px] font-bold text-white tabular-nums leading-none">
                 {sideLetter}
               </div>
-              <div className="text-[11px] font-medium text-white/60 group-hover:text-white mt-1 leading-none">
+              <div className="text-[10.5px] font-medium text-white/60 group-hover:text-white mt-1 leading-none">
                 {sideSubLabel}
               </div>
             </button>
 
             <div className="text-right">
-              <div className="text-[22px] font-bold text-white tabular-nums leading-none">
+              <div className="text-[20px] font-bold text-white tabular-nums leading-none">
                 {interestCount}
               </div>
-              <div className="text-[11px] font-medium text-white/60 mt-1 leading-none">
+              <div className="text-[10.5px] font-medium text-white/60 mt-1 leading-none">
                 {interestCount === 1 ? 'Interest' : 'Interests'}
               </div>
             </div>
@@ -344,9 +344,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close flight"
-              className="hidden lg:flex min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-95 items-center justify-center text-white transition"
+              className="hidden lg:flex min-w-[38px] min-h-[38px] rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-95 items-center justify-center text-white transition"
             >
-              <X className="w-[18px] h-[18px]" />
+              <X className="w-[17px] h-[17px]" />
             </button>
           </div>
         </div>
@@ -656,8 +656,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             {subTab === 'overview' ? (
               <div className="space-y-3">
                 {/* FlightSide-Style Glanceable Mini Info Boxes: Sun Glare, Solar Event, Aurora Kp */}
-                <div className="grid grid-cols-3 gap-2 min-w-0">
-                  <div className="ios-glass-card rounded-[18px] p-2.5 flex flex-col justify-between gap-1.5">
+                <div className="grid grid-cols-3 gap-2.5 min-w-0">
+                  <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                         Sun Glare
@@ -666,21 +666,25 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     </div>
                     <div className="text-[11px] font-bold text-white font-mono-tabular leading-tight">
                       {sunGlare.isFullNight
-                        ? '0% · 0%'
+                        ? 'Night · 0%'
                         : `L ${sunGlare.leftSunPct}% · R ${sunGlare.rightSunPct}%`}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSunPreference(sunPreference === 'shade' ? 'sun' : 'shade')
-                      }
-                      className="w-full py-1 px-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-[10px] font-semibold text-white transition truncate"
-                    >
-                      {sunPreference === 'shade' ? 'Prefer Shade' : 'Prefer Sun'}
-                    </button>
+                    {sunGlare.isFullNight ? (
+                      <div className="text-[10px] text-white/50 truncate">No sun glare</div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeSunPreference(sunPreference === 'shade' ? 'sun' : 'shade')
+                        }
+                        className="w-full py-1 px-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-[10px] font-semibold text-white transition truncate"
+                      >
+                        {sunPreference === 'shade' ? 'Prefer Shade' : 'Prefer Sun'}
+                      </button>
+                    )}
                   </div>
 
-                  <div className="ios-glass-card rounded-[18px] p-2.5 flex flex-col justify-between gap-1">
+                  <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                         Solar
@@ -695,7 +699,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     </div>
                   </div>
 
-                  <div className="ios-glass-card rounded-[18px] p-2.5 flex flex-col justify-between gap-1">
+                  <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                         Aurora

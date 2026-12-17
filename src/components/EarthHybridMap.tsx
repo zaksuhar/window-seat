@@ -525,7 +525,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     let demErrorCount = 0;
     let satErrorCount = 0;
 
+    let readyFired = false;
     const handleLoad = () => {
+      if (readyFired) return;
+      readyFired = true;
       setMapReady(true);
       onZoomChangeRef.current?.(map.getZoom());
     };
@@ -596,7 +599,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       onFallbackRef.current?.('WebGL context lost.');
     };
 
+    map.on('style.load', handleLoad);
     map.on('load', handleLoad);
+    if (map.isStyleLoaded()) {
+      handleLoad();
+    }
+    const readyFallbackTimer = window.setTimeout(handleLoad, 600);
     map.on('zoom', handleZoom);
     map.on('dragstart', handleUserInteractStart);
     map.on('rotatestart', handleUserInteractStart);
@@ -608,8 +616,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     canvas.addEventListener('webglcontextlost', handleContextLost);
 
     return () => {
+      window.clearTimeout(readyFallbackTimer);
       setMapReady(false);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
+      map.off('style.load', handleLoad);
       map.off('load', handleLoad);
       map.off('zoom', handleZoom);
       map.off('dragstart', handleUserInteractStart);
@@ -1054,7 +1064,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   // Explicit "Center on Route" button action
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || fitRouteNonce === 0) return;
+    if (!map || fitRouteNonce === 0) return;
     if (handledFitNonceRef.current === fitRouteNonce) return;
     handledFitNonceRef.current = fitRouteNonce;
 
@@ -1074,7 +1084,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   // Explicit "Follow Plane / Zoom on Flight" button action
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !activeFlight || focusPlaneNonce === 0) return;
+    if (!map || !activeFlight || focusPlaneNonce === 0) return;
     if (handledFocusNonceRef.current === focusPlaneNonce) return;
     handledFocusNonceRef.current = focusPlaneNonce;
 
@@ -1131,7 +1141,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   // Respond to + / - zoom rail buttons
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !zoomRequest) return;
+    if (!map || !zoomRequest) return;
     if (handledZoomNonceRef.current === zoomRequest.nonce) return;
     handledZoomNonceRef.current = zoomRequest.nonce;
 
