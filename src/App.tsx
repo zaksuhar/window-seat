@@ -412,7 +412,7 @@ export default function App() {
   }, [isSimulating, activeFlight]);
 
   useEffect(() => {
-    if (!isSimulating || !activeFlight) return;
+    if (!isSimulating || !activeFlight || !notifSettings.enabled) return;
     const leadPct =
       activeFlight.durationMinutes > 0
         ? (notifSettings.leadMinutes / activeFlight.durationMinutes) * 100
@@ -439,7 +439,6 @@ export default function App() {
           continue;
         }
         triggeredPoisRef.current.add(key);
-        setSelectedPoiId(poi.id);
         triggerPoiAlert(activeFlight, poi, notifSettings.leadMinutes);
         break;
       }
@@ -448,7 +447,7 @@ export default function App() {
 
   useEffect(() => {
     if (!scenicToast) return;
-    const t = window.setTimeout(() => setScenicToast(null), 6000);
+    const t = window.setTimeout(() => setScenicToast(null), 4200);
     return () => window.clearTimeout(t);
   }, [scenicToast]);
 
@@ -766,16 +765,16 @@ export default function App() {
   return (
     <div className="h-[100dvh] w-full bg-black text-white overflow-hidden flex flex-col lg:flex-row relative">
 
-      {/* Top-Right Pop-Up Scenic Notification */}
+      {/* Centered Top Pop-Up Scenic Notification Banner */}
       <AnimatePresence>
         {scenicToast && (
           <motion.div
             key={scenicToast.id}
-            initial={{ opacity: 0, x: 28, y: -8, scale: 0.96 }}
-            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 24, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
-            className="fixed top-3.5 right-3.5 z-50 w-[min(calc(100%-28px),350px)] pt-safe"
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 440, damping: 32, mass: 0.8 }}
+            className="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[min(calc(100%-24px),360px)] pt-safe"
           >
             <div
               onClick={() => {
@@ -784,10 +783,10 @@ export default function App() {
               }}
               role="button"
               tabIndex={0}
-              className="ios-glass-pill rounded-3xl px-4 py-3 flex items-start gap-3 cursor-pointer"
+              className="ios-glass-pill rounded-full px-3.5 py-2 flex items-center gap-2.5 cursor-pointer"
             >
               <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
                   scenicToast.side === 'RIGHT'
                     ? 'bg-[#FF9F0A]/20 text-[#FF9F0A]'
                     : scenicToast.side === 'LEFT'
@@ -795,11 +794,11 @@ export default function App() {
                     : 'bg-[#30D158]/20 text-[#30D158]'
                 }`}
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-3.5 h-3.5" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-bold text-white truncate">{scenicToast.title}</div>
-                <p className="text-[11px] text-white/75 mt-0.5 line-clamp-2">
+                <p className="text-[11px] text-white/70 truncate">
                   {scenicToast.subtitle}
                 </p>
               </div>
@@ -810,9 +809,9 @@ export default function App() {
                   setScenicToast(null);
                 }}
                 aria-label="Dismiss notification"
-                className="min-w-[36px] min-h-[36px] rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition"
+                className="min-w-[32px] min-h-[32px] rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </motion.div>
@@ -1040,7 +1039,7 @@ export default function App() {
               exit={{ opacity: 0, y: 10, scale: 0.97 }}
               transition={{ type: 'spring', stiffness: 400, damping: 32 }}
               style={isWideScreen ? undefined : { bottom: `calc(${controlsBottomOffset} + 56px)` }}
-              className="flex absolute left-3 right-16 lg:left-auto lg:bottom-5 lg:right-20 z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
+              className="flex absolute left-3 right-[68px] lg:left-auto lg:bottom-5 lg:right-[76px] z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
