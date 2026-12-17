@@ -127,7 +127,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [zoomRequest, setZoomRequest] = useState<{ delta: number; nonce: number } | null>(null);
   const [showMapInfo, setShowMapInfo] = useState<boolean>(false);
 
-  const showEarthHybrid = satelliteEnabled && !isOffline && !webglFailed;
+  const useMapLibreGlobe = !isOffline && !webglFailed;
+  const showEarthHybrid = satelliteEnabled && useMapLibreGlobe;
 
   // Fall back gracefully to a flat 2D map if user goes offline while on Earth Hybrid
   const prevOfflineRef = useRef(isOffline);
@@ -421,18 +422,18 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     followActiveRef.current = false;
     onUserPanMap();
     onShowFullPath?.();
-    if (showEarthHybrid) {
+    if (useMapLibreGlobe) {
       setFitRouteNonce((n) => n + 1);
     } else {
       fitGlobeRoute(activeFlight);
     }
-  }, [onUserPanMap, onShowFullPath, showEarthHybrid, fitGlobeRoute, activeFlight]);
+  }, [onUserPanMap, onShowFullPath, useMapLibreGlobe, fitGlobeRoute, activeFlight]);
 
   const handleZoomInOnFlight = useCallback(() => {
     followActiveRef.current = true;
     onFocusPlane();
     setFocusPlaneNonce((n) => n + 1);
-    if (!showEarthHybrid && targetFlight) {
+    if (!useMapLibreGlobe && targetFlight) {
       const coords = tracksByFlightId.get(targetFlight.id) ?? buildFlightTrackCoords(targetFlight);
       const { pos } = getPlanePosition(coords, flightProgressPct);
       const routeCam = computeGlobeRouteCamera(targetFlight);
@@ -448,7 +449,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     }
   }, [
     onFocusPlane,
-    showEarthHybrid,
+    useMapLibreGlobe,
     targetFlight,
     tracksByFlightId,
     flightProgressPct,
@@ -459,7 +460,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
   const handleZoomStep = useCallback(
     (direction: 'in' | 'out') => {
-      if (showEarthHybrid) {
+      if (useMapLibreGlobe) {
         setZoomRequest((prev) => ({
           delta: direction === 'in' ? 1 : -1,
           nonce: (prev?.nonce ?? 0) + 1,
@@ -469,7 +470,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         animateCameraTo({ zoom: cameraRef.current.targetZoom * mult });
       }
     },
-    [showEarthHybrid, animateCameraTo]
+    [useMapLibreGlobe, animateCameraTo]
   );
 
   // Follow active plane position smoothly without overriding user's zoom level
@@ -1023,7 +1024,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
   return (
     <div ref={containerRef} className="relative w-full h-full overflow-hidden bg-black select-none">
-      {showEarthHybrid ? (
+      {useMapLibreGlobe ? (
         <MapErrorBoundary
           onError={() => {
             setWebglFailed(true);
@@ -1044,6 +1045,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               selectedPoiId={selectedPoiId}
               followPlane={followPlane}
               mode={mode}
+              satelliteEnabled={satelliteEnabled}
               fitRouteNonce={fitRouteNonce}
               focusPlaneNonce={focusPlaneNonce}
               zoomRequest={zoomRequest}

@@ -8,7 +8,10 @@ import {
   type StyleSpecification,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { feature } from 'topojson-client';
+import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { FlightRecord, ScenicPOI } from '../types/flight';
+import { loadCachedTopology } from '../utils/offlineStorage';
 import {
   buildFlightTrackCoords,
   computeBearingDeg,
@@ -38,6 +41,7 @@ export interface EarthHybridMapProps {
   selectedPoiId: string | null;
   followPlane: boolean;
   mode: '3d' | '2d';
+  satelliteEnabled: boolean;
   fitRouteNonce: number;
   focusPlaneNonce: number;
   zoomRequest: { delta: number; nonce: number } | null;
@@ -67,7 +71,7 @@ function unwrapLineCoords(coords: Array<[number, number]>): Array<[number, numbe
   return out;
 }
 
-function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
+function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): StyleSpecification {
   const is3D = initialMode === '3d';
   return {
     version: 8,
@@ -83,6 +87,10 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
       'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 6, 0.55, 10, 0],
     },
     sources: {
+      'vector-landmass': {
+        type: 'geojson',
+        data: EMPTY_FC,
+      },
       'satellite-raster': {
         type: 'raster',
         tiles: [
@@ -115,7 +123,7 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
         data: EMPTY_FC,
       },
     },
-    terrain: is3D ? { source: 'terrain-dem', exaggeration: 1.45 } : undefined,
+    terrain: is3D && initialSatellite ? { source: 'terrain-dem', exaggeration: 1.45 } : undefined,
     layers: [
       {
         id: 'background',
@@ -125,9 +133,35 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
         },
       },
       {
+        id: 'vector-landmass-fill',
+        type: 'fill',
+        source: 'vector-landmass',
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+        },
+        paint: {
+          'fill-color': '#151B26',
+        },
+      },
+      {
+        id: 'vector-landmass-outline',
+        type: 'line',
+        source: 'vector-landmass',
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+        },
+        paint: {
+          'line-color': 'rgba(255, 255, 255, 0.14)',
+          'line-width': 0.9,
+        },
+      },
+      {
         id: 'satellite-layer',
         type: 'raster',
         source: 'satellite-raster',
+        layout: {
+          visibility: initialSatellite ? 'visible' : 'none',
+        },
         paint: {
           'raster-opacity': 1,
           'raster-contrast': 0.06,
@@ -140,7 +174,7 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
         type: 'hillshade',
         source: 'terrain-dem',
         layout: {
-          visibility: is3D ? 'visible' : 'none',
+          visibility: is3D && initialSatellite ? 'visible' : 'none',
         },
         paint: {
           'hillshade-exaggeration': 0.36,
@@ -294,8 +328,9 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
         },
         paint: {
           'line-color': '#38BDF8',
-          'line-opacity': ['coalesce', ['get', 'opacity'], 0.7],
-          'line-width': ['coalesce', ['get', 'width'], 2.4],
+          'line-opacity': ['coalesce', ['get', 'opacity'], 0.72],
+          'line-width': ['coalesce', ['get', 'width'], 2.2],
+          'line-dasharray': [2, 2.2],
         },
       },
       {
@@ -307,8 +342,8 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
           'line-join': 'round',
         },
         paint: {
-          'line-color': 'rgba(0, 0, 0, 0.55)',
-          'line-width': 5.5,
+          'line-color': 'rgba(0, 0, 0, 0.5)',
+          'line-width': 5,
         },
       },
       {
@@ -320,8 +355,9 @@ function buildHybridStyle(initialMode: '3d' | '2d'): StyleSpecification {
           'line-join': 'round',
         },
         paint: {
-          'line-color': 'rgba(255, 255, 255, 0.88)',
-          'line-width': 2.8,
+          'line-color': 'rgba(255, 255, 255, 0.9)',
+          'line-width': 2.6,
+          'line-dasharray': [2, 2],
         },
       },
       {
@@ -371,6 +407,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   selectedPoiId,
   followPlane,
   mode,
+  satelliteEnabled,
   fitRouteNonce,
   focusPlaneNonce,
   zoomRequest,
@@ -410,6 +447,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const satelliteRef = useRef(satelliteEnabled);
+  satelliteRef.current = satelliteEnabled;
   const progressRef = useRef(flightProgressPct);
   progressRef.current = flightProgressPct;
   const terrainUnavailableRef = useRef(terrainUnavailable);
@@ -488,10 +527,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     try {
       map = new MapLibreMap({
         container,
-        style: buildHybridStyle(modeRef.current),
-        center: initialCenter,
-        zoom: followPlane ? 9.5 : 5.2,
-        pitch: modeRef.current === '3d' ? 44 : 0,
+        style: buildHybridStyle(modeRef.current, satelliteRef.current),
+        center: activeFlight ? initialCenter : [-118, 30],
+        zoom: activeFlight ? (followPlane ? 9.5 : 5.2) : 2.1,
+        pitch: modeRef.current === '3d' ? (activeFlight ? 44 : 18) : 0,
         bearing: 0,
         maxPitch: 74,
         minZoom: 1.5,
@@ -637,42 +676,68 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Toggle between 3D (globe + 3D terrain + hillshade + pitched camera) and 2D (flat mercator + top-down)
+  // Populate local bundled landmass GeoJSON once so dark vector globe renders offline/instantly
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    let cancelled = false;
+    loadCachedTopology(false).then((topo) => {
+      if (cancelled || !topo) return;
+      try {
+        const topology = topo as Topology<{ countries: GeometryCollection }>;
+        if (topology.objects?.countries) {
+          const fc = feature(topology, topology.objects.countries) as unknown as GeoJSON.FeatureCollection;
+          const src = map.getSource('vector-landmass') as GeoJSONSource | undefined;
+          src?.setData(fc);
+        }
+      } catch {
+        // ignore
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapReady, styleRevision]);
+
+  // Toggle between Satellite / Dark Vector and 3D / 2D seamlessly without remounting
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const use3D = mode === '3d' && !terrainUnavailable;
 
     try {
+      if (map.getLayer('satellite-layer')) {
+        map.setLayoutProperty('satellite-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
+      }
+      if (map.getLayer('vector-landmass-fill')) {
+        map.setLayoutProperty('vector-landmass-fill', 'visibility', satelliteEnabled ? 'none' : 'visible');
+      }
+      if (map.getLayer('vector-landmass-outline')) {
+        map.setLayoutProperty('vector-landmass-outline', 'visibility', satelliteEnabled ? 'none' : 'visible');
+      }
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
-      if (use3D) {
+      if (use3D && satelliteEnabled) {
         map.setTerrain({ source: 'terrain-dem', exaggeration: 1.45 });
         if (map.getLayer('terrain-hillshade')) {
           map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
         }
-        isProgrammaticMoveRef.current = true;
-        map.easeTo({
-          pitch: Math.max(map.getPitch(), 52),
-          duration: 550,
-          essential: true,
-        });
       } else {
         map.setTerrain(null);
         if (map.getLayer('terrain-hillshade')) {
           map.setLayoutProperty('terrain-hillshade', 'visibility', 'none');
         }
-        isProgrammaticMoveRef.current = true;
-        map.easeTo({
-          pitch: 0,
-          bearing: 0,
-          duration: 480,
-          essential: true,
-        });
       }
+      isProgrammaticMoveRef.current = true;
+      map.easeTo({
+        pitch: use3D ? (activeFlightRef.current ? Math.max(map.getPitch(), 48) : 18) : 0,
+        bearing: use3D ? map.getBearing() : 0,
+        duration: 480,
+        essential: true,
+      });
     } catch {
       // ignore style transition glitches
     }
-  }, [mode, mapReady, terrainUnavailable]);
+  }, [mode, satelliteEnabled, mapReady, terrainUnavailable]);
 
   // Update inactive routes GeoJSON whenever flights or activeFlight changes
   useEffect(() => {
