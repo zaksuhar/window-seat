@@ -669,7 +669,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     <span>{sunGlare.solarEventLabel}</span>
                   </div>
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-[#FF9F0A]">
-                    Phenomenon
+                    Golden Hour
                   </span>
                 </div>
                 <p className="text-[11px] text-white/75 mt-1">
@@ -998,13 +998,15 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <Sparkles className="w-4 h-4 text-[#30D158] shrink-0" />
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-white truncate">
-                      Mid-Flight Phenomena
+                      {sunGlare.isHighLatitude && auroraForecast.kpIndex >= 3.5
+                        ? 'Mid-Flight Phenomena'
+                        : 'Cruise & Sky Conditions'}
                     </div>
                     <div className="text-[11px] text-white/55 truncate">
                       {sunGlare.isHighLatitude && auroraForecast.kpIndex >= 3.5
-                        ? `Aurora watch (Kp ${auroraForecast.kpIndex.toFixed(1)}) · ${sunGlare.solarEventLabel}`
+                        ? `Aurora watch active (Kp ${auroraForecast.kpIndex.toFixed(1)}) · look poleward`
                         : sunGlare.isFullNight
-                        ? `Night flight · city lights & ${auroraForecast.level.toLowerCase()} aurora (Kp ${auroraForecast.kpIndex.toFixed(1)})`
+                        ? `Night crossing · city lights & ${auroraForecast.level.toLowerCase()} aurora (Kp ${auroraForecast.kpIndex.toFixed(1)})`
                         : `${sunGlare.solarEventLabel} · Shade favors ${sunGlare.shadeSide === 'LEFT' ? 'Left (A)' : 'Right (F)'}`}
                     </div>
                   </div>
