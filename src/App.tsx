@@ -908,19 +908,19 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Desktop Full-Height Side-by-Side Widget / Mobile & Tablet 3-Stage Apple Liquid Glass Dock */}
+      {/* FlightDeck-Style Floating Desktop Sidebar / Mobile & Tablet 3-Stage Apple Liquid Glass Dock */}
       <aside
         style={{ ['--sheet-h' as string]: isPillMode ? '76px' : `${activeMobileVh}dvh` }}
         className={`order-2 lg:order-1 h-[var(--sheet-h)] ${
           desktopSidebarExpanded
             ? 'lg:w-[560px] xl:w-[620px]'
-            : 'lg:w-[430px] xl:w-[450px]'
-        } lg:h-full lg:border-r lg:border-white/[0.1] lg:transition-[width] lg:duration-200 ios-glass-sheet flex flex-col z-30 shrink-0 ${
+            : 'lg:w-[410px] xl:w-[430px]'
+        } lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] lg:transition-[width] lg:duration-200 ios-glass-sheet flex flex-col z-30 shrink-0 overflow-hidden ${
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
             ? 'bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 rounded-[28px] border border-white/15'
-            : 'bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-none border-t border-white/15 lg:border-t-0'
+            : 'bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t'
         }`}
       >
         {/* Desktop Brand Header with Plane-Window Mountain Logo + Primary Search CTA + Expand Toggle */}

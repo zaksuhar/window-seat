@@ -8,10 +8,7 @@ import {
   type StyleSpecification,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { feature } from 'topojson-client';
-import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { FlightRecord, ScenicPOI } from '../types/flight';
-import { loadCachedTopology } from '../utils/offlineStorage';
 import {
   buildFlightTrackCoords,
   computeBearingDeg,
@@ -87,9 +84,16 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
       'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 6, 0.55, 10, 0],
     },
     sources: {
-      'vector-landmass': {
-        type: 'geojson',
-        data: EMPTY_FC,
+      'dark-basemap': {
+        type: 'raster',
+        tiles: [
+          'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+          'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+          'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+          'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        ],
+        tileSize: 256,
+        maxzoom: 19,
       },
       'satellite-raster': {
         type: 'raster',
@@ -133,26 +137,16 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         },
       },
       {
-        id: 'vector-landmass-fill',
-        type: 'fill',
-        source: 'vector-landmass',
+        id: 'dark-basemap-layer',
+        type: 'raster',
+        source: 'dark-basemap',
         layout: {
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'fill-color': '#151B26',
-        },
-      },
-      {
-        id: 'vector-landmass-outline',
-        type: 'line',
-        source: 'vector-landmass',
-        layout: {
-          visibility: initialSatellite ? 'none' : 'visible',
-        },
-        paint: {
-          'line-color': 'rgba(255, 255, 255, 0.14)',
-          'line-width': 0.9,
+          'raster-opacity': 1,
+          'raster-contrast': 0.08,
+          'raster-brightness-max': 0.96,
         },
       },
       {
@@ -676,30 +670,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Populate local bundled landmass GeoJSON once so dark vector globe renders offline/instantly
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    let cancelled = false;
-    loadCachedTopology(false).then((topo) => {
-      if (cancelled || !topo) return;
-      try {
-        const topology = topo as Topology<{ countries: GeometryCollection }>;
-        if (topology.objects?.countries) {
-          const fc = feature(topology, topology.objects.countries) as unknown as GeoJSON.FeatureCollection;
-          const src = map.getSource('vector-landmass') as GeoJSONSource | undefined;
-          src?.setData(fc);
-        }
-      } catch {
-        // ignore
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mapReady, styleRevision]);
-
-  // Toggle between Satellite / Dark Vector and 3D / 2D seamlessly without remounting
+  // Toggle between Satellite / FlightDeck Dark Map and 3D / 2D seamlessly without remounting
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -709,11 +680,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (map.getLayer('satellite-layer')) {
         map.setLayoutProperty('satellite-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
       }
-      if (map.getLayer('vector-landmass-fill')) {
-        map.setLayoutProperty('vector-landmass-fill', 'visibility', satelliteEnabled ? 'none' : 'visible');
-      }
-      if (map.getLayer('vector-landmass-outline')) {
-        map.setLayoutProperty('vector-landmass-outline', 'visibility', satelliteEnabled ? 'none' : 'visible');
+      if (map.getLayer('dark-basemap-layer')) {
+        map.setLayoutProperty('dark-basemap-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
       }
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
       if (use3D && satelliteEnabled) {
