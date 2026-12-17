@@ -488,9 +488,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           ahead: initialAhead,
           flown: initialFlown,
         }),
-        center: activeFlight ? initialCenter : [-118, 30],
-        zoom: activeFlight ? (followPlane ? 9.5 : 5.2) : 2.1,
-        pitch: modeRef.current === '3d' ? (activeFlight ? 44 : 18) : 0,
+        center: activeFlight ? initialCenter : [-115, 32],
+        zoom: activeFlight ? (followPlane ? 9.5 : 5.2) : isSideBySide ? 2.1 : 1.45,
+        pitch: modeRef.current === '3d' ? (activeFlight ? 44 : 14) : 0,
         bearing: 0,
         maxPitch: 74,
         minZoom: 1.5,
@@ -507,6 +507,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
 
     mapRef.current = map;
+
+    if (!isSideBySide) {
+      const h = container.clientHeight || 700;
+      map.setPadding({ top: 20, bottom: Math.round(h * 0.34), left: 0, right: 0 });
+    }
 
     let demErrorCount = 0;
     let satErrorCount = 0;
@@ -862,35 +867,58 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (!map || !mapReady) return;
 
     if (!activeFlight) {
-      airportMarkersRef.current = flights.map((f) => {
+      const placed: Array<{ lat: number; lon: number }> = [];
+      const markers: Marker[] = [];
+      for (const f of flights) {
+        const tooClose = placed.some(
+          (p) => Math.hypot(p.lat - f.origin.lat, p.lon - f.origin.lon) < 2.8
+        );
+        if (tooClose) continue;
+        placed.push({ lat: f.origin.lat, lon: f.origin.lon });
+
         const el = document.createElement('button');
         el.type = 'button';
         el.className =
-          'px-2 py-0.5 rounded-md bg-white text-black text-[11px] font-bold shadow-md hover:scale-105 transition cursor-pointer';
-        el.textContent = f.origin.iata;
+          'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#0E131D]/90 border border-white/20 text-white text-[10px] font-bold shadow-lg backdrop-blur-md hover:border-[#60A5FA] hover:scale-105 transition cursor-pointer';
+
+        const dot = document.createElement('span');
+        dot.className = 'w-2 h-2 rounded-full bg-[#60A5FA] shadow-[0_0_6px_#60A5FA] shrink-0';
+        const txt = document.createElement('span');
+        txt.textContent = f.origin.iata;
+        el.appendChild(dot);
+        el.appendChild(txt);
+
         el.addEventListener('click', (ev) => {
           ev.stopPropagation();
           onSelectFlightRef.current(f);
         });
-        return new Marker({ element: el, anchor: 'center' })
-          .setLngLat([f.origin.lon, f.origin.lat])
-          .addTo(map);
-      });
+        markers.push(
+          new Marker({ element: el, anchor: 'center' })
+            .setLngLat([f.origin.lon, f.origin.lat])
+            .addTo(map)
+        );
+      }
+      airportMarkersRef.current = markers;
       return;
     }
 
-    airportMarkersRef.current = [activeFlight.origin, activeFlight.destination].map((apt) => {
+    airportMarkersRef.current = [
+      { apt: activeFlight.origin, isDest: false },
+      { apt: activeFlight.destination, isDest: true },
+    ].map(({ apt, isDest }) => {
       const el = document.createElement('div');
       el.className = 'flex items-center gap-1.5 pointer-events-none select-none';
 
       const dot = document.createElement('span');
-      dot.className =
-        'w-3 h-3 rounded-full bg-black border-2 border-white shadow-md shrink-0';
+      dot.className = isDest
+        ? 'w-3 h-3 rounded-full bg-[#0A84FF] border-2 border-white shadow-md shrink-0'
+        : 'w-3 h-3 rounded-full bg-black border-2 border-white shadow-md shrink-0';
 
       const badge = document.createElement('span');
-      badge.className =
-        'px-2 py-0.5 rounded-md bg-white text-black text-[11px] font-bold shadow-lg leading-tight';
-      badge.textContent = apt.iata;
+      badge.className = isDest
+        ? 'px-2 py-0.5 rounded-full bg-[#0A84FF] text-white text-[10.5px] font-bold shadow-lg leading-tight whitespace-nowrap'
+        : 'px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg leading-tight whitespace-nowrap';
+      badge.textContent = isDest ? `${apt.city} · ${apt.iata}` : apt.iata;
 
       el.appendChild(dot);
       el.appendChild(badge);
