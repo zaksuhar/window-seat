@@ -621,7 +621,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             {filteredPois.map((poi) => {
               const isSelected = selectedPoiId === poi.id;
               const isMySide = userSide ? poi.side === userSide || poi.side === 'BOTH' : true;
-              const isInProgress = Math.abs(flightProgressPct - poi.progressPct) <= 6;
+              const windowHalfPct =
+                flight.durationMinutes > 0
+                  ? Math.max(3.5, ((poi.visibilityWindowMin || 6) / flight.durationMinutes) * 55)
+                  : 5;
+              const isInProgress = Math.abs(flightProgressPct - poi.progressPct) <= windowHalfPct;
               const poiAlt = estimateFlightAltitude(flight, poi.progressPct);
               const thumbSrc = getPoiThumbnailUrl(poi);
               const vis = poiVisibilityById[poi.id];
@@ -656,9 +660,16 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       : 'hover:bg-white/[0.09]'
                   }`}
                 >
-                  <span
-                    className={`absolute -left-[18px] top-5 w-3 h-3 rounded-full ring-4 ring-[#161619] ${dotColor}`}
-                  />
+                  {isInProgress ? (
+                    <span className="absolute -left-[18px] top-5 w-3 h-3 flex items-center justify-center">
+                      <span className="absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75 animate-ping" />
+                      <span className="relative inline-flex rounded-full w-3 h-3 bg-[#30D158] ring-4 ring-[#161619]" />
+                    </span>
+                  ) : (
+                    <span
+                      className={`absolute -left-[18px] top-5 w-3 h-3 rounded-full ring-4 ring-[#161619] ${dotColor}`}
+                    />
+                  )}
 
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
