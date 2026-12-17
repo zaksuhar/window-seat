@@ -8,6 +8,8 @@ import {
   Camera,
   PanelLeftOpen,
   PanelLeftClose,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
@@ -1137,9 +1139,18 @@ export default function App() {
           poiVisibilityById={poiVisibilityById}
         />
 
-        {/* Floating Selected Landmark Card */}
+        {/* Floating Selected Landmark Card (Full-width on mobile with ‹ / › POI switcher) */}
         <AnimatePresence>
-          {selectedPoi && activeFlight && activeTab === 'detail' && !isFullMobileSheet && (
+          {selectedPoi && activeFlight && activeTab === 'detail' && !isFullMobileSheet && (() => {
+            const poiIdx = activeFlight.pois.findIndex((p) => p.id === selectedPoi.id);
+            const totalPois = activeFlight.pois.length;
+            const handleStepPoi = (delta: number) => {
+              if (totalPois <= 1) return;
+              const nextIdx = (poiIdx + delta + totalPois) % totalPois;
+              setFollowPlane(false);
+              setSelectedPoiId(activeFlight.pois[nextIdx].id);
+            };
+            return (
             <motion.div
               key={selectedPoi.id}
               initial={{ opacity: 0, y: 12, scale: 0.97 }}
@@ -1147,7 +1158,7 @@ export default function App() {
               exit={{ opacity: 0, y: 10, scale: 0.97 }}
               transition={{ type: 'spring', stiffness: 400, damping: 32 }}
               style={isWideScreen ? undefined : { bottom: `calc(${controlsBottomOffset} + 56px)` }}
-              className="flex absolute left-3 right-[68px] lg:left-auto lg:bottom-5 lg:right-[76px] z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
+              className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[76px] z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -1174,13 +1185,36 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {totalPois > 1 && (
+                    <div className="flex items-center gap-0.5 bg-white/[0.06] rounded-full px-1 py-0.5 mr-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleStepPoi(-1)}
+                        aria-label="Previous landmark"
+                        className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="text-[10px] font-mono-tabular text-white/65 px-0.5">
+                        {poiIdx + 1}/{totalPois}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleStepPoi(1)}
+                        aria-label="Next landmark"
+                        className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                   <a
                     href={getPoiGoogleSearchUrl(selectedPoi)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`Search Google & AI Overview for ${selectedPoi.name}`}
+                    aria-label={`Search Google for ${selectedPoi.name}`}
                     title={`Learn more about ${selectedPoi.name}`}
-                    className="min-w-[34px] min-h-[34px] rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
+                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
                   >
                     <Search className="w-3.5 h-3.5" />
                   </a>
@@ -1188,7 +1222,7 @@ export default function App() {
                     type="button"
                     onClick={() => setSelectedPoiId(null)}
                     aria-label="Close landmark card"
-                    className="min-w-[34px] min-h-[34px] rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition"
+                    className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1244,7 +1278,8 @@ export default function App() {
                 </div>
               </div>
             </motion.div>
-          )}
+            );
+          })()}
         </AnimatePresence>
       </main>
 

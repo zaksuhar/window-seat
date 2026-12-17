@@ -1171,12 +1171,11 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         </div>
       )}
 
-      {/* Single Unified Right-Hand Floating Rail: Passport, Search, Settings, Location (Zoom on Flight), Full Path, Zoom In, Zoom Out */}
+      {/* Single Unified Right-Hand Floating Rail: Top-right on Mobile/Tablet, Bottom-right on Desktop */}
       <div
-        style={{ ['--ctrl-bottom' as string]: controlsBottomOffset }}
         className={`${
           hideFloatingControls ? 'hidden lg:block' : 'block'
-        } absolute right-3.5 bottom-[var(--ctrl-bottom)] lg:bottom-5 z-40 ios-spring-ctrl`}
+        } absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-auto lg:bottom-5 z-40 ios-spring-ctrl`}
       >
         <div className="ios-glass-pill rounded-full p-1 flex flex-col items-center gap-0.5">
           <button
