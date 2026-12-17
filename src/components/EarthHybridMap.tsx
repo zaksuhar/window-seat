@@ -87,13 +87,18 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
       'dark-basemap': {
         type: 'raster',
         tiles: [
-          'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-          'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-          'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-          'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
-        maxzoom: 19,
+        maxzoom: 16,
+      },
+      'dark-labels': {
+        type: 'raster',
+        tiles: [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+        ],
+        tileSize: 256,
+        maxzoom: 16,
       },
       'satellite-raster': {
         type: 'raster',
@@ -145,8 +150,19 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         },
         paint: {
           'raster-opacity': 1,
-          'raster-contrast': 0.08,
-          'raster-brightness-max': 0.96,
+          'raster-contrast': 0.12,
+          'raster-brightness-max': 0.9,
+        },
+      },
+      {
+        id: 'dark-labels-layer',
+        type: 'raster',
+        source: 'dark-labels',
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+        },
+        paint: {
+          'raster-opacity': 0.85,
         },
       },
       {
@@ -367,7 +383,6 @@ function buildHybridStyle(initialMode: '3d' | '2d', initialSatellite: boolean): 
         paint: {
           'line-color': '#60A5FA',
           'line-width': 3.2,
-          'line-dasharray': [2.2, 2],
         },
       },
       {
@@ -698,6 +713,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
       if (map.getLayer('dark-basemap-layer')) {
         map.setLayoutProperty('dark-basemap-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
+      }
+      if (map.getLayer('dark-labels-layer')) {
+        map.setLayoutProperty('dark-labels-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
       }
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
       if (use3D && satelliteEnabled) {

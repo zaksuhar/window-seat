@@ -1095,7 +1095,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               </div>
               <div className="text-[10.5px] leading-relaxed text-white/65 space-y-1">
                 <div>
-                  <span className="text-white/90 font-medium">Dark Map:</span> CARTO Dark Matter © OSM
+                  <span className="text-white/90 font-medium">Dark Map:</span> Esri Dark Gray Canvas
                 </div>
                 <div>
                   <span className="text-white/90 font-medium">Satellite:</span> Esri World Imagery
