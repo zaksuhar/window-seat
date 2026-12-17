@@ -306,11 +306,41 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       </div>
 
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll p-4 space-y-4">
-        {/* PRIMARY: Route Search (From -> To front and center) */}
+        {/* PRIMARY: Flight # + Date above From -> To */}
         <form
           onSubmit={handleSubmit}
           className="ios-glass-card rounded-[22px] p-4 space-y-3.5 min-w-0 max-w-full overflow-visible"
         >
+          {/* Optional Flight Code & Date Row above Airports */}
+          <div className="grid grid-cols-2 gap-2.5 min-w-0">
+            <div className="min-w-0">
+              <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
+                Flight # (optional)
+              </label>
+              <input
+                type="text"
+                value={flightNumber}
+                onChange={(e) => {
+                  setFlightNumber(e.target.value.toUpperCase());
+                  setErrorMsg(null);
+                }}
+                placeholder="e.g. AS 1067"
+                className="block w-full min-w-0 box-border min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-sm font-mono-tabular text-white placeholder:text-white/35 focus:outline-none focus:border-[#0A84FF]"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
+                Date (optional)
+              </label>
+              <input
+                type="date"
+                value={departureDate}
+                onChange={(e) => setDepartureDate(e.target.value)}
+                className="block w-full min-w-0 box-border min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-white focus:outline-none focus:border-[#0A84FF]"
+              />
+            </div>
+          </div>
+
           <div className="flex items-stretch gap-2 min-w-0">
             {/* From Input + Autocomplete */}
             <div className="flex-1 min-w-0 relative">

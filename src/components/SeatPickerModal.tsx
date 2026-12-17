@@ -222,6 +222,13 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
               <span>Right ({layout.rightLetter})</span>
             </div>
 
+            {overWing && (
+              <div className="px-3 py-2 rounded-xl bg-[#FF9F0A]/12 border border-[#FF9F0A]/30 text-[11px] text-[#FDE68A] leading-snug">
+                <span className="font-semibold text-[#FF9F0A]">Wing &amp; engine view:</span>{' '}
+                Row {selectedRow} sits over the wing. Pick rows 1–{layout.wingStart - 1} or {layout.wingEnd + 1}–{layout.totalRows} for unobstructed downward coastal &amp; skyline photos.
+              </div>
+            )}
+
             <div className="max-h-[300px] overflow-y-auto sheet-scroll pr-1 space-y-1">
               {rows.map((row) => {
                 const isFirst = row <= layout.firstClassEnd;

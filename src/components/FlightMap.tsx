@@ -1191,11 +1191,11 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         </div>
       )}
 
-      {/* Single Unified Right-Hand Floating Rail: Top-right on Mobile/Tablet, Bottom-right on Desktop */}
+      {/* Single Unified Top-Right Floating Rail across Mobile, Tablet, and Desktop */}
       <div
         className={`${
           hideFloatingControls ? 'hidden lg:block' : 'block'
-        } absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-auto lg:bottom-5 z-40 ios-spring-ctrl`}
+        } absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl`}
       >
         <div className="ios-glass-pill rounded-full p-1 flex flex-col items-center gap-0.5">
           <button

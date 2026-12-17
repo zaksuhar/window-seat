@@ -334,7 +334,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-    const [mapReady, setMapReady] = useState(false);
+  const svgInactiveGlowRef = useRef<SVGPathElement | null>(null);
+  const svgInactiveLineRef = useRef<SVGPathElement | null>(null);
+  const svgAheadCasingRef = useRef<SVGPathElement | null>(null);
+  const svgAheadLineRef = useRef<SVGPathElement | null>(null);
+  const svgFlownGlowRef = useRef<SVGPathElement | null>(null);
+  const svgFlownLineRef = useRef<SVGPathElement | null>(null);
+  const flightsRef = useRef(flights);
+  flightsRef.current = flights;
+  const [mapReady, setMapReady] = useState(false);
   const [styleRevision, setStyleRevision] = useState(0);
   const [terrainUnavailable, setTerrainUnavailable] = useState(false);
   const [showAttribution, setShowAttribution] = useState(false);
@@ -370,6 +378,113 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   activeFlightRef.current = activeFlight;
   const tracksByIdRef = useRef(tracksById);
   tracksByIdRef.current = tracksById;
+
+  const redrawSvgRoutes = useMemo(() => {
+    const DEG = Math.PI / 180;
+    const isPointVisibleOnGlobe = (
+      lon: number,
+      lat: number,
+      centerLon: number,
+      centerLat: number
+    ): boolean => {
+      const phi1 = centerLat * DEG;
+      const phi2 = lat * DEG;
+      const dLam = (lon - centerLon) * DEG;
+      const cosC =
+        Math.sin(phi1) * Math.sin(phi2) +
+        Math.cos(phi1) * Math.cos(phi2) * Math.cos(dLam);
+      return cosC > -0.05;
+    };
+
+    const projectToD = (
+      map: MapLibreMap,
+      coords: Array<[number, number]>,
+      checkGlobeFront: boolean
+    ): string => {
+      if (coords.length < 2) return '';
+      const center = map.getCenter();
+      let d = '';
+      let penDown = false;
+      let prevX = 0;
+      let prevY = 0;
+
+      for (let i = 0; i < coords.length; i++) {
+        const [lon, lat] = coords[i];
+        if (checkGlobeFront && !isPointVisibleOnGlobe(lon, lat, center.lng, center.lat)) {
+          penDown = false;
+          continue;
+        }
+        const pt = map.project([lon, lat]);
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
+          penDown = false;
+          continue;
+        }
+        if (penDown && Math.hypot(pt.x - prevX, pt.y - prevY) > 600) {
+          penDown = false;
+        }
+        d += `${penDown ? 'L' : 'M'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+        penDown = true;
+        prevX = pt.x;
+        prevY = pt.y;
+      }
+      return d;
+    };
+
+    return () => {
+      const map = mapRef.current;
+      if (!map) return;
+      const is3DGlobe = modeRef.current === '3d';
+      const curActive = activeFlightRef.current;
+      const allTracks = tracksByIdRef.current;
+      const allFlights = flightsRef.current;
+
+      const others = curActive
+        ? allFlights.filter((f) => f.id !== curActive.id)
+        : allFlights;
+
+      let inactiveD = '';
+      for (const f of others) {
+        const c = allTracks[f.id] ?? [];
+        if (c.length >= 2) {
+          inactiveD += projectToD(map, c, is3DGlobe);
+        }
+      }
+
+      if (svgInactiveGlowRef.current) {
+        svgInactiveGlowRef.current.setAttribute('d', inactiveD);
+        svgInactiveGlowRef.current.setAttribute('opacity', curActive ? '0.12' : '0.38');
+      }
+      if (svgInactiveLineRef.current) {
+        svgInactiveLineRef.current.setAttribute('d', inactiveD);
+        svgInactiveLineRef.current.setAttribute('opacity', curActive ? '0.28' : '0.92');
+        svgInactiveLineRef.current.setAttribute('stroke-width', curActive ? '1.6' : '2.8');
+      }
+
+      if (!curActive) {
+        svgAheadCasingRef.current?.setAttribute('d', '');
+        svgAheadLineRef.current?.setAttribute('d', '');
+        svgFlownGlowRef.current?.setAttribute('d', '');
+        svgFlownLineRef.current?.setAttribute('d', '');
+        return;
+      }
+
+      const activeCoords = allTracks[curActive.id] ?? [];
+      if (activeCoords.length < 2) return;
+      const pct = progressRef.current;
+      const { pos: pCoord, floorIdx } = getPlanePosition(activeCoords, pct);
+      const flownCoords: Array<[number, number]> =
+        pct > 0 ? [...activeCoords.slice(0, floorIdx + 1), pCoord] : [];
+      const aheadCoords: Array<[number, number]> = [pCoord, ...activeCoords.slice(floorIdx + 1)];
+
+      const aheadD = projectToD(map, aheadCoords, is3DGlobe);
+      const flownD = projectToD(map, flownCoords, is3DGlobe);
+
+      svgAheadCasingRef.current?.setAttribute('d', aheadD);
+      svgAheadLineRef.current?.setAttribute('d', aheadD);
+      svgFlownGlowRef.current?.setAttribute('d', flownD);
+      svgFlownLineRef.current?.setAttribute('d', flownD);
+    };
+  }, []);
 
   const isProgrammaticMoveRef = useRef(false);
   const lastFittedFlightIdRef = useRef<string | null>(null);
@@ -603,6 +718,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       handleLoad();
     }
     const readyFallbackTimer = window.setTimeout(handleLoad, 600);
+    map.on('render', redrawSvgRoutes);
+    map.on('move', redrawSvgRoutes);
     map.on('zoom', handleZoom);
     map.on('dragstart', handleUserInteractStart);
     map.on('rotatestart', handleUserInteractStart);
@@ -620,6 +737,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       map.off('style.load', handleLoad);
       map.off('styledata', handleLoad);
       map.off('load', handleLoad);
+      map.off('render', redrawSvgRoutes);
+      map.off('move', redrawSvgRoutes);
       map.off('zoom', handleZoom);
       map.off('dragstart', handleUserInteractStart);
       map.off('rotatestart', handleUserInteractStart);
@@ -712,7 +831,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         },
       })),
     });
-  }, [mapReady, styleRevision, flights, activeFlight, tracksById]);
+    redrawSvgRoutes();
+  }, [mapReady, styleRevision, flights, activeFlight, tracksById, redrawSvgRoutes]);
 
   // Update ahead & flown GeoJSON + directional plane marker cleanly on every scrubber tick
   useEffect(() => {
@@ -857,7 +977,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (planeCallsignRef.current && planeCallsignRef.current.textContent !== callsign) {
       planeCallsignRef.current.textContent = callsign;
     }
-  }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct]);
+    redrawSvgRoutes();
+  }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct, redrawSvgRoutes]);
 
   // Manage Origin / Destination Airport markers
   useEffect(() => {
@@ -1182,6 +1303,74 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   return (
     <div className="relative w-full h-full bg-[#05080F]">
       <div ref={containerRef} className="w-full h-full" />
+      <svg
+        className="absolute inset-0 w-full h-full pointer-events-none z-[5]"
+        aria-hidden="true"
+      >
+        <defs>
+          <filter id="wsRouteGlow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="3.5" />
+          </filter>
+        </defs>
+        {/* Home / Passport glowing Flighty-blue arcs */}
+        <path
+          ref={svgInactiveGlowRef}
+          fill="none"
+          stroke="#3B82F6"
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          filter="url(#wsRouteGlow)"
+          opacity="0.38"
+        />
+        <path
+          ref={svgInactiveLineRef}
+          fill="none"
+          stroke="#60A5FA"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0.92"
+        />
+        {/* Active flight dotted ahead path */}
+        <path
+          ref={svgAheadCasingRef}
+          fill="none"
+          stroke="rgba(5, 8, 15, 0.7)"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          ref={svgAheadLineRef}
+          fill="none"
+          stroke="#93C5FD"
+          strokeWidth="2.6"
+          strokeLinecap="butt"
+          strokeLinejoin="round"
+          strokeDasharray="6 6"
+          opacity="0.95"
+        />
+        {/* Active flight flown trail behind plane */}
+        <path
+          ref={svgFlownGlowRef}
+          fill="none"
+          stroke="#FACC15"
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          filter="url(#wsRouteGlow)"
+          opacity="0.45"
+        />
+        <path
+          ref={svgFlownLineRef}
+          fill="none"
+          stroke="#FACC15"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
     </div>
   );
 };

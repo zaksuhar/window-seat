@@ -68,6 +68,7 @@ interface FlightDetailSheetProps {
   routeWeather: RouteWeatherReport;
   sunPreference: 'shade' | 'sun';
   auroraForecast: AuroraForecast;
+  isOffline: boolean;
   poiVisibilityById: Record<string, PoiVisibilityEvaluation>;
   onChangeSunPreference: (pref: 'shade' | 'sun') => void;
   onExpandToHalf: () => void;
@@ -107,6 +108,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   routeWeather,
   sunPreference,
   auroraForecast,
+  isOffline,
   poiVisibilityById,
   onChangeSunPreference,
   onExpandToHalf,
@@ -427,6 +429,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               +{elapsedMin}m · {flight.distanceMiles.toLocaleString()} mi
             </span>
           </div>
+
+          {isOffline && (
+            <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] text-[#38BDF8]">
+              <span className="truncate">
+                Offline Mode — route cached locally. Connect to airplane Wi-Fi for live takeoff status.
+              </span>
+            </div>
+          )}
         </div>
 
         {/* 3. Offline & Seat Row */}
@@ -617,6 +627,45 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
           <div className="relative pl-5 space-y-2.5">
             <div className="absolute left-[7px] top-3 bottom-3 w-px bg-white/15" />
+
+            {/* Dynamic Mid-Flight Phenomena (Triggered only when today's conditions qualify) */}
+            {!sunGlare.isFullNight && sunGlare.solarEventLabel.includes('+') && (
+              <div className="relative rounded-[18px] p-3 ios-glass-card !border-[#FF9F0A]/35 bg-[#FF9F0A]/[0.06]">
+                <span className="absolute -left-[18px] top-4 w-3 h-3 rounded-full ring-4 ring-[#161619] bg-[#FF9F0A]" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#FDE68A]">
+                    <Sunset className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
+                    <span>{sunGlare.solarEventLabel}</span>
+                  </div>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#FF9F0A]">
+                    Phenomenon
+                  </span>
+                </div>
+                <p className="text-[11px] text-white/75 mt-1">
+                  {sunGlare.solarEventDetail} — golden light sweeps the horizon and cloud tops.
+                </p>
+              </div>
+            )}
+
+            {sunGlare.isHighLatitude &&
+              (sunGlare.isFullNight || flightConditions.lighting === 'night') &&
+              auroraForecast.kpIndex >= 3.5 && (
+                <div className="relative rounded-[18px] p-3 ios-glass-card !border-[#30D158]/40 bg-[#30D158]/[0.07]">
+                  <span className="absolute -left-[18px] top-4 w-3 h-3 rounded-full ring-4 ring-[#161619] bg-[#30D158]" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#86EFAC]">
+                      <Sparkles className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
+                      <span>Aurora Window · Kp {auroraForecast.kpIndex.toFixed(1)}</span>
+                    </div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#30D158]">
+                      Active Tonight
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-white/75 mt-1">
+                    Elevated geomagnetic activity along this high-latitude night corridor — cup your hands against the glass to spot green/violet ribbons.
+                  </p>
+                </div>
+              )}
 
             {filteredPois.map((poi) => {
               const isSelected = selectedPoiId === poi.id;

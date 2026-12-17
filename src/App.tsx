@@ -37,6 +37,7 @@ import {
   type OfflineMapPack,
 } from './utils/offlineStorage';
 import {
+  computeDaysUntil,
   partitionUpcomingAndPastFlights,
   sortUpcomingFlights,
 } from './utils/flightSchedule';
@@ -52,7 +53,8 @@ import { FlightDetailSheet, type DockDetent, type ExpandedPhotoState } from './c
 import { PoiCategoryIcon } from './components/PoiCategoryIcon';
 import { PoiThumbnail } from './components/PoiThumbnail';
 import { getPoiThumbnailUrl } from './data/poiImages';
-import { formatWhenToLook, getFlightCompactTitle } from './utils/flightDisplay';
+import { formatWhenToLook, getFlightCompactTitle, hasRealFlightNumber } from './utils/flightDisplay';
+import { buildFlightTrackCoords } from './utils/flightTrack';
 import { getPoiGoogleSearchUrl } from './utils/poiSearch';
 import {
   buildOfflineFallbackWeather,
@@ -336,6 +338,56 @@ export default function App() {
       cancelled = true;
     };
   }, [activeFlight?.id, effectivelyOffline]);
+
+  // Auto-sync live takeoff (adsb.lol) when opening a logged flight scheduled for today
+  useEffect(() => {
+    if (!activeFlight || activeTab !== 'detail' || effectivelyOffline) return;
+    if (!hasRealFlightNumber(activeFlight)) return;
+    if (computeDaysUntil(activeFlight) > 0 && activeFlight.status !== 'In Flight') return;
+
+    let cancelled = false;
+    fetchLiveFlightTelemetry(activeFlight.flightNumber, false).then((live) => {
+      if (cancelled || !live || !live.isAirborne) return;
+      const coords = buildFlightTrackCoords(activeFlight);
+      if (coords.length >= 2) {
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < coords.length; i++) {
+          const d = Math.hypot(coords[i][0] - live.lon, coords[i][1] - live.lat);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        const livePct = Math.max(2, Math.min(98, (bestIdx / (coords.length - 1)) * 100));
+        setFlightProgressPct(livePct);
+      }
+      setIsSimulating(true);
+      setFollowPlane(true);
+      setFlights((prev) =>
+        prev.map((f) =>
+          f.id === activeFlight.id
+            ? {
+                ...f,
+                status: 'In Flight',
+                cruiseAltitudeFt:
+                  live.altitudeFt > 1000 ? Math.max(f.cruiseAltitudeFt, live.altitudeFt) : f.cruiseAltitudeFt,
+              }
+            : f
+        )
+      );
+      setScenicToast({
+        id: `live-takeoff-${activeFlight.id}`,
+        title: `${getFlightCompactTitle(activeFlight)} · Live Airborne`,
+        subtitle: `Synced via ADS-B at ${live.altitudeFt.toLocaleString()} ft — tracking live.`,
+        side: 'BOTH',
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFlight?.id, activeTab, effectivelyOffline]);
 
   const activeRouteWeather = useMemo(() => {
     if (!activeFlight) {
@@ -1051,6 +1103,7 @@ export default function App() {
                   routeWeather={activeRouteWeather}
                   sunPreference={sunPreference}
                   auroraForecast={auroraForecast}
+                  isOffline={effectivelyOffline}
                   poiVisibilityById={poiVisibilityById}
                   onChangeSunPreference={setSunPreference}
                   onExpandToHalf={() => setDockDetent('half')}
