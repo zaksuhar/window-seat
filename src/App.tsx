@@ -104,7 +104,7 @@ export default function App() {
   );
   const [passportHistory, setPassportHistory] = useState<PassportHistoryEntry[]>([]);
   const [viewedPastFlight, setViewedPastFlight] = useState<FlightRecord | null>(null);
-  const [activeTab, setActiveTab] = useState<NavTab>('detail');
+  const [activeTab, setActiveTab] = useState<NavTab>('flights');
   const [activeFlightId, setActiveFlightId] = useState<string | null>(
     () => pickUpcomingFlight(INITIAL_FLIGHTS_PARTITION.upcoming)?.id ?? null
   );
@@ -680,21 +680,30 @@ export default function App() {
   const openPassportFlights = () => {
     userInteractedRef.current = true;
     setViewedPastFlight(null);
+    setIsSimulating(false);
     setFollowPlane(false);
+    setSelectedPoiId(null);
+    setScenicToast(null);
     setActiveTab('flights');
     setDockDetent('half');
   };
 
   const openSearch = () => {
     userInteractedRef.current = true;
+    setIsSimulating(false);
     setFollowPlane(false);
+    setSelectedPoiId(null);
+    setScenicToast(null);
     setActiveTab('search');
     setDockDetent('half');
   };
 
   const openSettings = () => {
     userInteractedRef.current = true;
+    setIsSimulating(false);
     setFollowPlane(false);
+    setSelectedPoiId(null);
+    setScenicToast(null);
     setActiveTab('settings');
     setDockDetent('half');
   };
@@ -991,7 +1000,7 @@ export default function App() {
       <main className="order-1 lg:order-2 flex-1 h-full relative min-w-0">
         <FlightMap
           flights={flights}
-          activeFlight={activeTab === 'flights' ? null : activeFlight}
+          activeFlight={activeTab === 'detail' ? activeFlight : null}
           selectedFlight={activeFlight}
           activeTab={activeTab}
           flightProgressPct={flightProgressPct}
@@ -1031,7 +1040,7 @@ export default function App() {
 
         {/* Floating Selected Landmark Card */}
         <AnimatePresence>
-          {selectedPoi && activeFlight && !isFullMobileSheet && (
+          {selectedPoi && activeFlight && activeTab === 'detail' && !isFullMobileSheet && (
             <motion.div
               key={selectedPoi.id}
               initial={{ opacity: 0, y: 12, scale: 0.97 }}
