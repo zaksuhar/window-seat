@@ -1133,8 +1133,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     onClick={() => setSatelliteEnabled(false)}
                     className={`py-1.5 rounded-lg text-[11px] font-semibold transition ${
                       !showEarthHybrid
-                        ? 'bg-white text-black shadow-sm'
-                        : 'text-white/70 hover:text-white'
+                        ? 'bg-white/22 text-white shadow-sm'
+                        : 'text-white/60 hover:text-white'
                     }`}
                   >
                     Dark
@@ -1150,8 +1150,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }}
                     className={`py-1.5 rounded-lg text-[11px] font-semibold transition ${
                       showEarthHybrid
-                        ? 'bg-[#0A84FF] text-white shadow-sm'
-                        : 'text-white/70 hover:text-white'
+                        ? 'bg-white/22 text-white shadow-sm'
+                        : 'text-white/60 hover:text-white'
                     }`}
                   >
                     Satellite
@@ -1239,8 +1239,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   title="Map Layers, 3D/2D & Sources"
                   className={`w-[38px] h-[38px] rounded-full flex items-center justify-center transition ${
                     showMapMenu || showEarthHybrid
-                      ? 'bg-[#0A84FF] text-white shadow-sm'
-                      : 'text-white hover:bg-white/12'
+                      ? 'bg-white/20 text-white'
+                      : 'text-white/85 hover:bg-white/12'
                   }`}
                 >
                   <Layers className="w-[17px] h-[17px]" />
@@ -1258,8 +1258,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title="My Flights"
                     className={`w-[38px] h-[36px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'flights'
-                        ? 'bg-white text-black shadow-sm'
-                        : 'text-white hover:bg-white/12'
+                        ? 'bg-white/20 text-white'
+                        : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     <PassportIcon className="w-[17px] h-[17px]" />
@@ -1276,8 +1276,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title="Search Flights"
                     className={`w-[38px] h-[36px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'search'
-                        ? 'bg-white text-black shadow-sm'
-                        : 'text-white hover:bg-white/12'
+                        ? 'bg-white/20 text-white'
+                        : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     <Search className="w-[16px] h-[16px]" />
@@ -1294,8 +1294,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title="Settings"
                     className={`w-[38px] h-[36px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'settings'
-                        ? 'bg-white text-black shadow-sm'
-                        : 'text-white hover:bg-white/12'
+                        ? 'bg-white/20 text-white'
+                        : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     <Settings className="w-[16px] h-[16px]" />
@@ -1303,64 +1303,59 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
                   <div className="w-5 h-px bg-white/15 my-0.5" />
 
-                  {/* 4. Track / Follow Plane */}
+                  {/* 4. Smart Toggle: Track Plane <-> Fit to Route */}
                   <button
                     type="button"
                     onClick={() => {
                       setShowMapMenu(false);
-                      handleZoomInOnFlight();
+                      if (followPlane) {
+                        handleShowFullPath();
+                      } else {
+                        handleZoomInOnFlight();
+                      }
                     }}
-                    aria-label="Track aircraft location"
-                    title="Follow Plane"
+                    aria-label={followPlane ? 'Fit full flight route' : 'Track aircraft location'}
+                    title={followPlane ? 'Fit to Route' : 'Follow Plane'}
                     className={`w-[38px] h-[36px] rounded-full flex items-center justify-center transition ${
                       followPlane
-                        ? 'bg-[#0A84FF] text-white shadow-sm'
-                        : 'text-white hover:bg-white/12'
+                        ? 'bg-white/20 text-white'
+                        : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Navigation className="w-[16px] h-[16px]" />
+                    {followPlane ? (
+                      <Route className="w-[16px] h-[16px]" />
+                    ) : (
+                      <Navigation className="w-[16px] h-[16px]" />
+                    )}
                   </button>
 
-                  {/* 5. Flight Path */}
+                  {/* 5. Map Layers, 3D/2D & Info (collapsible popover) */}
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      handleShowFullPath();
-                    }}
-                    aria-label="Show full flight path"
-                    title="Show full flight path"
-                    className="w-[38px] h-[36px] rounded-full flex items-center justify-center text-white hover:bg-white/12 transition"
+                    onClick={() => setShowMapMenu((v) => !v)}
+                    aria-label="Map layers, 3D/2D and info"
+                    aria-expanded={showMapMenu}
+                    title="Map Layers, 3D/2D & Info"
+                    className={`w-[38px] h-[36px] rounded-full flex items-center justify-center transition ${
+                      showMapMenu || showEarthHybrid
+                        ? 'bg-white/20 text-white'
+                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                    }`}
                   >
-                    <Route className="w-[16px] h-[16px]" />
+                    <Layers className="w-[16px] h-[16px]" />
                   </button>
 
-                  {/* Pill View & Desktop: Map Layers/3D-2D/Info + Zoom +/- */}
+                  {/* Pill View & Desktop: Zoom +/- */}
                   {showFullRail && (
                     <>
                       <div className="w-5 h-px bg-white/15 my-0.5" />
 
                       <button
                         type="button"
-                        onClick={() => setShowMapMenu((v) => !v)}
-                        aria-label="Map layers, 3D/2D and info"
-                        aria-expanded={showMapMenu}
-                        title="Map Layers, 3D/2D & Info"
-                        className={`w-[38px] h-[36px] rounded-full flex items-center justify-center transition ${
-                          showMapMenu || showEarthHybrid
-                            ? 'bg-[#0A84FF] text-white shadow-sm'
-                            : 'text-white hover:bg-white/12'
-                        }`}
-                      >
-                        <Layers className="w-[16px] h-[16px]" />
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={() => handleZoomStep('in')}
                         aria-label="Zoom in"
                         title="Zoom in"
-                        className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-white hover:bg-white/12 transition"
+                        className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition"
                       >
                         <Plus className="w-[16px] h-[16px]" />
                       </button>
@@ -1370,7 +1365,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                         onClick={() => handleZoomStep('out')}
                         aria-label="Zoom out"
                         title="Zoom out"
-                        className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-white hover:bg-white/12 transition"
+                        className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition"
                       >
                         <Minus className="w-[16px] h-[16px]" />
                       </button>
