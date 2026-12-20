@@ -28,6 +28,7 @@ import type {
 } from '../types/flight';
 import { getPoiThumbnailUrl } from '../data/poiImages';
 import { estimateFlightAltitude } from '../utils/altitude';
+import { buildFlightTrackCoords, getPlanePosition } from '../utils/flightTrack';
 import {
   formatWhenToLook,
   getFlightCompactTitle,
@@ -187,6 +188,26 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
     Math.round(routeHeadingDeg / 45) % 8
   ];
 
+  const altEstimate = estimateFlightAltitude(flight, flightProgressPct);
+  const flightConditions = summarizeFlightWeather(flight, routeWeather, flightProgressPct);
+
+  // Exact live geocoordinates along the spherical flight track for Maps Information
+  const trackCoords = useMemo(() => buildFlightTrackCoords(flight), [flight]);
+  const [liveLon, liveLat] = useMemo(() => {
+    if (trackCoords.length < 2) return [flight.origin.lon, flight.origin.lat];
+    const { pos } = getPlanePosition(trackCoords, flightProgressPct);
+    return pos ?? [flight.origin.lon, flight.origin.lat];
+  }, [trackCoords, flightProgressPct, flight.origin.lon, flight.origin.lat]);
+
+  const latFixed = liveLat.toFixed(4);
+  const lonFixed = liveLon.toFixed(4);
+  const coordLabel = `${Math.abs(liveLat).toFixed(4)}° ${liveLat >= 0 ? 'N' : 'S'}, ${Math.abs(liveLon).toFixed(4)}° ${liveLon >= 0 ? 'E' : 'W'}`;
+  const earthAltMeters = Math.max(500, Math.round(altEstimate.altitudeFt * 0.3048));
+  const earthRangeMeters = Math.max(8000, Math.round(earthAltMeters * 3.2));
+  const googleMapsUrl = `https://www.google.com/maps/@${latFixed},${lonFixed},10z`;
+  const googleEarthUrl = `https://earth.google.com/web/@${latFixed},${lonFixed},${earthAltMeters}a,${earthRangeMeters}d,35y,${routeHeadingDeg}h,55t,0r`;
+  const appleMapsUrl = `https://maps.apple.com/?ll=${latFixed},${lonFixed}&t=h&z=10`;
+
   const filteredPois = flight.pois.filter((p) => {
     if (poiFilter === 'mine' && userSide) {
       return p.side === userSide || p.side === 'BOTH';
@@ -200,9 +221,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const remainingMin = Math.max(0, flight.durationMinutes - elapsedMin);
   const remH = Math.floor(remainingMin / 60);
   const remM = remainingMin % 60;
-
-  const altEstimate = estimateFlightAltitude(flight, flightProgressPct);
-  const flightConditions = summarizeFlightWeather(flight, routeWeather, flightProgressPct);
 
   // Color-match phase pill directly to the FlightDeck altitude-gradient flight trail
   const phaseBadgeClass =
@@ -1128,6 +1146,79 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Block 4: MAPS INFORMATION (Exact Live Geocoordinates -> Google Maps, Google Earth, Apple Maps) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
+                Maps Information
+              </h3>
+              <span className="text-[10.5px] font-mono-tabular text-white/50 truncate">
+                {coordLabel}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 min-w-0">
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 hover:bg-white/[0.1] active:scale-[0.98] transition"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+                    Google
+                  </span>
+                  <ExternalLink className="w-3 h-3 text-white/55 shrink-0" />
+                </div>
+                <div className="text-[12px] font-bold text-white leading-tight truncate">
+                  Google Maps
+                </div>
+                <div className="text-[10px] text-white/50 font-mono-tabular truncate">
+                  {latFixed}, {lonFixed}
+                </div>
+              </a>
+
+              <a
+                href={googleEarthUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 hover:bg-white/[0.1] active:scale-[0.98] transition"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+                    3D Globe
+                  </span>
+                  <ExternalLink className="w-3 h-3 text-white/55 shrink-0" />
+                </div>
+                <div className="text-[12px] font-bold text-white leading-tight truncate">
+                  Google Earth
+                </div>
+                <div className="text-[10px] text-white/50 font-mono-tabular truncate">
+                  {routeHeadingDeg}° · {altEstimate.formattedFt}
+                </div>
+              </a>
+
+              <a
+                href={appleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 hover:bg-white/[0.1] active:scale-[0.98] transition"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+                    iOS / Mac
+                  </span>
+                  <ExternalLink className="w-3 h-3 text-white/55 shrink-0" />
+                </div>
+                <div className="text-[12px] font-bold text-white leading-tight truncate">
+                  Apple Maps
+                </div>
+                <div className="text-[10px] text-white/50 font-mono-tabular truncate">
+                  Satellite View
+                </div>
+              </a>
             </div>
           </div>
         </section>
