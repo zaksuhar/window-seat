@@ -6,6 +6,7 @@ import {
   Loader2,
   AlertCircle,
   ArrowRight,
+  ArrowUpRight,
   ArrowLeftRight,
   Mail,
   Plus,
@@ -393,7 +394,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 }}
                 placeholder="Search route, flight #, or city (e.g. JFK LAX, AS 1067)"
                 autoComplete="off"
-                className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-9 rounded-xl bg-white/[0.08] border border-white/14 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-white/40"
+                className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-9 rounded-xl bg-white/[0.08] border border-white/14 text-[16px] sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
               {universalQuery && (
                 <button
@@ -522,7 +523,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 }}
                 placeholder="e.g. LGA or New York"
                 autoComplete="off"
-                className="block w-full min-w-0 box-border min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
+                className="block w-full min-w-0 box-border min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
               />
               {showOriginAc && originSuggestions.length > 0 && (
                 <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
@@ -580,7 +581,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 }}
                 placeholder="e.g. MKE or Milwaukee"
                 autoComplete="off"
-                className="block w-full min-w-0 box-border min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
+                className="block w-full min-w-0 box-border min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
               />
               {showDestAc && destSuggestions.length > 0 && (
                 <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
@@ -752,6 +753,47 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               </>
             )}
           </button>
+
+          {/* Check Flights & Check Starlink External Tools */}
+          {(() => {
+            const origApt = findAirport(originQuery);
+            const destApt = findAirport(destinationQuery);
+            const fromCode = origApt?.iata || 'ORD';
+            const toCode = destApt?.iata || 'LGA';
+            const dateStr = departureDate || new Date().toISOString().slice(0, 10);
+            const googleFlightsHref =
+              origApt && destApt
+                ? `https://www.google.com/travel/flights?q=${encodeURIComponent(
+                    `Flights from ${origApt.iata} to ${destApt.iata}`
+                  )}`
+                : 'https://www.google.com/travel/flights';
+            const starlinkFinderHref = `https://starlinkfinder.flocrivello.com/#/results?from=${encodeURIComponent(
+              fromCode
+            )}&to=${encodeURIComponent(toCode)}&d=${encodeURIComponent(dateStr)}&t=ow&a=1&c=economy`;
+
+            return (
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <a
+                  href={googleFlightsHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[38px] px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-white/90 flex items-center justify-center gap-1.5 transition"
+                >
+                  <span>Check Flights</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-white/70" />
+                </a>
+                <a
+                  href={starlinkFinderHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[38px] px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-white/90 flex items-center justify-center gap-1.5 transition"
+                >
+                  <span>Check Starlink</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-white/70" />
+                </a>
+              </div>
+            );
+          })()}
         </form>
 
         {/* SECONDARY: Import Booked Flights from Gmail (Placed neatly below primary search) */}

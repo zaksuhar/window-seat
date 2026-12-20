@@ -1032,13 +1032,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       wrapper.type = 'button';
       wrapper.setAttribute('aria-label', 'Toggle aircraft info label');
       wrapper.title = 'Tap plane to toggle label (Off · Callsign · Altitude · Full)';
-      wrapper.className = 'flex flex-col items-center cursor-pointer select-none';
+      wrapper.className = 'relative w-8 h-8 flex items-center justify-center cursor-pointer select-none';
       wrapper.style.zIndex = '12';
 
-      // Optional tethered dark-glass label (hidden by default; click plane to cycle modes)
+      // Optional tethered dark-glass label positioned cleanly ABOVE the centered plane icon
       const pill = document.createElement('div');
       pill.className =
-        'hidden px-2.5 py-1 rounded-lg bg-[#111318]/92 border border-white/20 text-white shadow-[0_6px_18px_rgba(0,0,0,0.75)] items-center gap-1.5 whitespace-nowrap backdrop-blur-md';
+        'hidden absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#111318]/92 border border-white/20 text-white shadow-[0_6px_18px_rgba(0,0,0,0.75)] items-center gap-1.5 whitespace-nowrap backdrop-blur-md';
       const dot = document.createElement('span');
       dot.className = 'w-2 h-2 rounded-full shrink-0';
       const label = document.createElement('span');
@@ -1048,14 +1048,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       pill.appendChild(label);
 
       const stem = document.createElement('div');
-      stem.className = 'hidden w-px h-2.5 bg-white/70';
+      stem.className = 'hidden absolute bottom-full left-1/2 -translate-x-1/2 w-px h-2 bg-white/70';
 
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
       svg.setAttribute('viewBox', '0 0 28 28');
       svg.setAttribute(
         'class',
-        'w-8 h-8 drop-shadow-[0_3px_10px_rgba(0,0,0,0.85)] transition-transform duration-75'
+        'w-8 h-8 block drop-shadow-[0_3px_10px_rgba(0,0,0,0.85)]'
       );
 
       const path = document.createElementNS(svgNS, 'path');
@@ -1100,13 +1100,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const marker = new Marker({
         element: wrapper,
-        anchor: 'bottom',
+        anchor: 'center',
         rotationAlignment: 'viewport',
         pitchAlignment: 'viewport',
       })
         .setLngLat(planeCoord)
         .addTo(map);
-      marker.setOffset([0, 14]);
       planeMarkerRef.current = marker;
     } else {
       planeMarkerRef.current.setLngLat(planeCoord);

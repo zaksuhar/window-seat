@@ -102,11 +102,11 @@ function getAirlineLivery(airlineCode: string, fallbackColor?: string): LiveryPa
 export const AircraftLiveryRender: React.FC<AircraftLiveryRenderProps> = ({
   airlineCode,
   brandColor,
-  className = 'w-[104px] h-[48px]',
+  className = 'w-[108px] h-[50px]',
 }) => {
   const livery = getAirlineLivery(airlineCode, brandColor);
   const gradId = `ws-fuse-${(airlineCode || 'std').replace(/[^A-Za-z0-9]/g, '')}`;
-  const [rot, setRot] = useState<{ x: number; y: number }>({ x: 8, y: -12 });
+  const [rot, setRot] = useState<{ x: number; y: number }>({ x: 6, y: -10 });
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{
     active: boolean;
@@ -114,7 +114,7 @@ export const AircraftLiveryRender: React.FC<AircraftLiveryRenderProps> = ({
     startY: number;
     baseX: number;
     baseY: number;
-  }>({ active: false, startX: 0, startY: 0, baseX: 8, baseY: -12 });
+  }>({ active: false, startX: 0, startY: 0, baseX: 6, baseY: -10 });
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -134,8 +134,8 @@ export const AircraftLiveryRender: React.FC<AircraftLiveryRenderProps> = ({
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
     setRot({
-      x: Math.max(-42, Math.min(42, dragRef.current.baseX - dy * 0.7)),
-      y: Math.max(-65, Math.min(65, dragRef.current.baseY + dx * 0.85)),
+      x: Math.max(-18, Math.min(18, dragRef.current.baseX - dy * 0.4)),
+      y: Math.max(-28, Math.min(28, dragRef.current.baseY + dx * 0.5)),
     });
   };
 
@@ -144,15 +144,18 @@ export const AircraftLiveryRender: React.FC<AircraftLiveryRenderProps> = ({
     setDragging(false);
   };
 
+  const shiftX = (rot.y / 28) * 3.5;
+  const shiftY = (-rot.x / 18) * 2.5;
+
   return (
     <div
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      onDoubleClick={() => setRot({ x: 8, y: -12 })}
-      title="Drag to rotate 3D aircraft · Double-click to reset"
-      style={{ perspective: '320px' }}
+      onDoubleClick={() => setRot({ x: 6, y: -10 })}
+      title="Drag to tilt 3D aircraft · Double-click to reset"
+      style={{ perspective: '420px' }}
       className={`shrink-0 flex items-center justify-center touch-none select-none ${
         dragging ? 'cursor-grabbing' : 'cursor-grab'
       } ${className}`}
@@ -161,68 +164,70 @@ export const AircraftLiveryRender: React.FC<AircraftLiveryRenderProps> = ({
         style={{
           transform: `rotateX(${rot.x.toFixed(1)}deg) rotateY(${rot.y.toFixed(1)}deg)`,
           transformStyle: 'preserve-3d',
-          transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+          transition: dragging ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
         className="w-full h-full flex items-center justify-center"
       >
         <svg
           viewBox="0 0 132 58"
-          className="w-full h-full drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
+          className="w-full h-full drop-shadow-[0_8px_14px_rgba(0,0,0,0.72)]"
           aria-hidden="true"
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="62%" stopColor="#E2E8F0" />
+              <stop offset="55%" stopColor="#E2E8F0" />
               <stop offset="100%" stopColor={livery.belly} />
             </linearGradient>
           </defs>
 
-          {/* Ground shadow */}
-          <ellipse cx="68" cy="52" rx="44" ry="3.5" fill="rgba(0,0,0,0.45)" />
-
-          {/* Far wing */}
-          <path d="M64 25 L92 14 L98 15.5 L75 27 Z" fill="#64748B" />
-
-          {/* Vertical tail fin with airline livery */}
-          <path d="M18 28 L10 8 L20 8 L33 26 Z" fill={livery.tailPrimary} />
-          <path d="M16 14 L22 14 L30 25 L23 26 Z" fill={livery.tailAccent} opacity="0.92" />
-
-          {/* Fuselage */}
-          <path
-            d="M16 28 C16 24 25 22 44 22 L102 22 C116 22 125 26 126 29 C125 32 116 34 102 34 L25 33 C18 33 16 31 16 28 Z"
-            fill={`url(#${gradId})`}
+          {/* Deep parallax ground shadow */}
+          <ellipse
+            cx={68 - shiftX * 1.4}
+            cy={52 - shiftY * 0.8}
+            rx="44"
+            ry="3.5"
+            fill="rgba(0,0,0,0.48)"
           />
 
-          {/* Airline cheatline / stripe */}
-          {livery.stripe && (
+          {/* Far wing (parallax back layer) */}
+          <g transform={`translate(${(-shiftX * 0.7).toFixed(2)}, ${(-shiftY * 0.6).toFixed(2)})`}>
+            <path d="M64 25 L92 14 L98 15.5 L75 27 Z" fill="#64748B" />
+          </g>
+
+          {/* Vertical tail fin + fuselage (mid layer) */}
+          <g>
+            <path d="M18 28 L10 8 L20 8 L33 26 Z" fill={livery.tailPrimary} />
+            <path d="M16 14 L22 14 L30 25 L23 26 Z" fill={livery.tailAccent} opacity="0.92" />
             <path
-              d="M28 29.5 L112 29.5"
-              stroke={livery.stripe}
-              strokeWidth="1.4"
-              strokeLinecap="round"
-              opacity="0.85"
+              d="M16 28 C16 24 25 22 44 22 L102 22 C116 22 125 26 126 29 C125 32 116 34 102 34 L25 33 C18 33 16 31 16 28 Z"
+              fill={`url(#${gradId})`}
             />
-          )}
+            {livery.stripe && (
+              <path
+                d="M28 29.5 L112 29.5"
+                stroke={livery.stripe}
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                opacity="0.85"
+              />
+            )}
+            <path
+              d="M40 26 L104 26"
+              stroke="rgba(15,23,42,0.55)"
+              strokeWidth="1.3"
+              strokeDasharray="1.6 1.8"
+            />
+            <path d="M112 24 L120 26.2 L119 28.2 L111 27.2 Z" fill="#0F172A" />
+          </g>
 
-          {/* Cabin window row */}
-          <path
-            d="M40 26 L104 26"
-            stroke="rgba(15,23,42,0.55)"
-            strokeWidth="1.3"
-            strokeDasharray="1.6 1.8"
-          />
-
-          {/* Cockpit windshield */}
-          <path d="M112 24 L120 26.2 L119 28.2 L111 27.2 Z" fill="#0F172A" />
-
-          {/* Near swept wing + winglet */}
-          <path d="M54 31 L86 45 L94 44 L70 30 Z" fill="#CBD5E1" />
-          <path d="M89 44.5 L95 40.5 L96 42.5 L92 44.8 Z" fill={livery.tailPrimary} />
-
-          {/* Turbine engine pod */}
-          <ellipse cx="75" cy="39" rx="7.5" ry="3.5" fill={livery.engine} />
-          <ellipse cx="81.5" cy="39" rx="1.8" ry="3.1" fill="#0F172A" />
+          {/* Near wing + engine pod (parallax foreground layer) */}
+          <g transform={`translate(${(shiftX * 0.9).toFixed(2)}, ${(shiftY * 0.7).toFixed(2)})`}>
+            <path d="M54 31 L86 45 L94 44 L70 30 Z" fill="#CBD5E1" />
+            <path d="M89 44.5 L95 40.5 L96 42.5 L92 44.8 Z" fill={livery.tailPrimary} />
+            <ellipse cx="75" cy="39" rx="7.5" ry="3.5" fill={livery.engine} />
+            <ellipse cx="81.5" cy="39" rx="1.8" ry="3.1" fill="#0F172A" />
+          </g>
         </svg>
       </div>
     </div>

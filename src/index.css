@@ -12,6 +12,8 @@
     background-color: #000000;
     color: #ffffff;
     font-family: var(--font-sans);
+    overflow-x: hidden;
+    max-width: 100vw;
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;

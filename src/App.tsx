@@ -1335,15 +1335,14 @@ export default function App() {
           </div>
         )}
 
-        {/* Sheet Body */}
+        {/* Sheet Body — Benji Taylor Smooth Interruptible Transitions */}
         <div className="flex-1 min-h-0 min-w-0 overflow-hidden">
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence initial={false}>
             <motion.div
               key={`${activeTab}-${activeTab === 'detail' ? activeFlight?.id ?? 'none' : 'view'}`}
-              initial={{ opacity: 0, y: 6 }}
+              initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
+              transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
               className="h-full min-w-0"
             >
               {activeTab === 'settings' ? (
@@ -1530,7 +1529,7 @@ export default function App() {
                 value={mapQuickSearch}
                 onChange={(e) => setMapQuickSearch(e.target.value)}
                 placeholder="Search route or airport (JFK LAX)"
-                className="w-full h-[46px] pl-10 pr-8 bg-transparent text-xs sm:text-[13px] text-white placeholder:text-white/45 focus:outline-none"
+                className="w-full h-[46px] pl-10 pr-8 bg-transparent text-[16px] sm:text-[13px] text-white placeholder:text-white/45 focus:outline-none"
               />
               {mapQuickSearch && (
                 <button
@@ -1648,9 +1647,9 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* InboundAir-Style 3D Camera Suite HUD + Top Compass Heading Tape + Subtle Horizon Reticle */}
+        {/* InboundAir-Style 3D Camera Suite HUD + Always-Visible Top Compass Heading Tape when 3D or POI Cards Active */}
         <AnimatePresence>
-          {windowViewSide && activeFlight && activeTab === 'detail' && !isFullMobileSheet && (() => {
+          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (windowViewSide || selectedPoiId) && (() => {
             const hudAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
             const coords = buildFlightTrackCoords(activeFlight);
             const headingDeg =
@@ -1662,10 +1661,17 @@ export default function App() {
                     )
                   )
                 : 0;
+            const activeLookMode: Exclude<Camera3DMode, null> =
+              windowViewSide ??
+              (selectedPoi?.side === 'LEFT'
+                ? 'LEFT'
+                : selectedPoi?.side === 'RIGHT'
+                ? 'RIGHT'
+                : activeFlight.aiOverview.recommendedSide);
             const lookHeading =
-              windowViewSide === 'LEFT'
+              activeLookMode === 'LEFT'
                 ? (headingDeg - 90 + 360) % 360
-                : windowViewSide === 'RIGHT'
+                : activeLookMode === 'RIGHT'
                 ? (headingDeg + 90) % 360
                 : headingDeg;
             const cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][
@@ -1675,8 +1681,8 @@ export default function App() {
               activeFlight.pois.find(
                 (p) =>
                   p.progressPct >= flightProgressPct &&
-                  (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT'
-                    ? p.side === windowViewSide || p.side === 'BOTH'
+                  (activeLookMode === 'LEFT' || activeLookMode === 'RIGHT'
+                    ? p.side === activeLookMode || p.side === 'BOTH'
                     : true)
               ) ?? activeFlight.pois[0];
             const estKnots =
@@ -1696,7 +1702,7 @@ export default function App() {
 
             return (
               <>
-                {/* Interactive Top Compass Heading Tape (Tap to cycle 3D camera views effortlessly) */}
+                {/* Interactive Top Compass Heading Tape (Visible in 3D & POI Card Modes — Tap to cycle 3D views) */}
                 <motion.button
                   key="compass-heading-tape"
                   type="button"
@@ -1708,13 +1714,18 @@ export default function App() {
                       'CHASE',
                       'AUTO',
                     ];
-                    const nextIdx = (order.indexOf(windowViewSide) + 1) % order.length;
-                    setWindowViewSide(order[nextIdx]);
+                    if (!windowViewSide) {
+                      setWindowViewSide(activeLookMode);
+                    } else {
+                      const nextIdx = (order.indexOf(windowViewSide) + 1) % order.length;
+                      setWindowViewSide(order[nextIdx]);
+                    }
                   }}
                   title="Tap to switch 3D view (Right · Left · Cockpit · Chase · Auto)"
-                  initial={{ opacity: 0, y: -10 }}
+                  initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                   className="pointer-events-auto cursor-pointer active:scale-95 transition absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-20 ios-glass-pill hover:bg-white/[0.12] rounded-full px-4 py-1.5 flex items-center gap-2.5 whitespace-nowrap"
                 >
                   <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
@@ -1722,86 +1733,88 @@ export default function App() {
                   </span>
                   <span className="w-px h-3 bg-white/20" />
                   <span className="text-[10.5px] font-semibold text-white/85 uppercase tracking-wider">
-                    {windowViewSide === 'AUTO'
+                    {activeLookMode === 'AUTO'
                       ? 'Auto 3D Pan'
-                      : windowViewSide === 'COCKPIT'
+                      : activeLookMode === 'COCKPIT'
                       ? 'Cockpit View'
-                      : windowViewSide === 'CHASE'
+                      : activeLookMode === 'CHASE'
                       ? 'Chase View'
-                      : `${windowViewSide === 'LEFT' ? 'Left' : 'Right'} Window`}
+                      : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
                   </span>
                 </motion.button>
 
-                <motion.div
-                  key="window-cockpit-hud"
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 10 }}
-                  style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-                  className="absolute left-3 right-3 lg:left-4 lg:right-auto lg:bottom-5 z-20 lg:w-[440px] ios-glass-pill rounded-[24px] p-3.5 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1 flex-wrap">
-                      {cameraModes.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setWindowViewSide(m.id)}
-                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${
-                            windowViewSide === m.id
-                              ? 'bg-white/24 text-white ring-1 ring-white/25'
-                              : 'bg-white/[0.06] text-white/65 hover:text-white hover:bg-white/[0.14]'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
+                {windowViewSide && (
+                  <motion.div
+                    key="window-cockpit-hud"
+                    initial={{ opacity: 0, y: isWideScreen ? -8 : 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: isWideScreen ? -6 : 8 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
+                    className="absolute left-3 right-3 lg:left-4 lg:right-auto lg:top-4 lg:bottom-auto z-20 lg:w-[420px] ios-glass-pill rounded-[24px] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {cameraModes.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setWindowViewSide(m.id)}
+                            className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${
+                              windowViewSide === m.id
+                                ? 'bg-white/24 text-white ring-1 ring-white/25'
+                                : 'bg-white/[0.06] text-white/65 hover:text-white hover:bg-white/[0.14]'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setWindowViewSide(null)}
+                        aria-label="Exit 3D Camera View"
+                        className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/15 flex items-center justify-center text-white/75 shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setWindowViewSide(null)}
-                      aria-label="Exit 3D Camera View"
-                      className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/15 flex items-center justify-center text-white/75 shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10">
-                    <div>
-                      <div className="text-[9.5px] uppercase tracking-wider text-white/45">Altitude</div>
-                      <div className="text-xs font-bold text-white font-mono-tabular">
-                        {hudAlt.formattedFt}
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10">
+                      <div>
+                        <div className="text-[9.5px] uppercase tracking-wider text-white/45">Altitude</div>
+                        <div className="text-xs font-bold text-white font-mono-tabular">
+                          {hudAlt.formattedFt}
+                        </div>
                       </div>
+                      <div>
+                        <div className="text-[9.5px] uppercase tracking-wider text-white/45">Ground Spd</div>
+                        <div className="text-xs font-bold text-white font-mono-tabular">
+                          {estKnots} kt
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (nextSight) {
+                            setFollowPlane(false);
+                            setSelectedPoiId(nextSight.id);
+                            setFlightProgressPct(nextSight.progressPct);
+                          }
+                        }}
+                        className="min-w-0 text-left hover:opacity-80 transition cursor-pointer"
+                        title={nextSight ? `Jump to ${nextSight.name}` : undefined}
+                      >
+                        <div className="text-[9.5px] uppercase tracking-wider text-white/45">
+                          Next Sight {nextSight ? '↗' : ''}
+                        </div>
+                        <div className="text-[11px] font-semibold text-white leading-snug">
+                          {nextSight ? nextSight.name : 'Open Horizon'}
+                        </div>
+                      </button>
                     </div>
-                    <div>
-                      <div className="text-[9.5px] uppercase tracking-wider text-white/45">Ground Spd</div>
-                      <div className="text-xs font-bold text-white font-mono-tabular">
-                        {estKnots} kt
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (nextSight) {
-                          setWindowViewSide(null);
-                          setFollowPlane(false);
-                          setSelectedPoiId(nextSight.id);
-                          setFlightProgressPct(nextSight.progressPct);
-                        }
-                      }}
-                      className="min-w-0 text-left hover:opacity-80 transition cursor-pointer"
-                      title={nextSight ? `Jump to ${nextSight.name}` : undefined}
-                    >
-                      <div className="text-[9.5px] uppercase tracking-wider text-white/45">
-                        Next Sight {nextSight ? '↗' : ''}
-                      </div>
-                      <div className="text-[11px] font-semibold text-white leading-snug">
-                        {nextSight ? nextSight.name : 'Open Horizon'}
-                      </div>
-                    </button>
-                  </div>
-                </motion.div>
+                  </motion.div>
+                )}
               </>
             );
           })()}
@@ -1994,9 +2007,9 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination, bigger on Desktop) */}
+        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination; stacks cleanly below 3D Camera Bar on Desktop) */}
         <AnimatePresence>
-          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && !windowViewSide && !selectedNearbyPlane && !selectedAirport && (() => {
+          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (!windowViewSide || isWideScreen) && !selectedNearbyPlane && !selectedAirport && (() => {
             const stopIds: string[] = [
               '__origin__',
               ...activeFlight.pois.map((p) => p.id),
@@ -2068,63 +2081,67 @@ export default function App() {
             return (
               <motion.div
                 key={selectedPoiId ?? 'stop'}
-                initial={{ opacity: 0, y: isWideScreen ? -10 : 12, scale: 0.97 }}
+                initial={{ opacity: 0, y: isWideScreen ? -8 : 10, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: isWideScreen ? -8 : 10, scale: 0.97 }}
-                transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                exit={{ opacity: 0, y: isWideScreen ? -6 : 8, scale: 0.98 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-                className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[420px] ios-glass-pill rounded-[26px] p-4 lg:p-5 flex-col gap-3.5"
+                className={`flex absolute left-3 right-3 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[420px] ios-glass-pill rounded-[26px] p-4 lg:p-5 flex-col gap-3 ${
+                  windowViewSide ? 'lg:top-[152px]' : 'lg:top-4'
+                }`}
               >
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                    <div
-                      className={`text-[11px] lg:text-xs font-semibold tracking-wide whitespace-nowrap ${
-                        airportStop
-                          ? 'text-white/75'
-                          : selectedPoi?.side === 'LEFT'
-                          ? 'text-[#38BDF8]'
-                          : selectedPoi?.side === 'RIGHT'
-                          ? 'text-[#FF9F0A]'
-                          : 'text-[#30D158]'
-                      }`}
-                    >
-                      {isOrigin
-                        ? `Departure · ${activeFlight.departureLocalLabel}`
-                        : isDest
-                        ? `Arrival · ${activeFlight.arrivalLocalLabel}`
-                        : selectedPoi
-                        ? `${
-                            selectedPoi.side === 'BOTH'
-                              ? 'Both Windows'
-                              : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
-                          } · +${selectedPoi.etaMinutes}m · ${
-                            estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
-                          }`
-                        : ''}
+                  <div
+                    className={`text-[11px] lg:text-xs font-semibold tracking-wide whitespace-nowrap ${
+                      airportStop
+                        ? 'text-white/75'
+                        : selectedPoi?.side === 'LEFT'
+                        ? 'text-[#38BDF8]'
+                        : selectedPoi?.side === 'RIGHT'
+                        ? 'text-[#FF9F0A]'
+                        : 'text-[#30D158]'
+                    }`}
+                  >
+                    {isOrigin
+                      ? `Departure · ${activeFlight.departureLocalLabel}`
+                      : isDest
+                      ? `Arrival · ${activeFlight.arrivalLocalLabel}`
+                      : selectedPoi
+                      ? `${
+                          selectedPoi.side === 'BOTH'
+                            ? 'Both Windows'
+                            : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
+                        } · +${selectedPoi.etaMinutes}m · ${
+                          estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
+                        }`
+                      : ''}
+                  </div>
+
+                  {/* Left-aligned < 3/9 > toggle pill opposite right-aligned action icons so nothing crowds */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-0.5 bg-white/[0.09] border border-white/10 rounded-full px-1 py-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => stepStop(-1)}
+                        aria-label="Previous stop"
+                        className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="text-[11px] font-mono-tabular font-semibold text-white/80 px-1.5">
+                        {activeStopIdx + 1}/{totalStops}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stepStop(1)}
+                        aria-label="Next stop"
+                        className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                      <div className="flex items-center gap-0.5 bg-white/[0.09] border border-white/10 rounded-full px-1 py-0.5">
-                        <button
-                          type="button"
-                          onClick={() => stepStop(-1)}
-                          aria-label="Previous stop"
-                          className="w-7 h-7 lg:w-7.5 lg:h-7.5 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
-                        >
-                          <ChevronLeft className="w-4 h-4" />
-                        </button>
-                        <span className="text-[11px] font-mono-tabular font-semibold text-white/80 px-1.5">
-                          {activeStopIdx + 1}/{totalStops}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => stepStop(1)}
-                          aria-label="Next stop"
-                          className="w-7 h-7 lg:w-7.5 lg:h-7.5 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
 
                       {selectedPoi && (
                         <>

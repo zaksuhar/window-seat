@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Moon, Eye, AlertTriangle } from 'lucide-react';
+import { Eye, AlertTriangle } from 'lucide-react';
 import type { FlightRecord } from '../types/flight';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from '../utils/flightTrack';
 import {
@@ -243,7 +243,12 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
             <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
               Sleep
             </span>
-            <Moon className="w-3.5 h-3.5 text-white/55 shrink-0" />
+            <span
+              className="text-[10px] font-bold tracking-tight text-white/55 leading-none select-none shrink-0"
+              aria-hidden="true"
+            >
+              zZz
+            </span>
           </div>
           <div className="text-[12px] font-bold text-white leading-tight">
             {sleepSideShort}

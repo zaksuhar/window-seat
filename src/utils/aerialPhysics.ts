@@ -258,7 +258,9 @@ export function computePoiViewingGeometry(
       ? `Look ${depressionDeg}° steep down`
       : depressionDeg >= 10
       ? `Look ${depressionDeg}° down`
-      : 'Near horizon';
+      : altFt < 10000
+      ? 'Look out & slightly down'
+      : 'Sweeping horizon view';
 
   // Front-lit vs. Backlit solar physics at the exact crossing timestamp
   const ts = getCrossingTimestampMs(flight, poi.progressPct);

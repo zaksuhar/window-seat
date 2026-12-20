@@ -207,28 +207,9 @@ function getCabinAndWindowSpecs(aircraftType: string, airlineCode: string): {
   };
 }
 
-function buildScenicOmbreGradient(pois: ScenicPOI[]): string {
-  if (!pois || pois.length === 0) {
-    return 'linear-gradient(90deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.24) 100%)';
-  }
-  const sorted = [...pois].sort((a, b) => a.progressPct - b.progressPct);
-  const stops: string[] = ['rgba(255,255,255,0.14) 0%'];
-  for (const p of sorted) {
-    const center = Math.max(4, Math.min(96, Math.round(p.progressPct)));
-    const start = Math.max(0, center - 7);
-    const end = Math.min(100, center + 7);
-    const col =
-      p.side === 'LEFT'
-        ? 'rgba(56,189,248,0.82)'
-        : p.side === 'RIGHT'
-        ? 'rgba(255,159,10,0.85)'
-        : 'rgba(48,209,88,0.85)';
-    stops.push(`rgba(255,255,255,0.14) ${start}%`);
-    stops.push(`${col} ${center}%`);
-    stops.push(`rgba(255,255,255,0.14) ${end}%`);
-  }
-  stops.push('rgba(255,255,255,0.14) 100%');
-  return `linear-gradient(90deg, ${stops.join(', ')})`;
+function shortBulletName(name: string): string {
+  const trimmed = name.split(/\s*[&–—,]\s*/)[0].trim();
+  return trimmed.length > 0 ? trimmed : name;
 }
 
 export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
@@ -341,13 +322,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
     () => getCabinAndWindowSpecs(flight.aircraftType, flight.airlineCode),
     [flight.aircraftType, flight.airlineCode]
   );
-  const scenicOmbreGradient = useMemo(
-    () => buildScenicOmbreGradient(flight.pois),
-    [flight.pois]
-  );
-  const googleFlightsUrl = `https://www.google.com/travel/flights?q=${encodeURIComponent(
-    `Flights from ${flight.origin.iata} to ${flight.destination.iata}`
-  )}`;
   const googleAiOverviewUrl = `https://www.google.com/search?q=${encodeURIComponent(
     `${flight.origin.iata} to ${flight.destination.iata} best side of plane flight path`
   )}`;
@@ -435,7 +409,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {onToggleWindowView && (isSimulating || flight.status === 'In Flight' || Boolean(windowViewSide)) ? (
+          {onToggleWindowView &&
+          (isSimulating ||
+            flight.status === 'In Flight' ||
+            Boolean(windowViewSide) ||
+            Boolean(selectedPoiId)) ? (
             <button
               type="button"
               onClick={(e) => {
@@ -630,14 +608,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   .slice(0, 3);
                 if (leftSights.length === 0) return null;
                 return (
-                  <ul className="mt-auto pt-1.5 border-t border-white/[0.07] space-y-1">
+                  <ul className="mt-auto pt-1.5 border-t border-white/[0.07] space-y-1 overflow-hidden">
                     {leftSights.map((p) => (
                       <li
                         key={p.id}
-                        className="flex items-start gap-1.5 text-[10.5px] text-white/65 leading-snug"
+                        className="flex items-center gap-1.5 text-[10.5px] text-white/70 leading-tight whitespace-nowrap"
                       >
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] shrink-0 mt-1" />
-                        <span>{p.name}</span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] shrink-0" />
+                        <span>{shortBulletName(p.name)}</span>
                       </li>
                     ))}
                   </ul>
@@ -695,14 +673,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   .slice(0, 3);
                 if (rightSights.length === 0) return null;
                 return (
-                  <ul className="mt-auto pt-1.5 border-t border-white/[0.07] space-y-1">
+                  <ul className="mt-auto pt-1.5 border-t border-white/[0.07] space-y-1 overflow-hidden">
                     {rightSights.map((p) => (
                       <li
                         key={p.id}
-                        className="flex items-start gap-1.5 text-[10.5px] text-white/65 leading-snug"
+                        className="flex items-center gap-1.5 text-[10.5px] text-white/70 leading-tight whitespace-nowrap"
                       >
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A] shrink-0 mt-1" />
-                        <span>{p.name}</span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A] shrink-0" />
+                        <span>{shortBulletName(p.name)}</span>
                       </li>
                     ))}
                   </ul>
@@ -786,13 +764,26 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
 
-            {/* Single Unified Ombré Scenic Playback Bar */}
+            {/* Single Clean Playback Bar with Solid Key-Moments Colored Dots (No Halo) */}
             <div className="flex-1 min-w-0 relative flex items-center h-6">
               <div
-                style={{ background: scenicOmbreGradient }}
-                className="absolute left-0 right-0 h-2 rounded-full pointer-events-none shadow-inner"
+                className="absolute left-0 right-0 h-1.5 rounded-full bg-white/[0.14] pointer-events-none"
                 aria-hidden="true"
-              />
+              >
+                {flight.pois.map((p) => (
+                  <span
+                    key={p.id}
+                    style={{ left: `${Math.max(3, Math.min(97, p.progressPct))}%` }}
+                    className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full ${
+                      p.side === 'LEFT'
+                        ? 'bg-[#38BDF8]'
+                        : p.side === 'RIGHT'
+                        ? 'bg-[#FF9F0A]'
+                        : 'bg-[#30D158]'
+                    }`}
+                  />
+                ))}
+              </div>
               <input
                 type="range"
                 min={0}
@@ -1462,28 +1453,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 />
               </div>
 
-              {/* Quick Booking & Starlink Action Pills */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <a
-                  href={googleFlightsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-7 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition"
-                >
-                  <span>Check Flights</span>
-                  <ArrowUpRight className="w-3 h-3 text-white/75" />
-                </a>
-                <a
-                  href={cabinSpecs.starlinkUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-7 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition"
-                >
-                  <span>Check Starlink</span>
-                  <ArrowUpRight className="w-3 h-3 text-white/75" />
-                </a>
-              </div>
-
               {/* Shortened Tracker & Google AI Overview Links */}
               <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-x-3.5 gap-y-2">
                 <a
@@ -1493,7 +1462,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
                 >
                   <ArrowUpRight className="w-3 h-3 shrink-0" />
-                  <span>Open in FlightAware</span>
+                  <span>FlightAware</span>
                 </a>
                 <a
                   href={flightRadarUrl}
@@ -1502,7 +1471,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
                 >
                   <ArrowUpRight className="w-3 h-3 shrink-0" />
-                  <span>Open in Flightradar24</span>
+                  <span>Flightradar24</span>
                 </a>
                 <a
                   href={flightDeckUrl}
@@ -1511,7 +1480,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
                 >
                   <ArrowUpRight className="w-3 h-3 shrink-0" />
-                  <span>Open in FlightDeck</span>
+                  <span>FlightDeck</span>
                 </a>
                 <a
                   href={googleAiOverviewUrl}
