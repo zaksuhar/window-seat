@@ -1790,6 +1790,20 @@ export default function App() {
                   </span>
                 </motion.button>
 
+                {/* Whisper-Thin OSIRIS-Style Monochrome Cockpit Horizon Reticle (Cockpit View Only) */}
+                {windowViewSide === 'COCKPIT' && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-[15] flex items-center justify-center"
+                  >
+                    <div className="relative w-44 h-16 flex items-center justify-center opacity-55">
+                      <span className="w-12 h-px bg-gradient-to-r from-transparent to-white/80" />
+                      <span className="mx-3 w-2 h-2 rounded-full border border-white/85" />
+                      <span className="w-12 h-px bg-gradient-to-l from-transparent to-white/80" />
+                    </div>
+                  </div>
+                )}
+
                 {windowViewSide && (
                   <motion.div
                     key="window-cockpit-hud"

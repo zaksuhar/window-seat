@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Map as MapLibreMap,
   Marker,
+  MercatorCoordinate,
   LngLatBounds,
   setMaxParallelImageRequests,
   type GeoJSONSource,
@@ -92,6 +93,7 @@ function unwrapLineCoords(coords: Array<[number, number]>): Array<[number, numbe
 function buildHybridStyle(
   initialMode: '3d' | '2d',
   initialSatellite: boolean,
+  isMobile: boolean,
   initialData?: {
     inactive: GeoJSON.FeatureCollection;
     ahead: GeoJSON.FeatureCollection;
@@ -134,9 +136,9 @@ function buildHybridStyle(
         tiles: [
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
-        // 128px logical tileSize forces 2x Retina pixel density (4x pixels per screen inch) just like Google Earth!
-        tileSize: 128,
-        maxzoom: 15,
+        // 256px on mobile cuts GPU tile decode/draping by 4x for silky 60fps; 128px on desktop forces 2x Retina detail
+        tileSize: isMobile ? 256 : 128,
+        maxzoom: 16,
       },
       'openfreemap-vector': {
         type: 'vector',
@@ -219,7 +221,8 @@ function buildHybridStyle(
         type: 'hillshade',
         source: 'terrain-dem',
         layout: {
-          visibility: is3D && initialSatellite ? 'visible' : 'none',
+          // Skip redundant real-time DEM hillshade on mobile (Esri imagery already has photographic relief shadows)
+          visibility: is3D && initialSatellite && !isMobile ? 'visible' : 'none',
         },
         paint: {
           'hillshade-exaggeration': 0.5,
@@ -337,15 +340,15 @@ function buildHybridStyle(
         type: 'fill-extrusion',
         source: 'openfreemap-vector',
         'source-layer': 'building',
-        minzoom: 12.5,
+        minzoom: 11.5,
         layout: {
           visibility: is3D ? 'visible' : 'none',
         },
         paint: {
-          'fill-extrusion-color': initialSatellite ? '#1E293B' : '#181C24',
-          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 14],
+          'fill-extrusion-color': initialSatellite ? '#273449' : '#1D2430',
+          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 16],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': 0.72,
+          'fill-extrusion-opacity': 0.82,
         },
       },
       {
@@ -492,6 +495,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const svgFlownLineRef = useRef<SVGPathElement | null>(null);
   const svgAltGradRef = useRef<SVGLinearGradientElement | null>(null);
   const orbitRafRef = useRef<number | null>(null);
+  const svgRafRef = useRef<number | null>(null);
+  const terrainActiveRef = useRef<boolean>(false);
+  const lastNightPctRef = useRef<number>(-99);
   const flightsRef = useRef(flights);
   flightsRef.current = flights;
   const [mapReady, setMapReady] = useState(false);
@@ -864,11 +870,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     }
 
+    const isMobileViewport = !isSideBySide;
     let map: MapLibreMap;
     try {
       map = new MapLibreMap({
         container,
-        style: buildHybridStyle(modeRef.current, satelliteRef.current, {
+        style: buildHybridStyle(modeRef.current, satelliteRef.current, isMobileViewport, {
           inactive: initialInactive,
           ahead: initialAhead,
           flown: initialFlown,
@@ -880,8 +887,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         maxPitch: 68,
         minZoom: 1.5,
         maxZoom: 17.5,
-        fadeDuration: 100,
-        maxTileCacheSize: 64,
+        fadeDuration: 80,
+        maxTileCacheSize: isMobileViewport ? 48 : 80,
+        // Cap mobile pixelRatio at 1.5 (cuts 3x Retina fragment shader load by 4x with zero visible softness)
+        pixelRatio: isMobileViewport
+          ? Math.min(window.devicePixelRatio || 1, 1.5)
+          : Math.min(window.devicePixelRatio || 1, 2),
         attributionControl: false,
         dragRotate: true,
         pitchWithRotate: true,
@@ -1049,8 +1060,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             isProgrammaticMoveRef.current = true;
             map.flyTo({
               center: [item.lon, item.lat],
-              zoom: Math.max(map.getZoom(), 13.2),
-              pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 65 : 0,
+              zoom: Math.max(map.getZoom(), 13.8),
+              pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 66 : 0,
               duration: 780,
               essential: true,
             });
@@ -1075,8 +1086,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }, 550);
     };
 
+    const scheduleRedrawSvg = () => {
+      if (svgRafRef.current !== null) return;
+      svgRafRef.current = requestAnimationFrame(() => {
+        svgRafRef.current = null;
+        redrawSvgRoutes();
+      });
+    };
+
     const handleRotate = () => {
-      redrawSvgRoutes();
+      scheduleRedrawSvg();
     };
 
     const handleError = (rawEvent: unknown) => {
@@ -1130,8 +1149,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const initialExploreTimer = window.setTimeout(() => {
       fetchExploreGreyDots();
     }, 1100);
-    map.on('render', redrawSvgRoutes);
-    map.on('move', redrawSvgRoutes);
+    map.on('render', scheduleRedrawSvg);
+    map.on('move', scheduleRedrawSvg);
     map.on('zoom', handleZoom);
     map.on('dragstart', handleUserInteractStart);
     map.on('rotatestart', handleUserInteractStart);
@@ -1145,13 +1164,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     return () => {
       window.clearTimeout(readyFallbackTimer);
       window.clearTimeout(initialExploreTimer);
+      if (svgRafRef.current !== null) {
+        cancelAnimationFrame(svgRafRef.current);
+        svgRafRef.current = null;
+      }
       setMapReady(false);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       map.off('style.load', handleLoad);
       map.off('styledata', handleLoad);
       map.off('load', handleLoad);
-      map.off('render', redrawSvgRoutes);
-      map.off('move', redrawSvgRoutes);
+      map.off('render', scheduleRedrawSvg);
+      map.off('move', scheduleRedrawSvg);
       map.off('zoom', handleZoom);
       map.off('dragstart', handleUserInteractStart);
       map.off('rotatestart', handleUserInteractStart);
@@ -1202,11 +1225,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
       if (use3D && satelliteEnabled) {
         map.setTerrain({ source: 'terrain-dem', exaggeration: 1.65 });
+        terrainActiveRef.current = true;
         if (map.getLayer('terrain-hillshade')) {
-          map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
+          map.setLayoutProperty('terrain-hillshade', 'visibility', isSideBySide ? 'visible' : 'none');
         }
       } else {
         map.setTerrain(null);
+        terrainActiveRef.current = false;
         if (map.getLayer('terrain-hillshade')) {
           map.setLayoutProperty('terrain-hillshade', 'visibility', 'none');
         }
@@ -1223,48 +1248,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
   }, [mode, satelliteEnabled, mapReady, terrainUnavailable]);
 
-  // Update inactive routes GeoJSON whenever flights or activeFlight changes
+  // Redraw SVG routes whenever flights or activeFlight changes (hidden WebGL route sources skip expensive setData)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const src = map.getSource('inactive-routes') as GeoJSONSource | undefined;
-    if (!src) return;
-
-    const others = activeFlight
-      ? flights.filter((f) => f.id !== activeFlight.id)
-      : flights;
-
-    src.setData({
-      type: 'FeatureCollection',
-      features: others.map((f) => ({
-        type: 'Feature',
-        properties: {
-          id: f.id,
-          opacity: activeFlight ? 0.25 : 0.92,
-          width: activeFlight ? 1.6 : 2.8,
-          glowOpacity: activeFlight ? 0.08 : 0.34,
-          glowWidth: activeFlight ? 4 : 8.5,
-        },
-        geometry: {
-          type: 'LineString',
-          coordinates: unwrapLineCoords(tracksById[f.id] ?? []),
-        },
-      })),
-    });
     redrawSvgRoutes();
   }, [mapReady, styleRevision, flights, activeFlight, tracksById, redrawSvgRoutes]);
 
-  // Update ahead & flown GeoJSON + directional plane marker cleanly on every scrubber tick
+  // Update directional plane marker + throttled day/night terminator on scrubber ticks
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    const aheadSrc = map.getSource('active-ahead-route') as GeoJSONSource | undefined;
-    const flownSrc = map.getSource('active-flown-route') as GeoJSONSource | undefined;
-
     if (!activeFlight) {
-      aheadSrc?.setData(EMPTY_FC);
-      flownSrc?.setData(EMPTY_FC);
       planeMarkerRef.current?.remove();
       planeMarkerRef.current = null;
       planeSunDotRef.current = null;
@@ -1274,41 +1270,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const allCoords = tracksById[activeFlight.id] ?? [];
     if (allCoords.length < 2) return;
 
-    const { pos: planeCoord, floorIdx } = getPlanePosition(
+    const { pos: planeCoord } = getPlanePosition(
       allCoords,
       flightProgressPct
-    );
-    const flownCoords = unwrapLineCoords([...allCoords.slice(0, floorIdx + 1), planeCoord]);
-    const aheadCoords = unwrapLineCoords([planeCoord, ...allCoords.slice(floorIdx + 1)]);
-
-    aheadSrc?.setData(
-      aheadCoords.length >= 2
-        ? {
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: {},
-                geometry: { type: 'LineString', coordinates: aheadCoords },
-              },
-            ],
-          }
-        : EMPTY_FC
-    );
-
-    flownSrc?.setData(
-      flownCoords.length >= 2 && flightProgressPct > 0
-        ? {
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: {},
-                geometry: { type: 'LineString', coordinates: flownCoords },
-              },
-            ],
-          }
-        : EMPTY_FC
     );
 
     const callsign = getMapCallsign(activeFlight);
@@ -1329,11 +1293,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : '';
     const brandMeta = getAirlineBrandMeta(activeFlight.airlineCode, activeFlight.brandColor);
 
-    // Sync Day/Night globe shadow to the flight's crossing timestamp
-    const nightSrc = map.getSource('night-terminator') as GeoJSONSource | undefined;
-    if (nightSrc) {
-      const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
-      nightSrc.setData(buildNightTerminatorGeoJSON(new Date(ts)));
+    // Sync Day/Night globe shadow only every >= 2% progress to keep mobile playback at 60fps
+    if (Math.abs(flightProgressPct - lastNightPctRef.current) >= 2) {
+      lastNightPctRef.current = flightProgressPct;
+      const nightSrc = map.getSource('night-terminator') as GeoJSONSource | undefined;
+      if (nightSrc) {
+        const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
+        nightSrc.setData(buildNightTerminatorGeoJSON(new Date(ts)));
+      }
     }
 
     if (!planeMarkerRef.current) {
@@ -1578,8 +1545,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           poi.category === 'Mountain' ||
           poi.category === 'Glacier' ||
           poi.category === 'Canyon'
-            ? 12.4
-            : 13.0;
+            ? 12.8
+            : 13.6;
         isProgrammaticMoveRef.current = true;
         map.flyTo({
           center: [poi.lon, poi.lat],
@@ -1780,7 +1747,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       isProgrammaticMoveRef.current = true;
       map.flyTo({
         center: [apt.lon, apt.lat],
-        zoom: Math.max(map.getZoom(), 13.2),
+        zoom: Math.max(map.getZoom(), 13.5),
         pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 60 : 0,
         duration: 780,
         essential: true,
@@ -1790,14 +1757,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const poi = activeFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 
-    // Dramatic Google Earth-style 3D pano zoom: close enough to showcase full 3D terrain relief & landmarks
+    // Lower, crisp Google Earth-style 3D pano zoom so full 3D buildings, peaks & landmarks stand out clearly
     const panoZoom =
       poi.category === 'Volcano' ||
       poi.category === 'Mountain' ||
       poi.category === 'Glacier' ||
       poi.category === 'Canyon'
-        ? 12.4
-        : 13.0;
+        ? 12.8
+        : 13.6;
     const targetZoom = Math.max(map.getZoom(), panoZoom);
     const targetPitch = modeRef.current === '3d' && !terrainUnavailableRef.current ? 66 : 0;
     const startBearing = map.getBearing();
@@ -1860,11 +1827,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         (z >= 4.0 || Boolean(windowViewSide));
 
       try {
-        if (enableTerrain) {
-          const exag = qualityMode === 'high' ? 1.8 : 1.55;
-          map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
-        } else {
-          map.setTerrain(null);
+        if (enableTerrain !== terrainActiveRef.current) {
+          terrainActiveRef.current = enableTerrain;
+          if (enableTerrain) {
+            const exag = isSideBySide ? 1.8 : 1.5;
+            map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
+          } else {
+            map.setTerrain(null);
+          }
         }
       } catch {
         // ignore if style mid-load
@@ -1888,8 +1858,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             if (activeFlight) {
               const coords = tracksById[activeFlight.id] ?? [];
               if (coords.length >= 2) {
-                const { pos } = getPlanePosition(coords, flightProgressPct);
-                const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
+                const { pos } = getPlanePosition(coords, progressRef.current);
+                const ts = getCrossingTimestampMs(activeFlight, progressRef.current);
                 sunElev = computeSunElevationDeg(pos[1], pos[0], ts);
               }
             }
@@ -1928,7 +1898,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     return () => {
       map.off('zoomend', applySkyAndTerrain);
     };
-  }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, tracksById, flightProgressPct]);
+  }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, tracksById, isSideBySide]);
 
   const prevWindowModeRef = useRef<Camera3DMode>(null);
   const prevWindowPoiRef = useRef<string | null>(null);
@@ -2032,30 +2002,71 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     // Suppress unused variable warning for hdgRad
     void hdgRad;
 
+    const liveAltFt = estimateFlightAltitude(activeFlight, flightProgressPct).altitudeFt;
+    // Scaled true-3D camera elevation (meters): low enough to see crisp 3D terrain & skylines, high enough for wide vistas
+    const camAltMeters = Math.max(750, Math.min(5400, liveAltFt * 0.22));
+
     const modeOrPoiChanged =
       prevWindowModeRef.current !== windowViewSide ||
       prevWindowPoiRef.current !== (sidePoi?.id ?? null);
     prevWindowModeRef.current = windowViewSide;
     prevWindowPoiRef.current = sidePoi?.id ?? null;
 
-    isProgrammaticMoveRef.current = true;
-    if (modeOrPoiChanged) {
-      map.easeTo({
-        center: targetCenter,
-        zoom: targetZoom,
-        pitch: targetPitch,
-        bearing: lookBearing,
-        duration: 460,
-        essential: true,
-      });
-    } else {
-      // Frame-locked jumpTo during live flight playback prevents stacked easeTo stutter!
-      map.jumpTo({
-        center: targetCenter,
-        zoom: targetZoom,
-        pitch: targetPitch,
-        bearing: lookBearing,
-      });
+    // OSIRIS-style true 3D FreeCamera positioning for Cockpit, Chase, and Realistic Left/Right Window views (no window frame!)
+    let appliedFreeCam = false;
+    if (modeRef.current === '3d' && !terrainUnavailableRef.current) {
+      try {
+        const camera = map.getFreeCameraOptions();
+        let camLngLat: [number, number] = pos;
+        let lookTarget: [number, number] = offsetPoint(0.11, heading);
+        let altM = camAltMeters;
+
+        if (windowViewSide === 'COCKPIT') {
+          camLngLat = offsetPoint(0.003, heading);
+          lookTarget = offsetPoint(0.13, heading);
+          altM = Math.max(600, camAltMeters * 0.85);
+        } else if (windowViewSide === 'CHASE') {
+          camLngLat = offsetPoint(0.024, (heading + 180) % 360);
+          lookTarget = offsetPoint(0.09, heading);
+          altM = Math.max(900, camAltMeters * 1.12);
+        } else if (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') {
+          // Pure passenger-window 3D perspective: camera at aircraft altitude looking 90° out the side & gently down
+          const sideBearing =
+            windowViewSide === 'LEFT' ? (heading - 90 + 360) % 360 : (heading + 90) % 360;
+          camLngLat = pos;
+          lookTarget = sidePoi ? [sidePoi.lon, sidePoi.lat] : offsetPoint(0.075, sideBearing);
+          altM = Math.max(1100, camAltMeters * 0.95);
+        }
+
+        camera.position = MercatorCoordinate.fromLngLat(camLngLat, altM);
+        camera.lookAtPoint(lookTarget);
+        isProgrammaticMoveRef.current = true;
+        map.setFreeCameraOptions(camera);
+        appliedFreeCam = true;
+      } catch {
+        appliedFreeCam = false;
+      }
+    }
+
+    if (!appliedFreeCam) {
+      isProgrammaticMoveRef.current = true;
+      if (modeOrPoiChanged) {
+        map.easeTo({
+          center: targetCenter,
+          zoom: targetZoom,
+          pitch: targetPitch,
+          bearing: lookBearing,
+          duration: 460,
+          essential: true,
+        });
+      } else {
+        map.jumpTo({
+          center: targetCenter,
+          zoom: targetZoom,
+          pitch: targetPitch,
+          bearing: lookBearing,
+        });
+      }
     }
   }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId]);
 
@@ -2138,9 +2149,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         aria-hidden="true"
       >
         <defs>
-          <filter id="wsRouteGlow" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="3.5" />
-          </filter>
           {/* FlightDeck altitude gradient: Yellow/Green takeoff -> Cyan/Indigo cruise -> Cyan/Green/Yellow approach */}
           <linearGradient
             ref={svgAltGradRef}
@@ -2160,16 +2168,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             <stop offset="100%" stopColor="#FACC15" />
           </linearGradient>
         </defs>
-        {/* Home / Passport dotted light-grey/white upcoming flight arcs */}
+        {/* Home / Passport dotted light-grey/white upcoming flight arcs (zero-cost wide halo, no SVG blur filter!) */}
         <path
           ref={svgInactiveGlowRef}
           fill="none"
           stroke="#FFFFFF"
-          strokeWidth="5"
+          strokeWidth="6"
           strokeLinecap="round"
           strokeLinejoin="round"
-          filter="url(#wsRouteGlow)"
-          opacity="0.16"
+          opacity="0.12"
         />
         <path
           ref={svgInactiveLineRef}
@@ -2185,11 +2192,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         <path
           ref={svgGroundShadowRef}
           fill="none"
-          stroke="rgba(0, 0, 0, 0.55)"
+          stroke="rgba(0, 0, 0, 0.42)"
           strokeWidth="6"
           strokeLinecap="round"
           strokeLinejoin="round"
-          filter="url(#wsRouteGlow)"
         />
         <line
           ref={svgPlaneDropRef}
@@ -2225,7 +2231,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeDasharray="5 6"
           opacity="0.88"
         />
-        {/* Active flight FlightDeck altitude-gradient flown path behind plane */}
+        {/* Active flight FlightDeck altitude-gradient flown path behind plane (zero-cost wide translucent halo) */}
         <path
           ref={svgFlownGlowRef}
           fill="none"
@@ -2233,8 +2239,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeWidth="10"
           strokeLinecap="round"
           strokeLinejoin="round"
-          filter="url(#wsRouteGlow)"
-          opacity="0.48"
+          opacity="0.24"
         />
         <path
           ref={svgFlownLineRef}

@@ -41,6 +41,7 @@ import { isWebGLSupported } from '../utils/webgl';
 import type { PoiVisibilityEvaluation } from '../utils/visibility';
 import { getAirlineBrandMeta } from './AirlineEmblem';
 import { PassportIcon } from './PassportIcon';
+import { MorphIcon } from './MorphIcon';
 
 const LazyEarthHybridMap = React.lazy(() => import('./EarthHybridMap'));
 
@@ -1411,11 +1412,13 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                         : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    {followPlane ? (
-                      <Navigation className="w-[15px] h-[15px]" />
-                    ) : (
-                      <Route className="w-[15px] h-[15px]" />
-                    )}
+                    <MorphIcon stateKey={followPlane ? 'nav' : 'route'}>
+                      {followPlane ? (
+                        <Navigation className="w-[15px] h-[15px]" />
+                      ) : (
+                        <Route className="w-[15px] h-[15px]" />
+                      )}
+                    </MorphIcon>
                   </button>
 
                   {/* 5. Satellite <-> Dark (shows CURRENT active map style) */}
@@ -1437,11 +1440,13 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                         : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    {showEarthHybrid ? (
-                      <Globe className="w-[15px] h-[15px]" />
-                    ) : (
-                      <Moon className="w-[15px] h-[15px]" />
-                    )}
+                    <MorphIcon stateKey={showEarthHybrid ? 'sat' : 'dark'}>
+                      {showEarthHybrid ? (
+                        <Globe className="w-[15px] h-[15px]" />
+                      ) : (
+                        <Moon className="w-[15px] h-[15px]" />
+                      )}
+                    </MorphIcon>
                   </button>
 
                   {/* 6. 3D <-> 2D (shows CURRENT active projection) */}
@@ -1459,7 +1464,9 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                         : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    {mode === '3d' ? '3D' : '2D'}
+                    <MorphIcon stateKey={mode}>
+                      <span>{mode === '3d' ? '3D' : '2D'}</span>
+                    </MorphIcon>
                   </button>
 
                   {/* 7. Info (Data Providers) */}
