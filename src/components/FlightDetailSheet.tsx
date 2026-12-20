@@ -340,36 +340,45 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </div>
 
-        {/* Clean Action Strip: Log Flight (if preview) · Pick/Edit Seat · Wi-Fi / Offline */}
-        <div className="mt-3 flex items-center gap-1.5">
-          {flight.isRoutePreview && onLogPreviewFlight && (
+        {/* Uniform 4-Pill Action Bar Right Above L & R Boxes: Log/Flights · Pick Seat · Wi-Fi · Visibility */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          {flight.isRoutePreview && onLogPreviewFlight ? (
             <button
               type="button"
               onClick={onLogPreviewFlight}
-              className="h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1 bg-white text-black hover:bg-white/90 active:scale-95 transition whitespace-nowrap"
+              className="h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white text-black hover:bg-white/90 active:scale-95 transition whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <Plus className="w-3 h-3 shrink-0" />
               <span>Log Flight</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white/[0.08] text-white/85 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap"
+            >
+              <Plane className="w-3 h-3 shrink-0" />
+              <span>Flights</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onOpenSeatPicker}
-            className={`h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 border active:scale-95 transition whitespace-nowrap ${
+            className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 border active:scale-95 transition whitespace-nowrap ${
               seatConfirmed
                 ? 'bg-white text-black border-white'
                 : 'bg-white/[0.08] text-white/85 border-white/14 hover:bg-white/[0.15]'
             }`}
           >
-            <Armchair className="w-3.5 h-3.5 shrink-0" />
+            <Armchair className="w-3 h-3 shrink-0" />
             <span>{seatConfirmed ? `Seat ${flight.seat!.code}` : 'Pick Seat'}</span>
           </button>
 
           <button
             type="button"
             onClick={onDownloadOfflinePack}
-            className={`h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 border active:scale-95 transition whitespace-nowrap ml-auto ${
+            className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 border active:scale-95 transition whitespace-nowrap ${
               !isOffline
                 ? 'bg-white/[0.08] text-white/85 border-white/14 hover:bg-white/[0.16]'
                 : flight.offlinePackDownloaded
@@ -379,61 +388,50 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           >
             {!isOffline ? (
               <>
-                <Wifi className="w-3.5 h-3.5 shrink-0" />
-                <span>Wi-Fi</span>
+                <Wifi className="w-3 h-3 shrink-0" />
+                <span>Sync Wi-Fi</span>
               </>
             ) : flight.offlinePackDownloaded ? (
               <>
-                <Check className="w-3.5 h-3.5 shrink-0 text-[#30D158]" />
+                <Check className="w-3 h-3 shrink-0 text-[#30D158]" />
                 <span>Cached</span>
               </>
             ) : (
               <>
-                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <WifiOff className="w-3 h-3 shrink-0" />
                 <span>Offline</span>
               </>
             )}
           </button>
+
+          {(() => {
+            const visTier =
+              avgCloudPct <= 35
+                ? { label: 'High Vis', dot: 'bg-[#30D158]', cls: 'text-[#86EFAC] border-[#30D158]/30 bg-[#30D158]/10' }
+                : avgCloudPct <= 70
+                ? { label: 'Med Vis', dot: 'bg-[#FACC15]', cls: 'text-[#FDE68A] border-[#FACC15]/30 bg-[#FACC15]/10' }
+                : { label: 'Low Vis', dot: 'bg-white/50', cls: 'text-white/75 border-white/15 bg-white/[0.07]' };
+            return (
+              <button
+                type="button"
+                onClick={() =>
+                  weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+                title="Jump to full weather & sky conditions"
+                className={`h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border hover:brightness-110 active:scale-95 transition cursor-pointer whitespace-nowrap ml-auto ${visTier.cls}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
+                <span>{visTier.label}</span>
+              </button>
+            );
+          })()}
         </div>
       </div>
 
-      {/* Scrollable Body: Overview (Top) -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3.5">
-        {/* 2. Overview Section (Right Under Flight — Clear AI Verdict + Color-Coded Rating Pills) */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
-              Overview
-            </h2>
-            {(() => {
-              const visTier =
-                avgCloudPct <= 35
-                  ? { label: 'High Visibility', dot: 'bg-[#30D158]', cls: 'text-[#86EFAC] border-[#30D158]/30 bg-[#30D158]/10' }
-                  : avgCloudPct <= 70
-                  ? { label: 'Medium Visibility', dot: 'bg-[#FACC15]', cls: 'text-[#FDE68A] border-[#FACC15]/30 bg-[#FACC15]/10' }
-                  : { label: 'Low Visibility', dot: 'bg-white/50', cls: 'text-white/75 border-white/15 bg-white/[0.07]' };
-              return (
-                <button
-                  type="button"
-                  onClick={() =>
-                    weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }
-                  title="Jump to full weather & sky conditions"
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border hover:brightness-110 active:scale-95 transition cursor-pointer ${visTier.cls}`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
-                  <span>{visTier.label}</span>
-                </button>
-              );
-            })()}
-          </div>
-
-          {flight.aiOverview.recommendationReason && (
-            <p className="text-[12px] text-white/85 leading-snug px-1">
-              {flight.aiOverview.recommendationReason}
-            </p>
-          )}
-
+      {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
+      <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3">
+        {/* 2. Left vs Right Side Boxes (Direct, Clean, No Redundant Overview Paragraph) */}
+        <section>
           <div className="grid grid-cols-2 gap-2.5 min-w-0">
             {/* Left Side Card */}
             <button
@@ -529,62 +527,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </section>
 
-        {/* 3. Flight Playback & Start/Stop Card (Directly Above POI Timeline) */}
-        <div className="ios-glass-card rounded-[22px] p-3.5 space-y-2.5">
-          {(() => {
-            const maxAlt = Math.max(12000, flight.cruiseAltitudeFt || 35000);
-            const curvePts: string[] = [];
-            const samples = 36;
-            for (let i = 0; i <= samples; i++) {
-              const p = (i / samples) * 100;
-              const est = estimateFlightAltitude(flight, p);
-              const x = 6 + (p / 100) * 288;
-              const y = 34 - (Math.min(maxAlt, est.altitudeFt) / maxAlt) * 26;
-              curvePts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
-            }
-            const linePath = `M ${curvePts.join(' L ')}`;
-            const areaPath = `${linePath} L 294,36 L 6,36 Z`;
-            const curX = 6 + (flightProgressPct / 100) * 288;
-            const curY = 34 - (Math.min(maxAlt, altEstimate.altitudeFt) / maxAlt) * 26;
-
-            return (
-              <div className="relative w-full h-9 select-none">
-                <svg
-                  viewBox="0 0 300 40"
-                  preserveAspectRatio="none"
-                  className="w-full h-full overflow-visible"
-                >
-                  <defs>
-                    <linearGradient id="wsSparkStroke" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="#FACC15" />
-                      <stop offset="16%" stopColor="#4ADE80" />
-                      <stop offset="34%" stopColor="#22D3EE" />
-                      <stop offset="50%" stopColor="#818CF8" />
-                      <stop offset="68%" stopColor="#22D3EE" />
-                      <stop offset="86%" stopColor="#4ADE80" />
-                      <stop offset="100%" stopColor="#FACC15" />
-                    </linearGradient>
-                    <linearGradient id="wsSparkFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="rgba(255,255,255,0.14)" />
-                      <stop offset="100%" stopColor="rgba(255,255,255,0)" />
-                    </linearGradient>
-                  </defs>
-                  <path d={areaPath} fill="url(#wsSparkFill)" />
-                  <path
-                    d={linePath}
-                    fill="none"
-                    stroke="url(#wsSparkStroke)"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    opacity="0.88"
-                  />
-                  <circle cx={curX} cy={curY} r="3.4" fill="#FFFFFF" stroke="#0B0D12" strokeWidth="1.2" />
-                </svg>
-              </div>
-            );
-          })()}
-
+        {/* 3. Flight Playback & Start/Stop Card (Directly Above POI Timeline, Clean Without Duplicate Curve) */}
+        <div className="ios-glass-card rounded-[20px] p-3 space-y-2.5">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -835,25 +779,25 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                         <span
                           className={`font-semibold ${
                             poi.side === 'LEFT'
-                              ? 'text-[#0A84FF]'
+                              ? 'text-[#38BDF8]'
                               : poi.side === 'RIGHT'
                               ? 'text-[#FF9F0A]'
                               : 'text-[#30D158]'
                           }`}
                         >
                           {poi.side === 'BOTH'
-                            ? 'Both Sides'
+                            ? 'Both Windows'
                             : poi.side === 'LEFT'
                             ? 'Left Window'
                             : 'Right Window'}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono-tabular">
-                          {formatWhenToLook(poi.etaMinutes, flight.durationMinutes, poi.distanceNm)}
+                          +{poi.etaMinutes}m
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono-tabular text-white/70">
-                          {poiAlt.phase} {poiAlt.formattedFt}
+                          {poiAlt.formattedFt}
                         </span>
                         {isInProgress && (
                           <>

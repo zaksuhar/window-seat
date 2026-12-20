@@ -1667,13 +1667,11 @@ export default function App() {
                         : selectedPoi
                         ? `${
                             selectedPoi.side === 'BOTH'
-                              ? 'Visible Both Sides'
-                              : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`
-                          } · ${formatWhenToLook(
-                            selectedPoi.etaMinutes,
-                            activeFlight.durationMinutes,
-                            selectedPoi.distanceNm
-                          )}`
+                              ? 'Both Windows'
+                              : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
+                          } · +${selectedPoi.etaMinutes}m · ${
+                            estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
+                          }`
                         : ''}
                     </div>
 
@@ -1752,58 +1750,39 @@ export default function App() {
                   </p>
                 ) : (
                   selectedPoi && (
-                    <>
-                      {poiVisibilityById[selectedPoi.id] && (
-                        <div>
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                              poiVisibilityById[selectedPoi.id].isHighlightedNight
-                                ? 'bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/35'
-                                : poiVisibilityById[selectedPoi.id].isDimmed
-                                ? 'bg-white/[0.06] text-white/60 border-white/15'
-                                : 'bg-[#30D158]/14 text-[#30D158] border-[#30D158]/25'
-                            }`}
-                          >
-                            {poiVisibilityById[selectedPoi.id].badgeLabel}
-                          </span>
-                        </div>
-                      )}
-
-                      <p className="text-xs lg:text-[13px] text-white/80 leading-relaxed">
-                        {selectedPoi.summary}
-                      </p>
-
-                      <div className="flex items-center gap-2.5">
-                        <PoiThumbnail
-                          src={getPoiThumbnailUrl(selectedPoi)}
-                          alt={selectedPoi.name}
-                          category={selectedPoi.category}
-                          onExpand={
-                            getPoiThumbnailUrl(selectedPoi)
-                              ? () =>
-                                  setExpandedPhoto({
-                                    url: getPoiThumbnailUrl(selectedPoi)!,
-                                    title: selectedPoi.name,
-                                    subtitle: `${
-                                      selectedPoi.side === 'BOTH'
-                                        ? 'Visible Both Sides'
-                                        : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`
-                                    } · ${formatWhenToLook(
-                                      selectedPoi.etaMinutes,
-                                      activeFlight.durationMinutes,
-                                      selectedPoi.distanceNm
-                                    )}`,
-                                    tip: selectedPoi.photographyTip,
-                                  })
-                              : undefined
-                          }
-                        />
-                        <div className="min-w-0 flex-1 flex items-start gap-1.5 text-[11px] lg:text-xs text-white/65">
-                          <Camera className="w-3.5 h-3.5 text-white/75 shrink-0 mt-0.5" />
-                          <span className="leading-snug">{selectedPoi.photographyTip}</span>
-                        </div>
+                    <div className="flex items-start gap-3">
+                      <PoiThumbnail
+                        src={getPoiThumbnailUrl(selectedPoi)}
+                        alt={selectedPoi.name}
+                        category={selectedPoi.category}
+                        onExpand={
+                          getPoiThumbnailUrl(selectedPoi)
+                            ? () =>
+                                setExpandedPhoto({
+                                  url: getPoiThumbnailUrl(selectedPoi)!,
+                                  title: selectedPoi.name,
+                                  subtitle: `${
+                                    selectedPoi.side === 'BOTH'
+                                      ? 'Both Windows'
+                                      : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
+                                  } · +${selectedPoi.etaMinutes}m · ${
+                                    estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
+                                  }`,
+                                  tip: selectedPoi.photographyTip,
+                                })
+                            : undefined
+                        }
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-xs lg:text-[13px] text-white/85 leading-relaxed">
+                          {selectedPoi.summary}
+                        </p>
+                        <p className="text-[11px] text-white/55 leading-snug flex items-start gap-1">
+                          <Camera className="w-3 h-3 text-white/60 shrink-0 mt-0.5" />
+                          <span>{selectedPoi.photographyTip}</span>
+                        </p>
                       </div>
-                    </>
+                    </div>
                   )
                 )}
               </motion.div>
