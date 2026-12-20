@@ -1399,8 +1399,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title="My Flights"
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'flights'
-                        ? 'bg-white/20 text-white'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                        ? 'bg-white text-black shadow-sm'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     <PassportIcon className="w-[16px] h-[16px]" />
@@ -1417,8 +1417,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title="Search Flights"
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'search'
-                        ? 'bg-white/20 text-white'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                        ? 'bg-white text-black shadow-sm'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     <Search className="w-[15px] h-[15px]" />
@@ -1435,8 +1435,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title="Settings"
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       activeTab === 'settings'
-                        ? 'bg-white/20 text-white'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                        ? 'bg-white text-black shadow-sm'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     <Settings className="w-[15px] h-[15px]" />
@@ -1459,8 +1459,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title={followPlane ? 'Fit to Route' : 'Follow Plane'}
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       followPlane
-                        ? 'bg-white/20 text-white'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                        ? 'bg-white text-black shadow-sm'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     {followPlane ? (
@@ -1485,8 +1485,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title={showEarthHybrid ? 'Switch to Dark Map' : 'Switch to Satellite Map'}
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       showEarthHybrid
-                        ? 'bg-white/20 text-white'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                        ? 'bg-white text-black shadow-sm'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     {showEarthHybrid ? (
@@ -1505,7 +1505,11 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }}
                     aria-label={mode === '3d' ? 'Switch to 2D flat map' : 'Switch to 3D globe'}
                     title={mode === '3d' ? 'Switch to 2D' : 'Switch to 3D'}
-                    className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-[11px] font-bold text-white/85 hover:text-white hover:bg-white/10 transition"
+                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center text-[11px] font-bold transition ${
+                      mode === '3d'
+                        ? 'bg-white/22 text-white'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
+                    }`}
                   >
                     {mode === '3d' ? '2D' : '3D'}
                   </button>
@@ -1519,8 +1523,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     title="Map Layers & Data Providers"
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       showMapMenu || showNearbyPlanes
-                        ? 'bg-white/20 text-white'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                        ? 'bg-white text-black shadow-sm'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
                     <Layers className="w-[15px] h-[15px]" />

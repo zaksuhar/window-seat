@@ -1032,14 +1032,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         const el = document.createElement('button');
         el.type = 'button';
         el.className =
-          'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#0E131D]/90 border border-white/20 text-white text-[10px] font-bold shadow-lg backdrop-blur-md hover:border-[#60A5FA] hover:scale-105 transition cursor-pointer';
-
-        const dot = document.createElement('span');
-        dot.className = 'w-2 h-2 rounded-full bg-[#60A5FA] shadow-[0_0_6px_#60A5FA] shrink-0';
-        const txt = document.createElement('span');
-        txt.textContent = f.origin.iata;
-        el.appendChild(dot);
-        el.appendChild(txt);
+          'inline-flex items-center px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg hover:scale-105 transition cursor-pointer';
+        el.textContent = f.origin.iata;
 
         el.addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -1058,27 +1052,24 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     airportMarkersRef.current = [
       { apt: activeFlight.origin, isDest: false },
       { apt: activeFlight.destination, isDest: true },
-    ].map(({ apt, isDest }) => {
+    ].map(({ apt }) => {
       const el = document.createElement('div');
       el.className = 'flex items-center gap-1.5 pointer-events-none select-none';
 
       const dot = document.createElement('span');
-      dot.className = isDest
-        ? 'w-3 h-3 rounded-full bg-[#0A84FF] border-2 border-white shadow-md shrink-0'
-        : 'w-3 h-3 rounded-full bg-black border-2 border-white shadow-md shrink-0';
+      dot.className = 'w-2.5 h-2.5 rounded-full bg-black border-2 border-white shadow-md shrink-0';
 
       const badge = document.createElement('span');
-      badge.className = isDest
-        ? 'px-2 py-0.5 rounded-full bg-[#0A84FF] text-white text-[10.5px] font-bold shadow-lg leading-tight whitespace-nowrap'
-        : 'px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg leading-tight whitespace-nowrap';
-      badge.textContent = isDest ? `${apt.city} · ${apt.iata}` : apt.iata;
+      badge.className =
+        'px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg leading-tight whitespace-nowrap';
+      badge.textContent = apt.iata;
 
       el.appendChild(dot);
       el.appendChild(badge);
 
       return new Marker({ element: el, anchor: 'left' })
         .setLngLat([apt.lon, apt.lat])
-        .setOffset([-6, 0])
+        .setOffset([-5, 0])
         .addTo(map);
     });
   }, [mapReady, activeFlight, flights]);
@@ -1297,6 +1288,18 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return;
     }
     lastFocusedPoiRef.current = selectedPoiId;
+    if (selectedPoiId === '__origin__' || selectedPoiId === '__dest__') {
+      const apt = selectedPoiId === '__origin__' ? activeFlight.origin : activeFlight.destination;
+      isProgrammaticMoveRef.current = true;
+      map.flyTo({
+        center: [apt.lon, apt.lat],
+        zoom: Math.max(map.getZoom(), 11),
+        pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 56 : 0,
+        duration: 720,
+        essential: true,
+      });
+      return;
+    }
     const poi = activeFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 

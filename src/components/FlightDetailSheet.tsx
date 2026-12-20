@@ -280,66 +280,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {flight.isRoutePreview && onLogPreviewFlight && (
-              <button
-                type="button"
-                onClick={onLogPreviewFlight}
-                aria-label="Log this flight to My Flights"
-                title="Save this route to My Flights for live tracking"
-                className="h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white text-black hover:bg-white/90 active:scale-95 transition whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>Log</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onOpenSeatPicker}
-              aria-label={seatConfirmed ? `Edit seat ${flight.seat!.code}` : 'Pick seat'}
-              title={seatConfirmed ? `Seat ${flight.seat!.code} — tap to edit` : 'Pick your window seat'}
-              className={`h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border active:scale-95 transition whitespace-nowrap ${
-                seatConfirmed
-                  ? 'bg-white/[0.16] text-white border-white/25 hover:bg-white/[0.22]'
-                  : 'bg-white/[0.08] text-white/85 border-white/15 hover:bg-white/[0.15]'
-              }`}
-            >
-              <Armchair className="w-3.5 h-3.5 shrink-0" />
-              <span>{seatConfirmed ? `${flight.seat!.code} · Edit` : 'Pick Seat'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onDownloadOfflinePack}
-              aria-label={
-                isOffline
-                  ? 'Offline — connect to plane Wi-Fi'
-                  : flight.offlinePackDownloaded
-                  ? 'Online & offline cached'
-                  : 'Save route for offline mode'
-              }
-              title={
-                isOffline
-                  ? 'Offline — tap for plane Wi-Fi help (flightywifi.com)'
-                  : 'Connected to Wi-Fi · tap to cache route offline'
-              }
-              className={`w-8 h-8 rounded-full flex items-center justify-center active:scale-95 transition border ${
-                !isOffline
-                  ? 'bg-white/[0.12] text-white border-white/20 hover:bg-white/[0.2]'
-                  : flight.offlinePackDownloaded
-                  ? 'bg-white/[0.08] text-white/80 border-white/15 hover:bg-white/[0.16]'
-                  : 'bg-white/[0.06] text-white/55 border-white/12 hover:bg-white/[0.14]'
-              }`}
-            >
-              {!isOffline ? (
-                <Wifi className="w-3.5 h-3.5" />
-              ) : flight.offlinePackDownloaded ? (
-                <Check className="w-3.5 h-3.5" />
-              ) : (
-                <WifiOff className="w-3.5 h-3.5" />
-              )}
-            </button>
-
             <button
               type="button"
               onClick={onCopyRouteLink}
@@ -398,6 +338,62 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <div className="text-[12px] text-white/60 mt-1">{flight.destination.city}</div>
           </div>
         </div>
+
+        {/* Clean Action Strip: Log Flight (if preview) · Pick/Edit Seat · Wi-Fi / Offline */}
+        <div className="mt-3 flex items-center gap-1.5">
+          {flight.isRoutePreview && onLogPreviewFlight && (
+            <button
+              type="button"
+              onClick={onLogPreviewFlight}
+              className="h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1 bg-white text-black hover:bg-white/90 active:scale-95 transition whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Log Flight</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenSeatPicker}
+            className={`h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 border active:scale-95 transition whitespace-nowrap ${
+              seatConfirmed
+                ? 'bg-white text-black border-white'
+                : 'bg-white/[0.08] text-white/85 border-white/14 hover:bg-white/[0.15]'
+            }`}
+          >
+            <Armchair className="w-3.5 h-3.5 shrink-0" />
+            <span>{seatConfirmed ? `Seat ${flight.seat!.code}` : 'Pick Seat'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onDownloadOfflinePack}
+            className={`h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 border active:scale-95 transition whitespace-nowrap ml-auto ${
+              !isOffline
+                ? 'bg-white/[0.08] text-white/85 border-white/14 hover:bg-white/[0.16]'
+                : flight.offlinePackDownloaded
+                ? 'bg-white/[0.12] text-white border-white/20'
+                : 'bg-white/[0.06] text-white/60 border-white/12'
+            }`}
+          >
+            {!isOffline ? (
+              <>
+                <Wifi className="w-3.5 h-3.5 shrink-0" />
+                <span>Wi-Fi</span>
+              </>
+            ) : flight.offlinePackDownloaded ? (
+              <>
+                <Check className="w-3.5 h-3.5 shrink-0 text-[#30D158]" />
+                <span>Cached</span>
+              </>
+            ) : (
+              <>
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Offline</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Body: Flight -> Offline & Seat -> Overview (L/R) -> Timeline -> Sun/Solar/Aurora */}
@@ -453,48 +449,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     strokeLinejoin="round"
                     opacity="0.88"
                   />
-                  {/* Glowing POI Dots directly on the altitude curve (tap to jump to sight) */}
-                  {flight.pois.map((poi) => {
-                    const pAlt = estimateFlightAltitude(flight, poi.progressPct);
-                    const px = 6 + (poi.progressPct / 100) * 288;
-                    const py = 34 - (Math.min(maxAlt, pAlt.altitudeFt) / maxAlt) * 26;
-                    const isSel = selectedPoiId === poi.id;
-                    const dotColor =
-                      poi.side === 'LEFT'
-                        ? '#38BDF8'
-                        : poi.side === 'RIGHT'
-                        ? '#FF9F0A'
-                        : '#4ADE80';
-                    return (
-                      <g
-                        key={poi.id}
-                        onClick={() => {
-                          onChangeProgress(poi.progressPct);
-                          onSelectPoi(poi);
-                        }}
-                        className="cursor-pointer"
-                      >
-                        <circle
-                          cx={px}
-                          cy={py}
-                          r={isSel ? 7 : 5}
-                          fill={dotColor}
-                          opacity={isSel ? 0.35 : 0.22}
-                        />
-                        <circle
-                          cx={px}
-                          cy={py}
-                          r={isSel ? 3.2 : 2.3}
-                          fill={dotColor}
-                          stroke="#0D0F14"
-                          strokeWidth="0.9"
-                        />
-                        <title>{`${poi.name} (+${poi.etaMinutes}m · ${poi.side})`}</title>
-                      </g>
-                    );
-                  })}
                   {/* Current Aircraft Progress Marker */}
-                  <circle cx={curX} cy={curY} r="3.2" fill="#FFFFFF" stroke="#0B0D12" strokeWidth="1.2" />
+                  <circle cx={curX} cy={curY} r="3.4" fill="#FFFFFF" stroke="#0B0D12" strokeWidth="1.2" />
                 </svg>
               </div>
             );
@@ -505,7 +461,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               type="button"
               onClick={onToggleSimulate}
               aria-label={isSimulating ? 'Pause flight playback' : 'Play flight preview'}
-              className="w-10 h-10 rounded-full bg-white/[0.12] hover:bg-white/[0.2] active:scale-95 text-white flex items-center justify-center transition shrink-0"
+              className={`w-10 h-10 rounded-full active:scale-95 flex items-center justify-center transition shrink-0 ${
+                isSimulating
+                  ? 'bg-white text-black shadow-sm'
+                  : 'bg-white/[0.1] hover:bg-white/[0.18] text-white'
+              }`}
             >
               {isSimulating ? (
                 <Pause className="w-4 h-4" />
@@ -542,7 +502,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               title={followPlane ? 'Following plane' : 'Follow plane'}
               className={`w-10 h-10 rounded-full flex items-center justify-center transition shrink-0 active:scale-95 ${
                 followPlane
-                  ? 'bg-white/25 text-white'
+                  ? 'bg-white text-black shadow-sm'
                   : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/85'
               }`}
             >

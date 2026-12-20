@@ -1566,146 +1566,247 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Floating Selected Landmark Card (Full-width on mobile with ‹ / › POI switcher) */}
+        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination, bigger on Desktop) */}
         <AnimatePresence>
-          {selectedPoi && activeFlight && activeTab === 'detail' && !isFullMobileSheet && (() => {
-            const poiIdx = activeFlight.pois.findIndex((p) => p.id === selectedPoi.id);
-            const totalPois = activeFlight.pois.length;
-            const handleStepPoi = (delta: number) => {
-              if (totalPois <= 1) return;
-              const nextIdx = (poiIdx + delta + totalPois) % totalPois;
-              setFollowPlane(false);
-              setSelectedPoiId(activeFlight.pois[nextIdx].id);
-            };
-            return (
-            <motion.div
-              key={selectedPoi.id}
-              initial={{ opacity: 0, y: 12, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-              style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-              className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[72px] z-20 lg:w-80 ios-glass-pill rounded-3xl p-4 flex-col gap-2"
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div
-                    className={`text-[11px] font-semibold truncate ${
-                      selectedPoi.side === 'LEFT'
-                        ? 'text-[#0A84FF]'
-                        : selectedPoi.side === 'RIGHT'
-                        ? 'text-[#FF9F0A]'
-                        : 'text-[#30D158]'
-                    }`}
-                  >
-                    {selectedPoi.side === 'BOTH'
-                      ? 'Visible Both Sides'
-                      : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`}{' '}
-                    · {formatWhenToLook(selectedPoi.etaMinutes, activeFlight.durationMinutes, selectedPoi.distanceNm)}
-                  </div>
+          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && !windowViewSide && !selectedNearbyPlane && (() => {
+            const stopIds: string[] = [
+              '__origin__',
+              ...activeFlight.pois.map((p) => p.id),
+              '__dest__',
+            ];
+            const totalStops = stopIds.length;
+            const activeStopIdx = selectedPoiId ? stopIds.indexOf(selectedPoiId) : -1;
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    {totalPois > 1 && (
-                      <div className="flex items-center gap-0.5 bg-white/[0.06] rounded-full px-1 py-0.5 mr-0.5">
+            const stepStop = (delta: number) => {
+              setFollowPlane(false);
+              setHasPannedAway(false);
+              if (activeStopIdx === -1) {
+                setSelectedPoiId(delta > 0 ? '__origin__' : '__dest__');
+                return;
+              }
+              const nextIdx = (activeStopIdx + delta + totalStops) % totalStops;
+              const nextId = stopIds[nextIdx];
+              setSelectedPoiId(nextId);
+              if (nextId === '__origin__') setFlightProgressPct(0);
+              else if (nextId === '__dest__') setFlightProgressPct(100);
+              else {
+                const targetPoi = activeFlight.pois.find((p) => p.id === nextId);
+                if (targetPoi) setFlightProgressPct(targetPoi.progressPct);
+              }
+            };
+
+            // When no stop is open yet on Desktop, show a sleek compact Tour Route cycler pill
+            if (activeStopIdx === -1) {
+              if (!isWideScreen) return null;
+              return (
+                <motion.div
+                  key="desktop-route-cycler"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  className="hidden lg:flex items-center gap-2 absolute bottom-5 right-[72px] z-20 ios-glass-pill rounded-full px-2.5 py-1.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => stepStop(-1)}
+                    aria-label="Jump to arrival airport"
+                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepStop(1)}
+                    className="px-2 text-xs font-semibold text-white hover:text-white/80 transition whitespace-nowrap"
+                  >
+                    {activeFlight.origin.iata} → {activeFlight.destination.iata} · {totalStops} Stops
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepStop(1)}
+                    aria-label="Start route tour from departure airport"
+                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </motion.div>
+              );
+            }
+
+            const isOrigin = selectedPoiId === '__origin__';
+            const isDest = selectedPoiId === '__dest__';
+            const airportStop = isOrigin ? activeFlight.origin : isDest ? activeFlight.destination : null;
+
+            return (
+              <motion.div
+                key={selectedPoiId ?? 'stop'}
+                initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.97 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
+                className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[72px] z-20 lg:w-[400px] ios-glass-pill rounded-3xl p-4 lg:p-5 flex-col gap-2.5"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      className={`text-[11px] lg:text-xs font-semibold truncate ${
+                        airportStop
+                          ? 'text-white/80'
+                          : selectedPoi?.side === 'LEFT'
+                          ? 'text-[#38BDF8]'
+                          : selectedPoi?.side === 'RIGHT'
+                          ? 'text-[#FF9F0A]'
+                          : 'text-[#30D158]'
+                      }`}
+                    >
+                      {isOrigin
+                        ? `Departure · ${activeFlight.departureLocalLabel}`
+                        : isDest
+                        ? `Arrival · ${activeFlight.arrivalLocalLabel}`
+                        : selectedPoi
+                        ? `${
+                            selectedPoi.side === 'BOTH'
+                              ? 'Visible Both Sides'
+                              : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`
+                          } · ${formatWhenToLook(
+                            selectedPoi.etaMinutes,
+                            activeFlight.durationMinutes,
+                            selectedPoi.distanceNm
+                          )}`
+                        : ''}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-0.5 bg-white/[0.08] rounded-full px-1 py-0.5 mr-0.5">
                         <button
                           type="button"
-                          onClick={() => handleStepPoi(-1)}
-                          aria-label="Previous landmark"
-                          className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
+                          onClick={() => stepStop(-1)}
+                          aria-label="Previous stop"
+                          className="w-7 h-7 lg:w-8 lg:h-8 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
-                        <span className="text-[10px] font-mono-tabular text-white/65 px-0.5">
-                          {poiIdx + 1}/{totalPois}
+                        <span className="text-[11px] font-mono-tabular text-white/75 px-1">
+                          {activeStopIdx + 1}/{totalStops}
                         </span>
                         <button
                           type="button"
-                          onClick={() => handleStepPoi(1)}
-                          aria-label="Next landmark"
-                          className="w-7 h-7 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
+                          onClick={() => stepStop(1)}
+                          aria-label="Next stop"
+                          className="w-7 h-7 lg:w-8 lg:h-8 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
                         >
                           <ChevronRight className="w-4 h-4" />
                         </button>
                       </div>
-                    )}
-                    <a
-                      href={getPoiGoogleSearchUrl(selectedPoi)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Open ${selectedPoi.name} in Google`}
-                      title={`Learn more about ${selectedPoi.name}`}
-                      className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPoiId(null)}
-                      aria-label="Close landmark card"
-                      className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+
+                      {selectedPoi && (
+                        <a
+                          href={getPoiGoogleSearchUrl(selectedPoi)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open ${selectedPoi.name} in Google`}
+                          title={`Learn more about ${selectedPoi.name}`}
+                          className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/75 hover:text-white transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPoiId(null)}
+                        aria-label="Close stop card"
+                        className="w-8 h-8 rounded-full hover:bg-white/12 flex items-center justify-center text-white/65 transition"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
+
+                  {airportStop ? (
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="px-2 py-0.5 rounded-full bg-white text-black text-xs font-bold shrink-0">
+                        {airportStop.iata}
+                      </span>
+                      <h3 className="text-[15px] lg:text-base font-bold text-white leading-snug truncate">
+                        {airportStop.name}
+                      </h3>
+                    </div>
+                  ) : (
+                    selectedPoi && (
+                      <div className="flex items-center gap-2 min-w-0">
+                        <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />
+                        <h3 className="text-[15px] lg:text-base font-bold text-white leading-snug line-clamp-2">
+                          {selectedPoi.name}
+                        </h3>
+                      </div>
+                    )
+                  )}
                 </div>
 
-                <div className="flex items-center gap-2 min-w-0">
-                  <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />
-                  <h3 className="text-[15px] font-bold text-white leading-snug line-clamp-2">
-                    {selectedPoi.name}
-                  </h3>
-                </div>
-              </div>
+                {airportStop ? (
+                  <p className="text-xs lg:text-[13px] text-white/75 leading-relaxed">
+                    {isOrigin
+                      ? `Departing ${airportStop.city} (${airportStop.iata}). Tap › to step through every landmark along your flight corridor to ${activeFlight.destination.city}.`
+                      : `Arriving in ${airportStop.city} (${airportStop.iata}) after ${activeFlight.distanceMiles.toLocaleString()} miles. Tap ‹ to revisit final approach landmarks.`}
+                  </p>
+                ) : (
+                  selectedPoi && (
+                    <>
+                      {poiVisibilityById[selectedPoi.id] && (
+                        <div>
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                              poiVisibilityById[selectedPoi.id].isHighlightedNight
+                                ? 'bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/35'
+                                : poiVisibilityById[selectedPoi.id].isDimmed
+                                ? 'bg-white/[0.06] text-white/60 border-white/15'
+                                : 'bg-[#30D158]/14 text-[#30D158] border-[#30D158]/25'
+                            }`}
+                          >
+                            {poiVisibilityById[selectedPoi.id].badgeLabel}
+                          </span>
+                        </div>
+                      )}
 
-              {poiVisibilityById[selectedPoi.id] && (
-                <div>
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                      poiVisibilityById[selectedPoi.id].isHighlightedNight
-                        ? 'bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/35'
-                        : poiVisibilityById[selectedPoi.id].isDimmed
-                        ? 'bg-white/[0.06] text-white/60 border-white/15'
-                        : 'bg-[#30D158]/14 text-[#30D158] border-[#30D158]/25'
-                    }`}
-                  >
-                    {poiVisibilityById[selectedPoi.id].badgeLabel}
-                  </span>
-                </div>
-              )}
+                      <p className="text-xs lg:text-[13px] text-white/80 leading-relaxed">
+                        {selectedPoi.summary}
+                      </p>
 
-              <p className="text-xs text-white/80 leading-relaxed">{selectedPoi.summary}</p>
-
-              <div className="flex items-center gap-2.5">
-                <PoiThumbnail
-                  src={getPoiThumbnailUrl(selectedPoi)}
-                  alt={selectedPoi.name}
-                  category={selectedPoi.category}
-                  onExpand={
-                    getPoiThumbnailUrl(selectedPoi)
-                      ? () =>
-                          setExpandedPhoto({
-                            url: getPoiThumbnailUrl(selectedPoi)!,
-                            title: selectedPoi.name,
-                            subtitle: `${
-                              selectedPoi.side === 'BOTH'
-                                ? 'Visible Both Sides'
-                                : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`
-                            } · ${formatWhenToLook(
-                              selectedPoi.etaMinutes,
-                              activeFlight.durationMinutes,
-                              selectedPoi.distanceNm
-                            )}`,
-                            tip: selectedPoi.photographyTip,
-                          })
-                      : undefined
-                  }
-                />
-                <div className="min-w-0 flex-1 flex items-start gap-1.5 text-[11px] text-white/60">
-                  <Camera className="w-3.5 h-3.5 text-[#0A84FF] shrink-0 mt-0.5" />
-                  <span className="leading-snug">{selectedPoi.photographyTip}</span>
-                </div>
-              </div>
-            </motion.div>
+                      <div className="flex items-center gap-2.5">
+                        <PoiThumbnail
+                          src={getPoiThumbnailUrl(selectedPoi)}
+                          alt={selectedPoi.name}
+                          category={selectedPoi.category}
+                          onExpand={
+                            getPoiThumbnailUrl(selectedPoi)
+                              ? () =>
+                                  setExpandedPhoto({
+                                    url: getPoiThumbnailUrl(selectedPoi)!,
+                                    title: selectedPoi.name,
+                                    subtitle: `${
+                                      selectedPoi.side === 'BOTH'
+                                        ? 'Visible Both Sides'
+                                        : `Look ${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'}`
+                                    } · ${formatWhenToLook(
+                                      selectedPoi.etaMinutes,
+                                      activeFlight.durationMinutes,
+                                      selectedPoi.distanceNm
+                                    )}`,
+                                    tip: selectedPoi.photographyTip,
+                                  })
+                              : undefined
+                          }
+                        />
+                        <div className="min-w-0 flex-1 flex items-start gap-1.5 text-[11px] lg:text-xs text-white/65">
+                          <Camera className="w-3.5 h-3.5 text-white/75 shrink-0 mt-0.5" />
+                          <span className="leading-snug">{selectedPoi.photographyTip}</span>
+                        </div>
+                      </div>
+                    </>
+                  )
+                )}
+              </motion.div>
             );
           })()}
         </AnimatePresence>
