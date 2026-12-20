@@ -1147,24 +1147,21 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       src={thumbSrc}
                       alt={poi.name}
                       category={poi.category}
-                      onExpand={
-                        thumbSrc
-                          ? () =>
-                              onExpandPhoto({
-                                url: thumbSrc,
-                                title: poi.name,
-                                subtitle: `${
-                                  poi.side === 'BOTH'
-                                    ? 'Visible Both Sides'
-                                    : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}`
-                                } · ${formatWhenToLook(
-                                  poi.etaMinutes,
-                                  flight.durationMinutes,
-                                  poi.distanceNm
-                                )}`,
-                                tip: poi.photographyTip,
-                              })
-                          : undefined
+                      onExpand={(resolvedUrl) =>
+                        onExpandPhoto({
+                          url: resolvedUrl,
+                          title: poi.name,
+                          subtitle: `${
+                            poi.side === 'BOTH'
+                              ? 'Visible Both Sides'
+                              : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}`
+                          } · ${formatWhenToLook(
+                            poi.etaMinutes,
+                            flight.durationMinutes,
+                            poi.distanceNm
+                          )}`,
+                          tip: poi.photographyTip,
+                        })
                       }
                     />
                     <div className="min-w-0 flex-1 space-y-1">

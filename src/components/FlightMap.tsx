@@ -26,7 +26,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
-import type { Camera3DMode } from './EarthHybridMap';
+import type { Camera3DMode, ExploreMapPoi } from './EarthHybridMap';
 import { fetchNearbyLivePlanes, type NearbyAircraft } from '../utils/liveTelemetry';
 import { loadCachedTopology } from '../utils/offlineStorage';
 import {
@@ -87,6 +87,7 @@ interface FlightMapProps {
   onSelectPoi: (poi: ScenicPOI) => void;
   onSelectFlight: (flight: FlightRecord) => void;
   onSelectAirport?: (airport: AirportInfo) => void;
+  onSelectExplorePoi?: (poi: ExploreMapPoi) => void;
   onOpenMyFlights: () => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
@@ -127,6 +128,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   onSelectPoi,
   onSelectFlight,
   onSelectAirport,
+  onSelectExplorePoi,
   onOpenMyFlights,
   onOpenSearch,
   onOpenSettings,
@@ -1166,6 +1168,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               onSelectPoi={onSelectPoi}
               onSelectFlight={onSelectFlight}
               onSelectAirport={onSelectAirport}
+              onSelectExplorePoi={onSelectExplorePoi}
               onZoomChange={setSatZoom}
               onFallbackToFlat2D={() => {
                 setWebglFailed(true);

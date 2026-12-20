@@ -47,6 +47,78 @@ function buildSatelliteAerialTileUrl(lat: number, lon: number, zoom = 11): strin
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
 }
 
+const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v1_';
+const memoryPhotoCache = new Map<string, string | null>();
+const BAD_PHOTO_RX =
+  /(\.svg(\?|$)|flag_of_|seal_of_|coat_of_arms|locator_map|location_map|blank_map|map_of_|diagram|logo|emblem|icon|commons-logo)/i;
+
+export function isSatelliteTileFallbackUrl(url?: string): boolean {
+  return Boolean(url && url.includes('arcgisonline.com/ArcGIS/rest/services/World_Imagery'));
+}
+
+/**
+ * Fetches a real, high-resolution Wikimedia/Wikipedia photograph for any landmark name on Earth
+ * (100% free, keyless, CORS-open, cached in memory + sessionStorage).
+ */
+export async function resolveLivePoiPhoto(name: string): Promise<string | null> {
+  const cleanName = name
+    .replace(/\b(Climb-Out|Approach|Metro|Volcanic Cone|Granite Peaks|Fishing Villages?|& Pitch)\b/gi, '')
+    .split(/\s*[&–—,/(]\s*/)[0]
+    .trim();
+  if (!cleanName || cleanName.length < 3) return null;
+
+  const key = cleanName.toLowerCase();
+  if (memoryPhotoCache.has(key)) {
+    return memoryPhotoCache.get(key) ?? null;
+  }
+  try {
+    const stored = sessionStorage.getItem(`${WIKI_PHOTO_CACHE_PREFIX}${key}`);
+    if (stored !== null) {
+      const val = stored === '__none__' ? null : stored;
+      memoryPhotoCache.set(key, val);
+      return val;
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    const url =
+      `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
+      `&gsrsearch=${encodeURIComponent(cleanName)}&gsrlimit=4` +
+      `&prop=pageimages&piprop=thumbnail&pithumbsize=480&format=json&origin=*`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      query?: { pages?: Record<string, { index?: number; thumbnail?: { source?: string } }> };
+    };
+    const pages = json.query?.pages ? Object.values(json.query.pages) : [];
+    pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+    for (const p of pages) {
+      const src = p.thumbnail?.source;
+      if (src && !BAD_PHOTO_RX.test(src)) {
+        memoryPhotoCache.set(key, src);
+        try {
+          sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${key}`, src);
+        } catch {
+          // ignore
+        }
+        return src;
+      }
+    }
+  } catch {
+    // offline or transient failure
+  }
+
+  memoryPhotoCache.set(key, null);
+  try {
+    sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${key}`, '__none__');
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export function getPoiThumbnailUrl(
   poi: Pick<ScenicPOI, 'id' | 'thumbnailUrl'> & Partial<Pick<ScenicPOI, 'lat' | 'lon'>>
 ): string | undefined {

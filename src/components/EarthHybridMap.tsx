@@ -35,6 +35,16 @@ try {
 
 export type Camera3DMode = 'LEFT' | 'RIGHT' | 'COCKPIT' | 'CHASE' | 'AUTO' | null;
 
+export interface ExploreMapPoi {
+  id: string;
+  title: string;
+  summary: string;
+  lat: number;
+  lon: number;
+  thumbnailUrl?: string;
+  wikiUrl: string;
+}
+
 export interface EarthHybridMapProps {
   flights: FlightRecord[];
   activeFlight: FlightRecord | null;
@@ -51,6 +61,7 @@ export interface EarthHybridMapProps {
   onSelectPoi: (poi: ScenicPOI) => void;
   onSelectFlight: (flight: FlightRecord) => void;
   onSelectAirport?: (airport: AirportInfo) => void;
+  onSelectExplorePoi?: (poi: ExploreMapPoi) => void;
   onZoomChange?: (zoom: number) => void;
   onFallbackToFlat2D?: (reason: string) => void;
   poiVisibilityById?: Record<string, PoiVisibilityEvaluation>;
@@ -404,6 +415,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onSelectPoi,
   onSelectFlight,
   onSelectAirport,
+  onSelectExplorePoi,
   onZoomChange,
   onFallbackToFlat2D,
   poiVisibilityById,
@@ -425,6 +437,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const flightsRef = useRef(flights);
   flightsRef.current = flights;
   const [mapReady, setMapReady] = useState(false);
+  const [isZoomedForLabels, setIsZoomedForLabels] = useState(false);
   const [styleRevision, setStyleRevision] = useState(0);
   const [terrainUnavailable, setTerrainUnavailable] = useState(false);
   const [showAttribution, setShowAttribution] = useState(false);
@@ -445,6 +458,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onSelectFlightRef.current = onSelectFlight;
   const onSelectAirportRef = useRef(onSelectAirport);
   onSelectAirportRef.current = onSelectAirport;
+  const onSelectExplorePoiRef = useRef(onSelectExplorePoi);
+  onSelectExplorePoiRef.current = onSelectExplorePoi;
+  const exploreMarkersRef = useRef<Marker[]>([]);
+  const exploreFetchTimerRef = useRef<number | null>(null);
+  const lastExploreCenterRef = useRef<{ lat: number; lon: number } | null>(null);
   const onZoomChangeRef = useRef(onZoomChange);
   onZoomChangeRef.current = onZoomChange;
   const onFallbackRef = useRef(onFallbackToFlat2D);
@@ -755,7 +773,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
 
     const handleZoom = () => {
-      onZoomChangeRef.current?.(map.getZoom());
+      const z = map.getZoom();
+      setIsZoomedForLabels(z >= 7.5);
+      onZoomChangeRef.current?.(z);
     };
 
     const handleUserInteractStart = (e: { originalEvent?: unknown }) => {
@@ -765,8 +785,108 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     };
 
+    const fetchExploreGreyDots = async () => {
+      const z = map.getZoom();
+      if (z < 7.0) {
+        for (const m of exploreMarkersRef.current) m.remove();
+        exploreMarkersRef.current = [];
+        lastExploreCenterRef.current = null;
+        return;
+      }
+      const center = map.getCenter();
+      if (
+        lastExploreCenterRef.current &&
+        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lng) < 0.08
+      ) {
+        return;
+      }
+      lastExploreCenterRef.current = { lat: center.lat, lon: center.lng };
+
+      try {
+        const url =
+          `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
+          `&ggscoord=${center.lat.toFixed(4)}|${center.lng.toFixed(4)}` +
+          `&ggsradius=10000&ggslimit=14&prop=coordinates|extracts|pageimages` +
+          `&exintro=1&explaintext=1&exsentences=1&piprop=thumbnail&pithumbsize=240&format=json&origin=*`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              {
+                pageid: number;
+                title?: string;
+                coordinates?: Array<{ lat: number; lon: number }>;
+                extract?: string;
+                thumbnail?: { source?: string };
+              }
+            >;
+          };
+        };
+        const pages = json.query?.pages ? Object.values(json.query.pages) : [];
+        const skipRx =
+          /\b(high school|elementary|middle school|church|cemetery|hospital|airport|station|highway|interstate|route \d+|shooting|murder|crash|election|census|zip code|list of)\b/i;
+        const mainPois = activeFlightRef.current?.pois ?? [];
+
+        const items: ExploreMapPoi[] = [];
+        for (const p of pages) {
+          if (items.length >= 10) break;
+          const title = p.title?.trim();
+          const c = p.coordinates?.[0];
+          if (!title || !c || skipRx.test(title)) continue;
+          const tooCloseToMain = mainPois.some(
+            (mp) => Math.hypot(mp.lat - c.lat, mp.lon - c.lon) < 0.03
+          );
+          if (tooCloseToMain) continue;
+          const rawSummary = (p.extract || '').replace(/\s+/g, ' ').replace(/\([^)]*\)/g, '').trim();
+          const firstSentence = rawSummary.split(/(?<=[.!?])\s+/)[0] || `${title} near your current map view.`;
+          const rawThumb = p.thumbnail?.source;
+          const safeThumb =
+            rawThumb && !/(\.svg|flag_of_|seal_of_|locator_map|logo|icon)/i.test(rawThumb)
+              ? rawThumb
+              : undefined;
+          items.push({
+            id: `exp-${p.pageid}`,
+            title,
+            summary: firstSentence,
+            lat: c.lat,
+            lon: c.lon,
+            thumbnailUrl: safeThumb,
+            wikiUrl: `https://en.wikipedia.org/?curid=${p.pageid}`,
+          });
+        }
+
+        for (const m of exploreMarkersRef.current) m.remove();
+        exploreMarkersRef.current = items.map((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.title = item.title;
+          btn.setAttribute('aria-label', `Explore ${item.title}`);
+          btn.className =
+            'w-3 h-3 rounded-full bg-[#CBD5E1]/75 hover:bg-white border border-black/80 shadow-md hover:scale-150 transition-transform cursor-pointer';
+          btn.style.zIndex = '4';
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            onSelectExplorePoiRef.current?.(item);
+          });
+          return new Marker({ element: btn, anchor: 'center' })
+            .setLngLat([item.lon, item.lat])
+            .addTo(map);
+        });
+      } catch {
+        // offline or transient
+      }
+    };
+
     const handleMoveEnd = () => {
       isProgrammaticMoveRef.current = false;
+      if (exploreFetchTimerRef.current) {
+        window.clearTimeout(exploreFetchTimerRef.current);
+      }
+      exploreFetchTimerRef.current = window.setTimeout(() => {
+        fetchExploreGreyDots();
+      }, 550);
     };
 
     const handleRotate = () => {
@@ -860,6 +980,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       airportMarkersRef.current = [];
       for (const entry of poiMarkersRef.current.values()) entry.marker.remove();
       poiMarkersRef.current.clear();
+      if (exploreFetchTimerRef.current) {
+        window.clearTimeout(exploreFetchTimerRef.current);
+        exploreFetchTimerRef.current = null;
+      }
+      for (const m of exploreMarkersRef.current) m.remove();
+      exploreMarkersRef.current = [];
       planeMarkerRef.current?.remove();
       planeMarkerRef.current = null;
       planeSunDotRef.current = null;
@@ -1325,7 +1451,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         ? '9'
         : '5';
 
-      const showLabel = isSelected || isNearby;
+      const showLabel = isSelected || isNearby || isZoomedForLabels;
       label.style.display = showLabel ? 'block' : 'none';
       label.className = `mb-1 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shadow-md ${
         isSelected
@@ -1350,7 +1476,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : 'none';
       marker.setOffset([0, Math.round(size / 2)]);
     }
-  }, [activeFlight, selectedPoiId, nearbyPoiKey, poiVisibilityById]);
+  }, [activeFlight, selectedPoiId, nearbyPoiKey, poiVisibilityById, isZoomedForLabels]);
 
   // Fit route on initial load or when switching active flight
   useEffect(() => {

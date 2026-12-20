@@ -90,7 +90,7 @@ import {
   type WindApproachPrediction,
 } from './utils/aerialPhysics';
 import { WindowSeatLogo } from './components/WindowSeatLogo';
-import type { Camera3DMode } from './components/EarthHybridMap';
+import type { Camera3DMode, ExploreMapPoi } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
 import { OnboardingExperience } from './components/OnboardingExperience';
 
@@ -159,6 +159,7 @@ export default function App() {
   const [windowViewSide, setWindowViewSide] = useState<Camera3DMode>(null);
   const [selectedNearbyPlane, setSelectedNearbyPlane] = useState<NearbyAircraft | null>(null);
   const [selectedAirport, setSelectedAirport] = useState<AirportInfo | null>(null);
+  const [selectedExplorePoi, setSelectedExplorePoi] = useState<ExploreMapPoi | null>(null);
   const [airportMetar, setAirportMetar] = useState<AirportMetarReport | null>(null);
   const [loadingMetar, setLoadingMetar] = useState<boolean>(false);
   const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
@@ -1603,6 +1604,7 @@ export default function App() {
             setHasPannedAway(false);
             setSelectedNearbyPlane(null);
             setSelectedAirport(null);
+            setSelectedExplorePoi(null);
             setSelectedPoiId(poi.id);
           }}
           onSelectFlight={(f) => {
@@ -1610,9 +1612,20 @@ export default function App() {
             setHasPannedAway(false);
             setSelectedNearbyPlane(null);
             setSelectedAirport(null);
+            setSelectedExplorePoi(null);
             handleSelectFlight(f);
           }}
-          onSelectAirport={handleSelectAirport}
+          onSelectAirport={(apt) => {
+            setSelectedExplorePoi(null);
+            handleSelectAirport(apt);
+          }}
+          onSelectExplorePoi={(poi) => {
+            setFollowPlane(false);
+            setSelectedNearbyPlane(null);
+            setSelectedAirport(null);
+            setSelectedPoiId(null);
+            setSelectedExplorePoi(poi);
+          }}
           onOpenMyFlights={openPassportFlights}
           onOpenSearch={openSearch}
           onOpenSettings={openSettings}
@@ -1840,6 +1853,61 @@ export default function App() {
               </>
             );
           })()}
+        </AnimatePresence>
+
+        {/* Minimal Grey Discovery Dot Card (Title + 1-Sentence Overview as User Pans Around) */}
+        <AnimatePresence>
+          {selectedExplorePoi && !isFullMobileSheet && !windowViewSide && (
+            <motion.div
+              key={selectedExplorePoi.id}
+              initial={{ opacity: 0, y: isWideScreen ? -8 : 10, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: isWideScreen ? -6 : 8, scale: 0.97 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
+              className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[360px] ios-glass-pill rounded-[22px] p-3.5 gap-3 items-start"
+            >
+              {selectedExplorePoi.thumbnailUrl && (
+                <img
+                  src={selectedExplorePoi.thumbnailUrl}
+                  alt={selectedExplorePoi.title}
+                  width={56}
+                  height={56}
+                  loading="lazy"
+                  className="w-14 h-14 rounded-xl object-cover border border-white/15 shrink-0"
+                />
+              )}
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-[14px] font-bold text-white leading-snug">
+                    {selectedExplorePoi.title}
+                  </h3>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <a
+                      href={selectedExplorePoi.wikiUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Read more about ${selectedExplorePoi.title}`}
+                      className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/75 hover:text-white transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedExplorePoi(null)}
+                      aria-label="Close explore card"
+                      className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <p className="text-xs text-white/75 leading-relaxed">
+                  {selectedExplorePoi.summary}
+                </p>
+              </div>
+            </motion.div>
+          )}
         </AnimatePresence>
 
         {/* Clickable Airport Code Live NOAA METAR Weather Card */}
@@ -2234,22 +2302,19 @@ export default function App() {
                         src={getPoiThumbnailUrl(selectedPoi)}
                         alt={selectedPoi.name}
                         category={selectedPoi.category}
-                        onExpand={
-                          getPoiThumbnailUrl(selectedPoi)
-                            ? () =>
-                                setExpandedPhoto({
-                                  url: getPoiThumbnailUrl(selectedPoi)!,
-                                  title: selectedPoi.name,
-                                  subtitle: `${
-                                    selectedPoi.side === 'BOTH'
-                                      ? 'Both Windows'
-                                      : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
-                                  } · +${selectedPoi.etaMinutes}m · ${
-                                    estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
-                                  }`,
-                                  tip: selectedPoi.photographyTip,
-                                })
-                            : undefined
+                        onExpand={(resolvedUrl) =>
+                          setExpandedPhoto({
+                            url: resolvedUrl,
+                            title: selectedPoi.name,
+                            subtitle: `${
+                              selectedPoi.side === 'BOTH'
+                                ? 'Both Windows'
+                                : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
+                            } · +${selectedPoi.etaMinutes}m · ${
+                              estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
+                            }`,
+                            tip: selectedPoi.photographyTip,
+                          })
                         }
                       />
                       <div className="min-w-0 flex-1 space-y-1.5">

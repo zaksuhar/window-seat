@@ -70,6 +70,21 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
     ],
     pois: [
       {
+        id: 'ogg-north-shore',
+        name: 'Kahului Bay, Pāʻia & Hoʻokipa Coast',
+        category: 'Coastline',
+        side: 'RIGHT',
+        lat: 20.933,
+        lon: -156.357,
+        progressPct: 6,
+        etaMinutes: 2,
+        visibilityWindowMin: 4,
+        distanceNm: 3,
+        summary: 'Climbing straight off Kahului Runway 2 sweeps along Maui’s windward North Shore, framing turquoise reefs, Pāʻia beaches, and Hoʻokipa surf breaks.',
+        photographyTip: 'Look immediately down-right after liftoff for white surf lines meeting emerald coastal cliffs.',
+        sourceTag: 'Flighty Terrain',
+      },
+      {
         id: 'haleakala-crater',
         name: 'Haleakalā Summit & East Maui',
         category: 'Volcano',
