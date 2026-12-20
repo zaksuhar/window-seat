@@ -145,7 +145,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [mode, setMode] = useState<'3d' | '2d'>(() => (isWebGLSupported() ? '3d' : '2d'));
-  const [satelliteEnabled, setSatelliteEnabled] = useState<boolean>(false);
+  const [satelliteEnabled, setSatelliteEnabled] = useState<boolean>(true);
   const [webglFailed, setWebglFailed] = useState<boolean>(() => !isWebGLSupported());
   const [satZoom, setSatZoom] = useState<number>(6);
   const [fitRouteNonce, setFitRouteNonce] = useState<number>(0);
