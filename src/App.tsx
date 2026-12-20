@@ -7,8 +7,6 @@ import {
   Bell,
   X,
   Camera,
-  PanelLeftOpen,
-  PanelLeftClose,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -140,7 +138,6 @@ export default function App() {
   const [isWideScreen, setIsWideScreen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
   );
-  const [desktopSidebarExpanded, setDesktopSidebarExpanded] = useState<boolean>(false);
   const [dockDetent, setDockDetent] = useState<DockDetent>('pill');
   const [dragHeightVh, setDragHeightVh] = useState<number | null>(null);
 
@@ -891,14 +888,18 @@ export default function App() {
     setScenicToast({
       id: `offline-${flightId}-${Date.now()}`,
       title: effectivelyOffline
-        ? 'Offline Mode — Connect to Plane Wi-Fi'
+        ? wasAlreadyCached
+          ? 'Loaded · Offline Airplane Mode'
+          : 'Offline — Connect to Plane Wi-Fi'
         : wasAlreadyCached
-        ? 'Plane Wi-Fi & Offline Ready'
-        : 'Route Cached for Airplane Mode',
+        ? 'Loaded for Airplane Mode'
+        : 'Loaded & Cached for Your Flight',
       subtitle:
-        effectivelyOffline || !wasAlreadyCached
-          ? 'Connect to plane Wi-Fi for live takeoff & weather. Need help?'
-          : 'Route, overview & landmarks are saved locally for offline playback.',
+        effectivelyOffline
+          ? wasAlreadyCached
+            ? 'Route & sights are loaded offline. Connect to plane Wi-Fi for live status ·'
+            : 'Load routes before takeoff for airplane mode, or connect to plane Wi-Fi ·'
+          : 'Saved locally for airplane mode. Connect to plane Wi-Fi in flight for live tracking ·',
       side: 'BOTH',
       actionLabel: 'flightywifi.com',
       actionUrl: 'http://flightywifi.com',
@@ -1129,14 +1130,10 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* FlightDeck-Style Floating Desktop Sidebar / Mobile & Tablet 3-Stage Frosted Glass Dock */}
+      {/* FlightDeck-Style Floating Desktop Sidebar (Single Optimal Width) / Mobile & Tablet 3-Stage Frosted Glass Dock */}
       <aside
         style={{ ['--sheet-h' as string]: isPillMode ? '68px' : `${activeMobileVh}dvh` }}
-        className={`order-2 lg:order-1 h-[var(--sheet-h)] ${
-          desktopSidebarExpanded
-            ? 'lg:w-[560px] xl:w-[620px]'
-            : 'lg:w-[410px] xl:w-[430px]'
-        } lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] lg:transition-[width] lg:duration-200 flex flex-col z-30 shrink-0 overflow-hidden ${
+        className={`order-2 lg:order-1 h-[var(--sheet-h)] lg:w-[490px] xl:w-[520px] lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col z-30 shrink-0 overflow-hidden ${
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
@@ -1144,8 +1141,8 @@ export default function App() {
             : 'ios-glass-sheet bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t'
         }`}
       >
-        {/* Desktop Brand Header with Plane-Window Mountain Logo + Primary Search CTA + Expand Toggle */}
-        <div className="hidden lg:flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.08] overflow-hidden">
+        {/* Desktop Brand Header with Plane-Window Mountain Logo + Primary Search CTA */}
+        <div className="hidden lg:flex items-center justify-between gap-2 px-5 py-3 border-b border-white/[0.08] overflow-hidden">
           <div className="flex items-center gap-2 min-w-0">
             <WindowSeatLogo className="w-6 h-6 text-white shrink-0" />
             <span className="font-display text-[15px] font-bold tracking-tight text-white truncate">
@@ -1156,7 +1153,7 @@ export default function App() {
             <button
               type="button"
               onClick={openSearch}
-              className={`min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[30px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition whitespace-nowrap ${
                 activeTab === 'search'
                   ? 'bg-white/24 text-white ring-1 ring-white/20'
                   : 'bg-white/[0.1] hover:bg-white/[0.18] text-white'
@@ -1169,24 +1166,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={returnToActiveFlightPill}
-                className="min-h-[30px] max-w-[96px] px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white truncate transition"
+                className="min-h-[30px] max-w-[110px] px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white truncate transition"
               >
                 {getFlightCompactTitle(activeFlight)}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setDesktopSidebarExpanded((v) => !v)}
-              aria-label={desktopSidebarExpanded ? 'Collapse sidebar width' : 'Expand sidebar width'}
-              title={desktopSidebarExpanded ? 'Narrow sidebar' : 'Expand sidebar'}
-              className="w-[30px] h-[30px] rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/80 hover:text-white transition shrink-0"
-            >
-              {desktopSidebarExpanded ? (
-                <PanelLeftClose className="w-3.5 h-3.5" />
-              ) : (
-                <PanelLeftOpen className="w-3.5 h-3.5" />
-              )}
-            </button>
           </div>
         </div>
 
@@ -1400,6 +1384,19 @@ export default function App() {
           windowViewSide={windowViewSide}
           recenterNonce={recenterNonce}
           onSelectNearbyPlane={handleSelectNearbyPlane}
+          onToggleOfflineCache={() => {
+            const target = activeFlight ?? flights[0];
+            if (target) {
+              handleDownloadFlightOffline(target.id);
+            } else {
+              setScenicToast({
+                id: `offline-empty-${Date.now()}`,
+                title: 'Load a Flight for Airplane Mode',
+                subtitle: 'Add or preview a route before takeoff so it works offline in flight.',
+                side: 'BOTH',
+              });
+            }
+          }}
         />
 
         {/* Floating Apple-Maps-Style Recenter Pill (appears when user pans away) */}

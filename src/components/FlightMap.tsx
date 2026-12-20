@@ -22,6 +22,8 @@ import {
   ChevronUp,
   ChevronDown,
   Radar,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import type { FlightRecord, ScenicPOI } from '../types/flight';
 import { fetchNearbyLivePlanes, type NearbyAircraft } from '../utils/liveTelemetry';
@@ -92,6 +94,7 @@ interface FlightMapProps {
   windowViewSide?: 'LEFT' | 'RIGHT' | null;
   recenterNonce?: number;
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
+  onToggleOfflineCache?: () => void;
 }
 
 interface ScreenPoint {
@@ -130,6 +133,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   windowViewSide = null,
   recenterNonce = 0,
   onSelectNearbyPlane,
+  onToggleOfflineCache,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1552,6 +1556,41 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   >
                     <Minus className="w-[15px] h-[15px]" />
                   </button>
+
+                  {/* 9. Plane Wi-Fi / Offline Cache Status (green = loaded & ready for airplane mode) */}
+                  {onToggleOfflineCache && (
+                    <>
+                      <div className="w-5 h-px bg-white/15 my-0.5" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMapMenu(false);
+                          onToggleOfflineCache();
+                        }}
+                        aria-label={
+                          targetFlight?.offlinePackDownloaded
+                            ? 'Loaded for airplane mode'
+                            : 'Load route for airplane mode or connect to plane Wi-Fi'
+                        }
+                        title={
+                          targetFlight?.offlinePackDownloaded
+                            ? 'Loaded · Offline Ready'
+                            : 'Load for Airplane Mode / Plane Wi-Fi'
+                        }
+                        className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
+                          targetFlight?.offlinePackDownloaded
+                            ? 'bg-[#30D158]/18 text-[#30D158] hover:bg-[#30D158]/28'
+                            : 'text-white/75 hover:text-white hover:bg-white/10'
+                        }`}
+                      >
+                        {isOffline && !targetFlight?.offlinePackDownloaded ? (
+                          <WifiOff className="w-[15px] h-[15px]" />
+                        ) : (
+                          <Wifi className="w-[15px] h-[15px]" />
+                        )}
+                      </button>
+                    </>
+                  )}
 
                   {/* Collapsible toggle on Mobile, Tablet & Desktop */}
                   <button

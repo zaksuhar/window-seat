@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   X,
   ArrowUpRight,
+  ArrowRight,
+  ArrowDownRight,
   ArrowLeftRight,
   Share2,
   Armchair,
@@ -15,12 +17,9 @@ import {
   Trash2,
   Moon,
   Sunset,
-  Cloud,
   Sparkles,
   ExternalLink,
   Plus,
-  Wifi,
-  WifiOff,
   Eye,
 } from 'lucide-react';
 import type {
@@ -124,7 +123,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onOpenSeatPicker,
   onReverseRoute,
   onCopyRouteLink,
-  onDownloadOfflinePack,
+  onDownloadOfflinePack: _onDownloadOfflinePack,
   onTriggerPoiAlert,
   onAddAnotherFlight,
   onDeleteFlight,
@@ -170,7 +169,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
     seatConfirmed && userSide
       ? flight.pois.filter((p) => p.side === userSide || p.side === 'BOTH').length
       : flight.pois.length;
-  const interestCount = flight.pois.length;
 
   // Dynamic route bearing & live speed/distance for Aviation Information
   const routeHeadingDeg = useMemo(() => {
@@ -209,7 +207,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const phaseBadgeClass = 'bg-white/[0.08] text-white/85 border-white/15';
   const lightingBadgeClass = 'bg-white/[0.06] text-white/75 border-white/12';
 
-  // DOCK STATE 1: Minimal Optimal Mobile Pill (never crowds or clips)
+  // DOCK STATE 1: Minimal Optimal Mobile Pill with Dedicated Best Side & Sights Columns on Far Right
   if (dockDetent === 'pill') {
     return (
       <div
@@ -222,7 +220,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             onExpandToHalf();
           }
         }}
-        className="h-full px-3.5 flex items-center justify-between gap-3 cursor-pointer select-none"
+        className="h-full px-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none"
       >
         <div className="flex items-center gap-3 min-w-0">
           <AirlineEmblem
@@ -234,23 +232,45 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <div className="text-[15px] font-bold text-white tracking-tight leading-tight truncate">
               {getFlightCompactTitle(flight)}
             </div>
-            <div className="text-[11.5px] font-medium text-white/60 mt-0.5 truncate">
-              {seatConfirmed ? `Seat ${flight.seat!.code}` : `Best: ${sideLetter === 'L' ? 'Left' : 'Right'}`} · {interestCount} {interestCount === 1 ? 'sight' : 'sights'}
+            <div className="text-[11.5px] font-medium text-white/55 tracking-wide mt-0.5 truncate">
+              {hasRealFlightNumber(flight)
+                ? `${flight.origin.iata} → ${flight.destination.iata}`
+                : `${flight.origin.city} to ${flight.destination.city}`}
             </div>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-          aria-label="Back to My Flights"
-          className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-3.5 shrink-0">
+          <div className="text-right">
+            <div className="text-[15px] font-bold text-white tabular-nums leading-tight">
+              {seatConfirmed ? flight.seat!.code : sideLetter}
+            </div>
+            <div className="text-[10px] font-medium text-white/55 leading-none mt-0.5">
+              {seatConfirmed ? (userSide === 'LEFT' ? 'Left' : 'Right') : 'Best side'}
+            </div>
+          </div>
+
+          <div className="text-right">
+            <div className="text-[15px] font-bold text-white tabular-nums leading-tight">
+              {headerSightCount}
+            </div>
+            <div className="text-[10px] font-medium text-white/55 leading-none mt-0.5">
+              {headerSightCount === 1 ? 'Sight' : 'Sights'}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            aria-label="Back to My Flights"
+            className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     );
   }
@@ -276,57 +296,29 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {/* Plain Stacked Quick Stats: Best/Seat + Sights */}
-            <div className="flex items-center gap-2.5 pr-0.5 text-right">
+          <div className="flex items-center gap-3.5 shrink-0">
+            {/* Big Stacked Quick Stats — Bottom-Aligned Pixel-for-Pixel with Flight Title & Airline */}
+            <div className="flex items-end gap-3.5 text-right">
               <div>
-                <div className="text-[14px] font-bold text-white tabular-nums leading-none">
+                <div className="text-[20px] font-bold text-white tracking-tight tabular-nums leading-tight">
                   {seatConfirmed ? flight.seat!.code : sideLetter}
                 </div>
-                <div className="text-[9.5px] font-medium text-white/50 mt-0.5 leading-none">
+                <div className="text-[12px] text-white/55 mt-0.5 leading-tight">
                   {seatConfirmed ? (userSide === 'LEFT' ? 'Left' : 'Right') : 'Best'}
                 </div>
               </div>
               <div>
-                <div className="text-[14px] font-bold text-white tabular-nums leading-none">
+                <div className="text-[20px] font-bold text-white tracking-tight tabular-nums leading-tight">
                   {headerSightCount}
                 </div>
-                <div className="text-[9.5px] font-medium text-white/50 mt-0.5 leading-none">
+                <div className="text-[12px] text-white/55 mt-0.5 leading-tight">
                   {headerSightCount === 1 ? 'Sight' : 'Sights'}
                 </div>
               </div>
             </div>
 
-            {/* Pure Icon Cluster: Wi-Fi (Green when cached) · Share · Close */}
+            {/* Clean Icon Cluster: Share · Close (Wi-Fi now lives in the Map Rail) */}
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onDownloadOfflinePack}
-                aria-label={
-                  flight.offlinePackDownloaded
-                    ? 'Route cached & ready for airplane mode'
-                    : isOffline
-                    ? 'Offline — connect to plane Wi-Fi'
-                    : 'Cache route for airplane mode & plane Wi-Fi'
-                }
-                title={
-                  flight.offlinePackDownloaded
-                    ? 'Cached & ready for airplane mode'
-                    : 'Cache for offline / Plane Wi-Fi'
-                }
-                className={`w-8 h-8 rounded-full active:scale-95 flex items-center justify-center transition ${
-                  flight.offlinePackDownloaded
-                    ? 'bg-[#30D158]/15 text-[#30D158] hover:bg-[#30D158]/25'
-                    : 'bg-white/[0.08] text-white/75 hover:bg-white/[0.16] hover:text-white'
-                }`}
-              >
-                {isOffline && !flight.offlinePackDownloaded ? (
-                  <WifiOff className="w-3.5 h-3.5" />
-                ) : (
-                  <Wifi className="w-3.5 h-3.5" />
-                )}
-              </button>
-
               <button
                 type="button"
                 onClick={onCopyRouteLink}
@@ -446,40 +438,40 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3">
-        {/* 2. Left vs Right Side Boxes (Direct, Clean, No Redundant Overview Paragraph) */}
+        {/* 2. Left vs Right Side Boxes (Top-Aligned, Matching Padding & Crisp Hierarchy) */}
         <section>
-          <div className="grid grid-cols-2 gap-2.5 min-w-0">
+          <div className="grid grid-cols-2 gap-2.5 min-w-0 items-stretch">
             {/* Left Side Card */}
             <button
               type="button"
               onClick={() => setPoiFilter((prev) => (prev === 'LEFT' ? 'all' : 'LEFT'))}
-              className={`text-left ios-glass-card rounded-[18px] p-2.5 space-y-1.5 transition active:scale-[0.98] cursor-pointer ${
+              className={`flex flex-col justify-start items-stretch h-full text-left ios-glass-card rounded-[20px] p-3.5 gap-2 transition active:scale-[0.98] cursor-pointer ${
                 poiFilter === 'LEFT'
-                  ? '!border-white/65 bg-white/[0.1] opacity-100'
+                  ? '!border-white/55 bg-white/[0.1] opacity-100'
                   : poiFilter === 'RIGHT'
-                  ? 'opacity-60 hover:opacity-90'
+                  ? 'opacity-65 hover:opacity-95'
                   : highlightedSide === 'LEFT'
-                  ? '!border-white/40 bg-white/[0.07]'
-                  : 'opacity-80 hover:opacity-100'
+                  ? '!border-white/35 bg-white/[0.07]'
+                  : 'opacity-85 hover:opacity-100'
               }`}
             >
-              <div className="flex items-start justify-between gap-1.5">
+              <div className="flex items-start justify-between gap-2 w-full">
                 <div className="min-w-0">
-                  <div className="text-[13px] font-bold text-white leading-tight">← Left (A)</div>
+                  <div className="text-[13.5px] font-bold text-white leading-tight">← Left (A)</div>
                   {seatConfirmed && userSide === 'LEFT' ? (
-                    <span className="text-[10px] font-semibold text-white/90">
+                    <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
                       Seat {flight.seat!.code}
-                    </span>
+                    </div>
                   ) : poiFilter === 'LEFT' ? (
-                    <span className="text-[10px] font-semibold text-white/90">
+                    <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
                       Viewing Left
-                    </span>
+                    </div>
                   ) : !seatConfirmed && recommendedSide === 'LEFT' ? (
-                    <span className="text-[10px] font-semibold text-[#30D158]">
+                    <div className="text-[10.5px] font-semibold text-[#30D158] mt-0.5">
                       Best Side
-                    </span>
+                    </div>
                   ) : (
-                    <span className="text-[10px] text-white/45">Window A</span>
+                    <div className="text-[10.5px] text-white/45 mt-0.5">Window A</div>
                   )}
                 </div>
                 <span
@@ -490,7 +482,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {leftRating.toFixed(1)}
                 </span>
               </div>
-              <p className="text-[11px] text-white/75 leading-snug">
+              <p className="text-[11.5px] text-white/75 leading-relaxed">
                 {flight.aiOverview.leftSideSummary}
               </p>
             </button>
@@ -499,33 +491,33 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <button
               type="button"
               onClick={() => setPoiFilter((prev) => (prev === 'RIGHT' ? 'all' : 'RIGHT'))}
-              className={`text-left ios-glass-card rounded-[18px] p-2.5 space-y-1.5 transition active:scale-[0.98] cursor-pointer ${
+              className={`flex flex-col justify-start items-stretch h-full text-left ios-glass-card rounded-[20px] p-3.5 gap-2 transition active:scale-[0.98] cursor-pointer ${
                 poiFilter === 'RIGHT'
-                  ? '!border-white/65 bg-white/[0.1] opacity-100'
+                  ? '!border-white/55 bg-white/[0.1] opacity-100'
                   : poiFilter === 'LEFT'
-                  ? 'opacity-60 hover:opacity-90'
+                  ? 'opacity-65 hover:opacity-95'
                   : highlightedSide === 'RIGHT'
-                  ? '!border-white/40 bg-white/[0.07]'
-                  : 'opacity-80 hover:opacity-100'
+                  ? '!border-white/35 bg-white/[0.07]'
+                  : 'opacity-85 hover:opacity-100'
               }`}
             >
-              <div className="flex items-start justify-between gap-1.5">
+              <div className="flex items-start justify-between gap-2 w-full">
                 <div className="min-w-0">
-                  <div className="text-[13px] font-bold text-white leading-tight">Right (F/K) →</div>
+                  <div className="text-[13.5px] font-bold text-white leading-tight">Right (F/K) →</div>
                   {seatConfirmed && userSide === 'RIGHT' ? (
-                    <span className="text-[10px] font-semibold text-white/90">
+                    <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
                       Seat {flight.seat!.code}
-                    </span>
+                    </div>
                   ) : poiFilter === 'RIGHT' ? (
-                    <span className="text-[10px] font-semibold text-white/90">
+                    <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
                       Viewing Right
-                    </span>
+                    </div>
                   ) : !seatConfirmed && recommendedSide === 'RIGHT' ? (
-                    <span className="text-[10px] font-semibold text-[#30D158]">
+                    <div className="text-[10.5px] font-semibold text-[#30D158] mt-0.5">
                       Best Side
-                    </span>
+                    </div>
                   ) : (
-                    <span className="text-[10px] text-white/45">Window F / K</span>
+                    <div className="text-[10.5px] text-white/45 mt-0.5">Window F / K</div>
                   )}
                 </div>
                 <span
@@ -536,7 +528,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {rightRating.toFixed(1)}
                 </span>
               </div>
-              <p className="text-[11px] text-white/75 leading-snug">
+              <p className="text-[11.5px] text-white/75 leading-relaxed">
                 {flight.aiOverview.rightSideSummary}
               </p>
             </button>
@@ -973,75 +965,69 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {/* Block 2: FLIGHT CONDITIONS (3 rows) */}
+          {/* Block 2: FLIGHT CONDITIONS (3 matching boxes: Diagonal-Up Takeoff, Flat Cruise, Diagonal-Down Approach) */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
               Flight Conditions
             </h3>
-            <div className="ios-glass-card rounded-[20px] divide-y divide-white/[0.08] overflow-hidden">
-              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Sun className="w-4 h-4 text-[#FACC15] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">
-                      Takeoff &amp; Climb · {flight.origin.iata}
-                    </div>
-                    <div className="text-[11px] text-white/55 truncate">
-                      {routeWeather.origin.recentRainMm > 0.5
-                        ? `Light rain · ${routeWeather.origin.cloudCoverPct}% clouds`
-                        : routeWeather.origin.cloudCoverPct <= 25
-                        ? `Clear skies · ${routeWeather.origin.cloudCoverPct}% clouds`
-                        : `Scattered clouds · ${routeWeather.origin.cloudCoverPct}% clouds`}
-                    </div>
-                  </div>
+            <div className="grid grid-cols-3 gap-2 min-w-0">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+                    Takeoff · {flight.origin.iata}
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-white/75 shrink-0" />
                 </div>
-                <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
-                  {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi vis
-                </span>
+                <div className="text-[11.5px] font-bold text-white leading-tight truncate">
+                  {routeWeather.origin.recentRainMm > 0.5
+                    ? 'Light Rain'
+                    : routeWeather.origin.cloudCoverPct <= 25
+                    ? 'Clear Skies'
+                    : 'Partly Cloudy'}
+                </div>
+                <div className="text-[10px] text-white/55 font-mono-tabular truncate">
+                  {routeWeather.origin.cloudCoverPct}% cld · {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi
+                </div>
               </div>
 
-              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Sparkles className="w-4 h-4 text-[#30D158] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">
-                      {sunGlare.isHighLatitude && auroraForecast.kpIndex >= 3.5
-                        ? 'Mid-Flight Phenomena'
-                        : 'Cruise & Sky Conditions'}
-                    </div>
-                    <div className="text-[11px] text-white/55 truncate">
-                      {sunGlare.isHighLatitude && auroraForecast.kpIndex >= 3.5
-                        ? `Aurora watch active (Kp ${auroraForecast.kpIndex.toFixed(1)}) · look poleward`
-                        : sunGlare.isFullNight
-                        ? `Night crossing · city lights & ${auroraForecast.level.toLowerCase()} aurora (Kp ${auroraForecast.kpIndex.toFixed(1)})`
-                        : `${sunGlare.solarEventLabel} · Shade favors ${sunGlare.shadeSide === 'LEFT' ? 'Left (A)' : 'Right (F)'}`}
-                    </div>
-                  </div>
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+                    Cruise
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-white/75 shrink-0" />
                 </div>
-                <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
-                  {sunGlare.isFullNight ? `Kp ${auroraForecast.kpIndex.toFixed(1)}` : `${sunGlare.leftSunPct}/${sunGlare.rightSunPct}%`}
-                </span>
+                <div className="text-[11.5px] font-bold text-white leading-tight truncate">
+                  {sunGlare.isFullNight
+                    ? 'Night Sky'
+                    : routeWeather.midpoint.cloudCoverPct <= 30
+                    ? 'Clear View'
+                    : 'Scattered'}
+                </div>
+                <div className="text-[10px] text-white/55 truncate">
+                  {sunGlare.isFullNight
+                    ? `Kp ${auroraForecast.kpIndex.toFixed(1)} · City lights`
+                    : `Shade ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
+                </div>
               </div>
 
-              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Cloud className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">
-                      Approach &amp; Landing · {flight.destination.iata}
-                    </div>
-                    <div className="text-[11px] text-white/55 truncate">
-                      {routeWeather.destination.recentRainMm > 0.5
-                        ? `Rain / coastal waterfalls active · ${routeWeather.destination.cloudCoverPct}% clouds`
-                        : routeWeather.destination.cloudCoverPct <= 25
-                        ? `Clear final approach · ${routeWeather.destination.cloudCoverPct}% clouds`
-                        : `Partly cloudy approach · ${routeWeather.destination.cloudCoverPct}% clouds`}
-                    </div>
-                  </div>
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+                    Landing · {flight.destination.iata}
+                  </span>
+                  <ArrowDownRight className="w-3.5 h-3.5 text-white/75 shrink-0" />
                 </div>
-                <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
-                  {Math.round(routeWeather.destination.visibilityMeters / 1609)} mi vis
-                </span>
+                <div className="text-[11.5px] font-bold text-white leading-tight truncate">
+                  {routeWeather.destination.recentRainMm > 0.5
+                    ? 'Showers'
+                    : routeWeather.destination.cloudCoverPct <= 25
+                    ? 'Clear View'
+                    : 'Partly Cloudy'}
+                </div>
+                <div className="text-[10px] text-white/55 font-mono-tabular truncate">
+                  {routeWeather.destination.cloudCoverPct}% cld · {Math.round(routeWeather.destination.visibilityMeters / 1609)} mi
+                </div>
               </div>
             </div>
           </div>
