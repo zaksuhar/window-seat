@@ -353,6 +353,7 @@ function buildHybridStyle(
         type: 'line',
         source: 'inactive-routes',
         layout: {
+          visibility: 'none',
           'line-cap': 'round',
           'line-join': 'round',
         },
@@ -368,6 +369,7 @@ function buildHybridStyle(
         type: 'line',
         source: 'inactive-routes',
         layout: {
+          visibility: 'none',
           'line-cap': 'butt',
           'line-join': 'round',
         },
@@ -383,6 +385,7 @@ function buildHybridStyle(
         type: 'line',
         source: 'active-ahead-route',
         layout: {
+          visibility: 'none',
           'line-cap': 'butt',
           'line-join': 'round',
         },
@@ -397,6 +400,7 @@ function buildHybridStyle(
         type: 'line',
         source: 'active-ahead-route',
         layout: {
+          visibility: 'none',
           'line-cap': 'butt',
           'line-join': 'round',
         },
@@ -412,6 +416,7 @@ function buildHybridStyle(
         type: 'line',
         source: 'active-flown-route',
         layout: {
+          visibility: 'none',
           'line-cap': 'round',
           'line-join': 'round',
         },
@@ -427,6 +432,7 @@ function buildHybridStyle(
         type: 'line',
         source: 'active-flown-route',
         layout: {
+          visibility: 'none',
           'line-cap': 'round',
           'line-join': 'round',
         },
@@ -474,14 +480,20 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   userLocationRequest = null,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const airportOverlayRef = useRef<HTMLDivElement | null>(null);
+  const airportDomItemsRef = useRef<Array<{ apt: AirportInfo; el: HTMLButtonElement }>>([]);
   const mapRef = useRef<MapLibreMap | null>(null);
   const svgInactiveGlowRef = useRef<SVGPathElement | null>(null);
   const svgInactiveLineRef = useRef<SVGPathElement | null>(null);
+  const svgGroundShadowRef = useRef<SVGPathElement | null>(null);
+  const svgPlaneDropRef = useRef<SVGLineElement | null>(null);
+  const svgPlaneShadowDotRef = useRef<SVGCircleElement | null>(null);
   const svgAheadCasingRef = useRef<SVGPathElement | null>(null);
   const svgAheadLineRef = useRef<SVGPathElement | null>(null);
   const svgFlownGlowRef = useRef<SVGPathElement | null>(null);
   const svgFlownLineRef = useRef<SVGPathElement | null>(null);
   const svgAltGradRef = useRef<SVGLinearGradientElement | null>(null);
+  const orbitRafRef = useRef<number | null>(null);
   const flightsRef = useRef(flights);
   flightsRef.current = flights;
   const [mapReady, setMapReady] = useState(false);
@@ -549,7 +561,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const projectToD = (
       map: MapLibreMap,
       coords: Array<[number, number]>,
-      checkGlobeFront: boolean
+      checkGlobeFront: boolean,
+      liftForIndex?: (idx: number, total: number) => number
     ): string => {
       if (coords.length < 2) return '';
       const container = map.getContainer();
@@ -571,13 +584,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           penDown = false;
           continue;
         }
-        if (penDown && Math.hypot(pt.x - prevX, pt.y - prevY) > maxJumpPx) {
+        const lift = liftForIndex ? liftForIndex(i, coords.length) : 0;
+        const px = pt.x;
+        const py = pt.y - lift;
+        if (penDown && Math.hypot(px - prevX, py - prevY) > maxJumpPx) {
           penDown = false;
         }
-        d += `${penDown ? 'L' : 'M'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+        d += `${penDown ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`;
         penDown = true;
-        prevX = pt.x;
-        prevY = pt.y;
+        prevX = px;
+        prevY = py;
       }
       return d;
     };
@@ -589,6 +605,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const curActive = activeFlightRef.current;
       const allTracks = tracksByIdRef.current;
       const allFlights = flightsRef.current;
+      const mapCenter = map.getCenter();
+
+      // Pixel-lock Airport Code Pills onto the exact same map.project() screen coordinates as route endpoints
+      for (const item of airportDomItemsRef.current) {
+        const { apt, el } = item;
+        if (is3DGlobe && !isPointVisibleOnGlobe(apt.lon, apt.lat, mapCenter.lng, mapCenter.lat)) {
+          el.style.display = 'none';
+          continue;
+        }
+        const pt = map.project([apt.lon, apt.lat]);
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
+          el.style.display = 'none';
+          continue;
+        }
+        el.style.display = '';
+        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      }
 
       // On Passport / Home globe (no flight selected), draw glowing dotted lines for ALL flights.
       // When one flight IS selected, isolate ONLY that flight cleanly.
@@ -613,6 +646,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
 
       if (!curActive) {
+        svgGroundShadowRef.current?.setAttribute('d', '');
+        svgPlaneDropRef.current?.setAttribute('opacity', '0');
+        svgPlaneShadowDotRef.current?.setAttribute('opacity', '0');
         svgAheadCasingRef.current?.setAttribute('d', '');
         svgAheadLineRef.current?.setAttribute('d', '');
         svgFlownGlowRef.current?.setAttribute('d', '');
@@ -628,21 +664,74 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         pct > 0 ? [...activeCoords.slice(0, floorIdx + 1), pCoord] : [];
       const aheadCoords: Array<[number, number]> = [pCoord, ...activeCoords.slice(floorIdx + 1)];
 
-      // Laser-lock the plane SVG angle directly to the screen-space projected flight line
-      // so it stays dead-straight on the line at ANY 3D pitch, globe curvature, or bearing!
+      // Elevated 3D Altitude Ribbon + Ground Shadow:
+      // Smoothly lift the flight arc above the terrain proportional to real altitude & 3D camera pitch.
+      const pitchDeg = map.getPitch();
+      const zoom = map.getZoom();
+      const maxLiftPx =
+        is3DGlobe && pitchDeg > 8
+          ? Math.sin(pitchDeg * DEG) * Math.min(44, Math.max(10, (zoom - 2) * 3.8))
+          : 0;
+
+      const liftAtPct = (routePct: number): number => {
+        if (maxLiftPx <= 0.5) return 0;
+        const altFt = estimateFlightAltitude(curActive, routePct).altitudeFt;
+        const cruise = Math.max(10000, curActive.cruiseAltitudeFt || 35000);
+        return Math.min(1, altFt / cruise) * maxLiftPx;
+      };
+
+      const totalSteps = Math.max(1, activeCoords.length - 1);
+      const flownLift = (i: number, len: number) => {
+        const routePct = i === len - 1 ? pct : (i / totalSteps) * 100;
+        return liftAtPct(routePct);
+      };
+      const aheadLift = (i: number) => {
+        const routePct = i === 0 ? pct : ((floorIdx + i) / totalSteps) * 100;
+        return liftAtPct(routePct);
+      };
+
+      const planeLiftPx = liftAtPct(pct);
+      const nextLiftPx = liftAtPct(Math.min(100, pct + 1));
+
+      if (planeMarkerRef.current) {
+        planeMarkerRef.current.setOffset([0, -Math.round(planeLiftPx)]);
+      }
+
+      // Laser-lock the plane SVG angle directly to the ELEVATED screen-space projected flight line
+      const ptA = map.project(pCoord);
+      const ptB = map.project(pNextCoord);
       if (planeSvgRef.current) {
-        const ptA = map.project(pCoord);
-        const ptB = map.project(pNextCoord);
         const sdx = ptB.x - ptA.x;
-        const sdy = ptB.y - ptA.y;
+        const sdy = (ptB.y - nextLiftPx) - (ptA.y - planeLiftPx);
         if (Math.hypot(sdx, sdy) > 0.15) {
           const screenAngleDeg = (Math.atan2(sdy, sdx) * 180) / Math.PI + 90;
           planeSvgRef.current.style.transform = `rotate(${screenAngleDeg.toFixed(1)}deg)`;
         }
       }
 
-      const aheadD = projectToD(map, aheadCoords, is3DGlobe);
-      const flownD = projectToD(map, flownCoords, is3DGlobe);
+      // Ground shadow path directly on terrain + vertical altitude drop tether at aircraft position
+      const groundShadowD = maxLiftPx > 2 ? projectToD(map, activeCoords, is3DGlobe) : '';
+      svgGroundShadowRef.current?.setAttribute('d', groundShadowD);
+
+      if (svgPlaneDropRef.current && svgPlaneShadowDotRef.current) {
+        if (planeLiftPx > 3 && Number.isFinite(ptA.x) && Number.isFinite(ptA.y)) {
+          svgPlaneDropRef.current.setAttribute('x1', ptA.x.toFixed(1));
+          svgPlaneDropRef.current.setAttribute('y1', (ptA.y - planeLiftPx).toFixed(1));
+          svgPlaneDropRef.current.setAttribute('x2', ptA.x.toFixed(1));
+          svgPlaneDropRef.current.setAttribute('y2', ptA.y.toFixed(1));
+          svgPlaneDropRef.current.setAttribute('opacity', '0.45');
+
+          svgPlaneShadowDotRef.current.setAttribute('cx', ptA.x.toFixed(1));
+          svgPlaneShadowDotRef.current.setAttribute('cy', ptA.y.toFixed(1));
+          svgPlaneShadowDotRef.current.setAttribute('opacity', '0.55');
+        } else {
+          svgPlaneDropRef.current.setAttribute('opacity', '0');
+          svgPlaneShadowDotRef.current.setAttribute('opacity', '0');
+        }
+      }
+
+      const aheadD = projectToD(map, aheadCoords, is3DGlobe, aheadLift);
+      const flownD = projectToD(map, flownCoords, is3DGlobe, flownLift);
 
       if (svgAltGradRef.current && activeCoords.length >= 2) {
         const startPt = map.project(activeCoords[0]);
@@ -841,6 +930,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     const handleUserInteractStart = (e: { originalEvent?: unknown }) => {
       if (e.originalEvent) {
+        if (orbitRafRef.current !== null) {
+          cancelAnimationFrame(orbitRafRef.current);
+          orbitRafRef.current = null;
+        }
         isProgrammaticMoveRef.current = false;
         onUserPanRef.current();
       }
@@ -868,7 +961,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
           `&ggscoord=${center.lat.toFixed(4)}|${center.lng.toFixed(4)}` +
           `&ggsradius=10000&ggslimit=22&prop=coordinates|extracts|pageimages` +
-          `&exintro=1&explaintext=1&exsentences=1&piprop=thumbnail&pithumbsize=240&format=json&origin=*`;
+          `&exintro=1&explaintext=1&exsentences=1&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
         const res = await fetch(url);
         if (!res.ok) return;
         const json = (await res.json()) as {
@@ -920,18 +1013,43 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
         for (const m of exploreMarkersRef.current) m.remove();
         exploreMarkersRef.current = items.map((item) => {
+          // Plain MapLibre root (never put CSS transition/scale on the Marker root element)
+          const root = document.createElement('div');
+          root.style.zIndex = '15';
+
+          // Generous 32px hit area for effortless mobile tap & desktop hover/click
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.title = item.title;
           btn.setAttribute('aria-label', `Explore ${item.title}`);
           btn.className =
-            'w-3 h-3 rounded-full bg-[#CBD5E1]/75 hover:bg-white border border-black/80 shadow-md hover:scale-150 transition-transform cursor-pointer';
-          btn.style.zIndex = '4';
+            'group relative w-8 h-8 flex items-center justify-center cursor-pointer touch-manipulation focus:outline-none';
+
+          const dot = document.createElement('span');
+          dot.className =
+            'w-2.5 h-2.5 rounded-full bg-[#CBD5E1]/85 group-hover:bg-white border border-black/85 shadow-[0_1px_6px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover:scale-150 group-active:scale-125';
+
+          // Desktop hover tooltip showing full POI name right above the dot
+          const tip = document.createElement('span');
+          tip.textContent = item.title;
+          tip.className =
+            'hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-[calc(100%-2px)] left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md bg-[#0B0F17]/95 border border-white/20 text-white text-[10.5px] font-semibold whitespace-nowrap shadow-[0_4px_14px_rgba(0,0,0,0.85)]';
+
+          btn.appendChild(dot);
+          btn.appendChild(tip);
+          root.appendChild(btn);
+
+          btn.addEventListener('mouseenter', () => {
+            root.style.zIndex = '28';
+          });
+          btn.addEventListener('mouseleave', () => {
+            root.style.zIndex = '15';
+          });
           btn.addEventListener('click', (ev) => {
             ev.stopPropagation();
             onSelectExplorePoiRef.current?.(item);
           });
-          return new Marker({ element: btn, anchor: 'center' })
+
+          return new Marker({ element: root, anchor: 'center' })
             .setLngLat([item.lon, item.lat])
             .addTo(map);
         });
@@ -1002,6 +1120,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       handleLoad();
     }
     const readyFallbackTimer = window.setTimeout(handleLoad, 600);
+    const initialExploreTimer = window.setTimeout(() => {
+      fetchExploreGreyDots();
+    }, 1100);
     map.on('render', redrawSvgRoutes);
     map.on('move', redrawSvgRoutes);
     map.on('zoom', handleZoom);
@@ -1016,6 +1137,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     return () => {
       window.clearTimeout(readyFallbackTimer);
+      window.clearTimeout(initialExploreTimer);
       setMapReady(false);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       map.off('style.load', handleLoad);
@@ -1312,96 +1434,97 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     redrawSvgRoutes();
   }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct, planeLabelMode, redrawSvgRoutes]);
 
-  // Manage Origin / Destination Airport markers
+  // Manage Origin / Destination Airport Code Pills (screen-locked directly to exact SVG route endpoints)
   useEffect(() => {
     const map = mapRef.current;
+    const overlay = airportOverlayRef.current;
     for (const m of airportMarkersRef.current) m.remove();
     airportMarkersRef.current = [];
-    if (!map || !mapReady) return;
+    airportDomItemsRef.current = [];
+    if (overlay) {
+      overlay.innerHTML = '';
+    }
+    if (!map || !mapReady || !overlay) return;
 
+    const airportsToRender: Array<{ apt: AirportInfo; fallbackFlight?: FlightRecord }> = [];
     if (!activeFlight) {
       const seenIata = new Set<string>();
-      const markers: Marker[] = [];
       for (const f of flights) {
         for (const apt of [f.origin, f.destination]) {
           if (seenIata.has(apt.iata)) continue;
           seenIata.add(apt.iata);
-
-          const el = document.createElement('button');
-          el.type = 'button';
-          el.setAttribute('aria-label', `Inspect ${apt.iata} (${apt.name})`);
-          el.className =
-            'inline-flex items-center px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg hover:scale-105 transition cursor-pointer whitespace-nowrap';
-          el.textContent = apt.iata;
-
-          el.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            if (onSelectAirportRef.current) {
-              onUserPanRef.current();
-              onSelectAirportRef.current(apt);
-              isProgrammaticMoveRef.current = true;
-              map.flyTo({
-                center: [apt.lon, apt.lat],
-                zoom: 13.2,
-                pitch: modeRef.current === '3d' ? 50 : 0,
-                duration: 850,
-                essential: true,
-              });
-            } else {
-              onSelectFlightRef.current(f);
-            }
-          });
-          markers.push(
-            new Marker({ element: el, anchor: 'center' })
-              .setLngLat([apt.lon, apt.lat])
-              .addTo(map)
-          );
+          airportsToRender.push({ apt, fallbackFlight: f });
         }
       }
-      airportMarkersRef.current = markers;
-      return;
+    } else {
+      airportsToRender.push({ apt: activeFlight.origin });
+      if (activeFlight.destination.iata !== activeFlight.origin.iata) {
+        airportsToRender.push({ apt: activeFlight.destination });
+      }
     }
 
-    airportMarkersRef.current = [
-      { apt: activeFlight.origin, isDest: false },
-      { apt: activeFlight.destination, isDest: true },
-    ].map(({ apt }) => {
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.setAttribute('aria-label', `Inspect ${apt.iata} (${apt.name}) live weather & METAR`);
-      el.className = 'flex items-center gap-1.5 cursor-pointer select-none group';
+    const items: Array<{ apt: AirportInfo; el: HTMLButtonElement }> = [];
+    for (const { apt, fallbackFlight } of airportsToRender) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', `Inspect ${apt.iata} (${apt.name})`);
+      // Generous invisible touch padding around the centered white pill; NO transition on transform!
+      btn.className =
+        'group absolute top-0 left-0 pointer-events-auto p-2 cursor-pointer select-none touch-manipulation focus:outline-none';
+      btn.style.willChange = 'transform';
 
-      const dot = document.createElement('span');
-      dot.className = 'w-2.5 h-2.5 rounded-full bg-black border-2 border-white shadow-md shrink-0';
+      const pill = document.createElement('span');
+      pill.className =
+        'inline-flex items-center px-2.5 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold tracking-tight shadow-[0_3px_12px_rgba(0,0,0,0.72)] ring-1 ring-black/20 transition-transform duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight';
+      pill.textContent = apt.iata;
 
-      const badge = document.createElement('span');
-      badge.className =
-        'px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg leading-tight whitespace-nowrap group-hover:scale-105 transition-transform';
-      badge.textContent = apt.iata;
+      // Desktop hover airport full name tooltip
+      const tip = document.createElement('span');
+      tip.textContent = `${apt.name} · ${apt.city}`;
+      tip.className =
+        'hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-[calc(100%-2px)] left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md bg-[#0B0F17]/95 border border-white/20 text-white text-[10px] font-semibold whitespace-nowrap shadow-[0_4px_14px_rgba(0,0,0,0.85)]';
 
-      el.appendChild(dot);
-      el.appendChild(badge);
-      el.addEventListener('click', (ev) => {
+      btn.appendChild(pill);
+      btn.appendChild(tip);
+
+      btn.addEventListener('mouseenter', () => {
+        btn.style.zIndex = '28';
+      });
+      btn.addEventListener('mouseleave', () => {
+        btn.style.zIndex = '';
+      });
+      btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        onUserPanRef.current();
-        onSelectAirportRef.current?.(apt);
-        // Smoothly zoom into the airport to reveal crisp vector runways & taxiways
-        isProgrammaticMoveRef.current = true;
-        map.flyTo({
-          center: [apt.lon, apt.lat],
-          zoom: 13.4,
-          pitch: modeRef.current === '3d' ? 52 : 0,
-          duration: 850,
-          essential: true,
-        });
+        if (onSelectAirportRef.current) {
+          onUserPanRef.current();
+          onSelectAirportRef.current(apt);
+          isProgrammaticMoveRef.current = true;
+          map.flyTo({
+            center: [apt.lon, apt.lat],
+            zoom: 13.4,
+            pitch: modeRef.current === '3d' ? 50 : 0,
+            duration: 820,
+            essential: true,
+          });
+        } else if (fallbackFlight) {
+          onSelectFlightRef.current(fallbackFlight);
+        }
       });
 
-      return new Marker({ element: el, anchor: 'left' })
-        .setLngLat([apt.lon, apt.lat])
-        .setOffset([-5, 0])
-        .addTo(map);
-    });
-  }, [mapReady, activeFlight, flights]);
+      overlay.appendChild(btn);
+      items.push({ apt, el: btn });
+    }
+
+    airportDomItemsRef.current = items;
+    redrawSvgRoutes();
+
+    return () => {
+      airportDomItemsRef.current = [];
+      if (overlay) {
+        overlay.innerHTML = '';
+      }
+    };
+  }, [mapReady, activeFlight, flights, redrawSvgRoutes]);
 
   // Build POI DOM markers once per activeFlight (fast scrubber performance)
   useEffect(() => {
@@ -1415,17 +1538,27 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     for (const poi of activeFlight.pois) {
       const container = document.createElement('div');
       container.className =
-        'flex flex-col items-center cursor-pointer select-none transition-opacity duration-150';
+        'group flex flex-col items-center cursor-pointer select-none touch-manipulation transition-opacity duration-150';
 
       const label = document.createElement('div');
       label.textContent = poi.name;
 
+      const pinHit = document.createElement('div');
+      pinHit.className = 'p-1.5 -m-1.5 flex items-center justify-center';
+
       const pin = document.createElement('div');
-      pin.className = 'rounded-full border border-black shadow-md transition-all';
+      pin.className = 'rounded-full border border-black shadow-md transition-transform duration-150 group-hover:scale-125';
 
+      pinHit.appendChild(pin);
       container.appendChild(label);
-      container.appendChild(pin);
+      container.appendChild(pinHit);
 
+      container.addEventListener('mouseenter', () => {
+        container.style.zIndex = '26';
+      });
+      container.addEventListener('mouseleave', () => {
+        container.style.zIndex = container.dataset.baseZ || '5';
+      });
       container.addEventListener('click', (ev) => {
         ev.stopPropagation();
         onUserPanRef.current();
@@ -1496,17 +1629,21 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : isUsersSide
         ? '0.96'
         : '0.38';
-      container.style.zIndex = isSelected
+      const baseZ = isSelected
         ? '20'
         : isNearby
         ? '14'
         : isHighlightedNight
         ? '9'
         : '5';
+      container.dataset.baseZ = baseZ;
+      container.style.zIndex = baseZ;
 
       const showLabel = isSelected || isNearby || isZoomedForLabels;
-      label.style.display = showLabel ? 'block' : 'none';
-      label.className = `mb-1 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shadow-md ${
+      label.style.display = '';
+      label.className = `mb-1 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shadow-md transition-opacity duration-150 ${
+        showLabel ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none sm:group-hover:opacity-100'
+      } ${
         isSelected
           ? 'bg-white text-black'
           : isNearby
@@ -1607,9 +1744,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     });
   }, [mapReady, activeFlight, tracksById, focusPlaneNonce]);
 
-  // Focus camera smoothly when POI is selected from Timeline/sheet
+  // Focus camera smoothly when POI is selected + 30° Cinematic 3D Landmark Orbit!
   useEffect(() => {
     const map = mapRef.current;
+    if (orbitRafRef.current !== null) {
+      cancelAnimationFrame(orbitRafRef.current);
+      orbitRafRef.current = null;
+    }
     if (!map || !mapReady || !activeFlight) {
       lastFocusedPoiRef.current = selectedPoiId;
       return;
@@ -1624,7 +1765,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       isProgrammaticMoveRef.current = true;
       map.flyTo({
         center: [apt.lon, apt.lat],
-        zoom: Math.max(map.getZoom(), 11),
+        zoom: Math.max(map.getZoom(), 11.4),
         pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 56 : 0,
         duration: 720,
         essential: true,
@@ -1634,15 +1775,52 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const poi = activeFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 
+    const targetZoom = Math.max(map.getZoom(), 11.2);
+    const targetPitch = modeRef.current === '3d' && !terrainUnavailableRef.current ? 60 : 0;
+    const startBearing = map.getBearing();
+
     isProgrammaticMoveRef.current = true;
     map.flyTo({
       center: [poi.lon, poi.lat],
-      zoom: Math.max(map.getZoom(), 9.8),
-      pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 56 : 0,
-      duration: 720,
+      zoom: targetZoom,
+      pitch: targetPitch,
+      duration: 760,
       essential: true,
     });
-  }, [mapReady, activeFlight, selectedPoiId]);
+
+    // In 3D mode (outside manual 3D window camera), gently orbit 30° around the landmark's peak/terrain
+    if (modeRef.current === '3d' && !terrainUnavailableRef.current && !windowViewSide) {
+      const orbitDelay = window.setTimeout(() => {
+        if (lastFocusedPoiRef.current !== selectedPoiId) return;
+        const orbitStart = performance.now();
+        const orbitDurationMs = 4200;
+        const stepOrbit = (now: number) => {
+          const t = Math.min(1, (now - orbitStart) / orbitDurationMs);
+          // Smooth ease-in-out sine curve through 30° around the peak
+          const eased = 0.5 - 0.5 * Math.cos(t * Math.PI);
+          isProgrammaticMoveRef.current = true;
+          map.jumpTo({
+            center: [poi.lon, poi.lat],
+            bearing: startBearing + eased * 30,
+          });
+          if (t < 1) {
+            orbitRafRef.current = requestAnimationFrame(stepOrbit);
+          } else {
+            orbitRafRef.current = null;
+          }
+        };
+        orbitRafRef.current = requestAnimationFrame(stepOrbit);
+      }, 780);
+
+      return () => {
+        window.clearTimeout(orbitDelay);
+        if (orbitRafRef.current !== null) {
+          cancelAnimationFrame(orbitRafRef.current);
+          orbitRafRef.current = null;
+        }
+      };
+    }
+  }, [mapReady, activeFlight, selectedPoiId, windowViewSide]);
 
   // InboundAir-style Atmospheric 3D Sky + Horizon Fog + Zoom-Adaptive Terrain Performance
   useEffect(() => {
@@ -1986,7 +2164,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     <div className="relative w-full h-full earth-starfield-bg">
       <div ref={containerRef} className="w-full h-full" />
       <svg
-        className="absolute inset-0 w-full h-full pointer-events-none z-[5]"
+        className="absolute inset-0 w-full h-full pointer-events-none z-[4]"
         aria-hidden="true"
       >
         <defs>
@@ -2033,6 +2211,31 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeDasharray="5 6"
           opacity="0.82"
         />
+        {/* Elevated 3D Flight Path Ground Shadow & Altitude Drop Tether */}
+        <path
+          ref={svgGroundShadowRef}
+          fill="none"
+          stroke="rgba(0, 0, 0, 0.55)"
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          filter="url(#wsRouteGlow)"
+        />
+        <line
+          ref={svgPlaneDropRef}
+          stroke="rgba(255, 255, 255, 0.7)"
+          strokeWidth="1.2"
+          strokeDasharray="2 2.5"
+          opacity="0"
+        />
+        <circle
+          ref={svgPlaneShadowDotRef}
+          r="3.2"
+          fill="rgba(0, 0, 0, 0.72)"
+          stroke="rgba(255, 255, 255, 0.35)"
+          strokeWidth="0.8"
+          opacity="0"
+        />
         {/* Active flight dotted white/light-grey planned ahead path */}
         <path
           ref={svgAheadCasingRef}
@@ -2072,6 +2275,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeLinejoin="round"
         />
       </svg>
+      {/* Screen-locked Airport Code Pills aligned 1:1 with SVG flight endpoints */}
+      <div
+        ref={airportOverlayRef}
+        className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-[14]"
+      />
     </div>
   );
 };

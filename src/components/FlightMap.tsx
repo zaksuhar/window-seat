@@ -21,13 +21,12 @@ import {
   Moon,
   ChevronUp,
   ChevronDown,
-  Radar,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
 import type { Camera3DMode, ExploreMapPoi } from './EarthHybridMap';
-import { fetchNearbyLivePlanes, type NearbyAircraft } from '../utils/liveTelemetry';
+import type { NearbyAircraft } from '../utils/liveTelemetry';
 import { loadCachedTopology } from '../utils/offlineStorage';
 import {
   buildFlightTrackCoords,
@@ -153,11 +152,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [focusPlaneNonce, setFocusPlaneNonce] = useState<number>(0);
   const [zoomRequest, setZoomRequest] = useState<{ delta: number; nonce: number } | null>(null);
   const [showMapMenu, setShowMapMenu] = useState<boolean>(false);
-  const [showMapInfo, setShowMapInfo] = useState<boolean>(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(false);
-  const [qualityMode, setQualityMode] = useState<'eco' | 'auto' | 'high'>('auto');
-  const [showNearbyPlanes, setShowNearbyPlanes] = useState<boolean>(false);
-  const [nearbyPlanes, setNearbyPlanes] = useState<NearbyAircraft[]>([]);
   const [userLocationRequest, setUserLocationRequest] = useState<{
     lat: number;
     lon: number;
@@ -180,33 +175,6 @@ export const FlightMap: React.FC<FlightMapProps> = ({
       setSatelliteEnabled(true);
     }
   }, [windowViewSide, isOffline, webglFailed]);
-
-  // Fetch optional nearby live planes (adsb.lol, OFF by default)
-  useEffect(() => {
-    if (!showNearbyPlanes || isOffline) {
-      setNearbyPlanes([]);
-      return;
-    }
-    let cancelled = false;
-    const refLat = activeFlight
-      ? activeFlight.origin.lat + (activeFlight.destination.lat - activeFlight.origin.lat) * (flightProgressPct / 100)
-      : flights[0]?.origin.lat ?? 20.6;
-    const refLon = activeFlight
-      ? activeFlight.origin.lon + (activeFlight.destination.lon - activeFlight.origin.lon) * (flightProgressPct / 100)
-      : flights[0]?.origin.lon ?? -156.5;
-
-    const load = () => {
-      fetchNearbyLivePlanes(refLat, refLon, 250, isOffline).then((list) => {
-        if (!cancelled) setNearbyPlanes(list);
-      });
-    };
-    load();
-    const timer = window.setInterval(load, 20_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [showNearbyPlanes, isOffline, activeFlight?.id]);
 
   const useMapLibreGlobe = !isOffline && !webglFailed;
   const showEarthHybrid = satelliteEnabled && useMapLibreGlobe;
@@ -1178,8 +1146,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               }}
               poiVisibilityById={poiVisibilityById}
               windowViewSide={windowViewSide}
-              qualityMode={qualityMode}
-              nearbyPlanes={showNearbyPlanes ? nearbyPlanes : []}
+              qualityMode="high"
+              nearbyPlanes={[]}
               onSelectNearbyPlane={onSelectNearbyPlane}
               userLocationRequest={userLocationRequest}
             />
@@ -1213,15 +1181,12 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               <div className="w-56 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-white text-xs">
-                    {isMobileExpanded ? 'Controls & Map' : 'Map Layers'}
+                    {isMobileExpanded ? 'Controls & Data' : 'Data Providers'}
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      setShowMapInfo(false);
-                    }}
-                    aria-label="Close map menu"
+                    onClick={() => setShowMapMenu(false)}
+                    aria-label="Close info menu"
                     className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/60"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1324,76 +1289,22 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   </>
                 )}
 
-                {/* InboundAir-style 3D Quality Selector (Eco / Auto / High) */}
-                <div className="space-y-1">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                    3D Quality
-                  </div>
-                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-white/[0.05] border border-white/[0.08]">
-                    {(['eco', 'auto', 'high'] as const).map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => setQualityMode(q)}
-                        className={`py-1 rounded-lg text-[10.5px] font-semibold capitalize transition ${
-                          qualityMode === q
-                            ? 'bg-white/20 text-white'
-                            : 'text-white/55 hover:text-white'
-                        }`}
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Optional Nearby Live Planes (adsb.lol, OFF by default) */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isOffline) {
-                      onShowHint?.('Offline Mode', 'Connect to Wi-Fi to view live nearby planes.');
-                      return;
-                    }
-                    setShowNearbyPlanes((v) => !v);
-                  }}
-                  className={`w-full py-2 px-2.5 rounded-xl border flex items-center justify-between gap-2 transition ${
-                    showNearbyPlanes
-                      ? 'bg-white/18 border-white/25 text-white'
-                      : 'bg-white/[0.05] border-white/[0.08] text-white/75 hover:bg-white/[0.1]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 font-medium">
-                    <Radar className="w-3.5 h-3.5" />
-                    Nearby Live Planes
-                  </span>
-                  <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded-full bg-white/10">
-                    {showNearbyPlanes ? (nearbyPlanes.length > 0 ? `${nearbyPlanes.length} ON` : 'ON') : 'OFF'}
-                  </span>
-                </button>
-
-                {/* Data Providers Info Toggle */}
-                <div className="pt-1 border-t border-white/10">
-                  <button
-                    type="button"
-                    onClick={() => setShowMapInfo((v) => !v)}
-                    className="w-full flex items-center justify-between text-[10.5px] text-white/65 hover:text-white py-0.5 transition"
-                  >
-                    <span className="flex items-center gap-1.5">
+                {/* Always-visible clean Data Providers list */}
+                <div className={isMobileExpanded ? 'pt-2 border-t border-white/10' : ''}>
+                  {isMobileExpanded && (
+                    <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-white/75 mb-1.5">
                       <Info className="w-3.5 h-3.5" />
-                      Data Providers
-                    </span>
-                    <span>{showMapInfo ? 'Hide' : 'Show'}</span>
-                  </button>
-                  {showMapInfo && (
-                    <div className="mt-1.5 text-[10px] leading-relaxed text-white/60 space-y-0.5">
-                      <div>Map: Esri Dark Gray &amp; World Imagery</div>
-                      <div>3D Terrain: AWS Terrarium DEM</div>
-                      <div>Weather &amp; Aurora: Open-Meteo · NOAA</div>
-                      <div>Landmarks: Wikipedia GeoSearch</div>
-                      <div>Live Flight: adsb.lol Community ADS-B</div>
+                      <span>Data Providers</span>
                     </div>
                   )}
+                  <div className="text-[10.5px] leading-relaxed text-white/65 space-y-1">
+                    <div><span className="text-white/90 font-medium">Map:</span> Esri World Imagery &amp; Dark Gray</div>
+                    <div><span className="text-white/90 font-medium">3D Terrain:</span> AWS Terrarium DEM</div>
+                    <div><span className="text-white/90 font-medium">Vectors:</span> OpenFreeMap Planet</div>
+                    <div><span className="text-white/90 font-medium">Weather:</span> Open-Meteo · NOAA METAR</div>
+                    <div><span className="text-white/90 font-medium">Landmarks:</span> Wikipedia &amp; Wikimedia</div>
+                    <div><span className="text-white/90 font-medium">Live Flight:</span> adsb.lol · Airplanes.live</div>
+                  </div>
                 </div>
               </div>
             )}
@@ -1551,20 +1462,20 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     {mode === '3d' ? '3D' : '2D'}
                   </button>
 
-                  {/* 7. Layers (Nearby Live Planes + Data Providers Info) */}
+                  {/* 7. Info (Data Providers) */}
                   <button
                     type="button"
                     onClick={() => setShowMapMenu((v) => !v)}
-                    aria-label="Map layers, nearby planes and data providers"
+                    aria-label="Data providers information"
                     aria-expanded={showMapMenu}
-                    title="Map Layers & Data Providers"
+                    title="Data Providers"
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                      showMapMenu || showNearbyPlanes
+                      showMapMenu
                         ? 'bg-white/24 text-white ring-1 ring-white/20'
                         : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Layers className="w-[15px] h-[15px]" />
+                    <Info className="w-[15px] h-[15px]" />
                   </button>
 
                   <div className="w-5 h-px bg-white/15 my-0.5" />

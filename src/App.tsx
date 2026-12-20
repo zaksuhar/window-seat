@@ -2107,9 +2107,15 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination; stacks cleanly below 3D Camera Bar on Desktop) */}
+        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination; NEVER overlays Explore, Airport or 3D-only cards) */}
         <AnimatePresence>
-          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (!windowViewSide || isWideScreen) && !selectedNearbyPlane && !selectedAirport && (() => {
+          {activeFlight &&
+            activeTab === 'detail' &&
+            !isFullMobileSheet &&
+            (!windowViewSide || (isWideScreen && Boolean(selectedPoiId))) &&
+            !selectedNearbyPlane &&
+            !selectedAirport &&
+            !selectedExplorePoi && (() => {
             const stopIds: string[] = [
               '__origin__',
               ...activeFlight.pois.map((p) => p.id),
@@ -2372,7 +2378,7 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
               <img
-                src={expandedPhoto.url.replace(/\/\d+px-/, '/720px-')}
+                src={expandedPhoto.url}
                 alt={expandedPhoto.title}
                 decoding="async"
                 className="w-full max-h-[65dvh] object-cover bg-black"
