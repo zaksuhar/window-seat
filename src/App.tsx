@@ -84,6 +84,11 @@ import {
   mergeLivePois,
   optimizeFlightOverviewLive,
 } from './utils/liveRouteIntelligence';
+import {
+  findTerrainOccludedPoiIds,
+  predictWindDrivenApproach,
+  type WindApproachPrediction,
+} from './utils/aerialPhysics';
 import { WindowSeatLogo } from './components/WindowSeatLogo';
 import type { Camera3DMode } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
@@ -194,6 +199,9 @@ export default function App() {
   );
   const [routeWeatherByFlight, setRouteWeatherByFlight] = useState<
     Record<string, RouteWeatherReport>
+  >({});
+  const [windApproachByFlight, setWindApproachByFlight] = useState<
+    Record<string, WindApproachPrediction | null>
   >({});
 
   const triggeredPoisRef = useRef<Set<string>>(new Set());
@@ -386,11 +394,29 @@ export default function App() {
       shouldDiscoverWiki
         ? discoverLiveCorridorPois(flightSnapshot, effectivelyOffline)
         : Promise.resolve([]),
-    ]).then(([report, liveWikiPois]) => {
+      fetchAirportMetar(
+        flightSnapshot.destination.iata,
+        flightSnapshot.destination.lat,
+        flightSnapshot.destination.lon,
+        30,
+        16093,
+        effectivelyOffline
+      ),
+    ]).then(async ([report, liveWikiPois, destMetar]) => {
       if (cancelled) return;
       setRouteWeatherByFlight((prev) => ({
         ...prev,
         [flightSnapshot.id]: report,
+      }));
+
+      const windPred = predictWindDrivenApproach(
+        flightSnapshot.destination.iata,
+        destMetar.windDirDeg,
+        destMetar.windSpeedKt
+      );
+      setWindApproachByFlight((prev) => ({
+        ...prev,
+        [flightSnapshot.id]: windPred,
       }));
 
       if (effectivelyOffline || liveOptimizedFlightsRef.current.has(flightSnapshot.id)) {
@@ -398,7 +424,34 @@ export default function App() {
       }
       liveOptimizedFlightsRef.current.add(flightSnapshot.id);
 
-      const mergedPois = mergeLivePois(flightSnapshot.pois, liveWikiPois);
+      let mergedPois = mergeLivePois(flightSnapshot.pois, liveWikiPois);
+
+      // True Terrain-Ridge Line-of-Sight Raycasting (Open-Meteo Elevation API)
+      const occludedIds = await findTerrainOccludedPoiIds(
+        flightSnapshot,
+        mergedPois,
+        effectivelyOffline
+      );
+      if (cancelled) return;
+      if (occludedIds.size > 0) {
+        const filtered = mergedPois.filter((p) => !occludedIds.has(p.id));
+        if (filtered.length >= 2) {
+          mergedPois = filtered;
+        }
+      }
+
+      // Live Wind-Driven Approach Side Flipping (e.g., HNL Kona winds flipping Diamond Head L/R)
+      if (windPred?.didFlipFromDefault) {
+        mergedPois = mergedPois.map((p) =>
+          p.progressPct >= 86
+            ? {
+                ...p,
+                side: windPred.preferredArrivalSide,
+              }
+            : p
+        );
+      }
+
       const liveOverview = optimizeFlightOverviewLive(
         flightSnapshot,
         mergedPois,
@@ -1347,6 +1400,7 @@ export default function App() {
                   followPlane={followPlane}
                   selectedPoiId={selectedPoiId}
                   routeWeather={activeRouteWeather}
+                  windApproach={windApproachByFlight[activeFlight.id] ?? null}
                   sunPreference={sunPreference}
                   auroraForecast={auroraForecast}
                   isOffline={effectivelyOffline}

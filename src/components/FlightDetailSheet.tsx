@@ -47,6 +47,10 @@ import {
   type RouteWeatherReport,
 } from '../utils/visibility';
 import type { AuroraForecast } from '../utils/liveTelemetry';
+import {
+  computePoiViewingGeometry,
+  type WindApproachPrediction,
+} from '../utils/aerialPhysics';
 import { AirlineEmblem } from './AirlineEmblem';
 import { AircraftLiveryRender } from './AircraftLiveryRender';
 import { CabinSunDial } from './CabinSunDial';
@@ -71,6 +75,7 @@ interface FlightDetailSheetProps {
   followPlane: boolean;
   selectedPoiId: string | null;
   routeWeather: RouteWeatherReport;
+  windApproach?: WindApproachPrediction | null;
   sunPreference: 'shade' | 'sun';
   auroraForecast: AuroraForecast;
   isOffline: boolean;
@@ -234,6 +239,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   followPlane,
   selectedPoiId,
   routeWeather,
+  windApproach = null,
   sunPreference,
   auroraForecast,
   isOffline,
@@ -618,6 +624,25 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <p className="text-[11.5px] text-white/75 leading-relaxed">
                 {flight.aiOverview.leftSideSummary}
               </p>
+              {(() => {
+                const leftSights = flight.pois
+                  .filter((p) => p.side === 'LEFT' || p.side === 'BOTH')
+                  .slice(0, 3);
+                if (leftSights.length === 0) return null;
+                return (
+                  <ul className="mt-auto pt-1.5 border-t border-white/[0.07] space-y-1">
+                    {leftSights.map((p) => (
+                      <li
+                        key={p.id}
+                        className="flex items-start gap-1.5 text-[10.5px] text-white/65 leading-snug"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] shrink-0 mt-1" />
+                        <span>{p.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()}
             </button>
 
             {/* Right Side Card */}
@@ -664,6 +689,25 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <p className="text-[11.5px] text-white/75 leading-relaxed">
                 {flight.aiOverview.rightSideSummary}
               </p>
+              {(() => {
+                const rightSights = flight.pois
+                  .filter((p) => p.side === 'RIGHT' || p.side === 'BOTH')
+                  .slice(0, 3);
+                if (rightSights.length === 0) return null;
+                return (
+                  <ul className="mt-auto pt-1.5 border-t border-white/[0.07] space-y-1">
+                    {rightSights.map((p) => (
+                      <li
+                        key={p.id}
+                        className="flex items-start gap-1.5 text-[10.5px] text-white/65 leading-snug"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A] shrink-0 mt-1" />
+                        <span>{p.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()}
             </button>
           </div>
         </section>
@@ -1120,10 +1164,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       <p className="text-xs text-white/85 leading-relaxed">
                         {poi.summary}
                       </p>
-                      <p className="text-[11px] text-white/55 leading-snug flex items-start gap-1">
-                        <Camera className="w-3 h-3 text-white/60 shrink-0 mt-0.5" />
-                        <span>{poi.photographyTip}</span>
-                      </p>
+                      {(() => {
+                        const geom = computePoiViewingGeometry(flight, poi);
+                        return (
+                          <div className="text-[10.5px] text-white/60 leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-0.5">
+                            <Camera className="w-3 h-3 text-white/55 shrink-0" />
+                            <span className="font-medium text-white/75">{geom.angleLabel}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{geom.lightingTag}</span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -1293,7 +1344,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     : 'Partly Cloudy'}
                 </div>
                 <div className="text-[10px] text-white/55 font-mono-tabular leading-snug">
-                  {routeWeather.destination.cloudCoverPct}% cld · {Math.round(routeWeather.destination.visibilityMeters / 1609)} mi
+                  {windApproach
+                    ? windApproach.runwayLabel.split(' (')[0]
+                    : `${routeWeather.destination.cloudCoverPct}% cld · ${Math.round(routeWeather.destination.visibilityMeters / 1609)} mi`}
                 </div>
               </div>
             </div>

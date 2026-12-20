@@ -24,6 +24,8 @@ export interface AirportMetarReport {
   flightCategory: 'VFR' | 'MVFR' | 'IFR' | 'LIFR';
   ceilingLabel: string;
   windLabel: string;
+  windDirDeg: number | null;
+  windSpeedKt: number | null;
   visibilityMiles: number;
   tempC: number | null;
   rawOb?: string;
@@ -330,6 +332,8 @@ export async function fetchAirportMetar(
         ? `Scattered (${fallbackCloudPct}% clouds)`
         : `Broken (${fallbackCloudPct}% clouds)`,
     windLabel: 'Variable · Light',
+    windDirDeg: null,
+    windSpeedKt: null,
     visibilityMiles: fallbackVisMi,
     tempC: null,
     source: 'open-meteo-fallback',
@@ -385,6 +389,8 @@ export async function fetchAirportMetar(
           flightCategory,
           ceilingLabel,
           windLabel,
+          windDirDeg: typeof m.wdir === 'number' ? m.wdir : null,
+          windSpeedKt: typeof m.wspd === 'number' ? m.wspd : null,
           visibilityMiles: Math.round(visNum),
           tempC: typeof m.temp === 'number' ? Math.round(m.temp) : null,
           rawOb: m.rawOb,
@@ -428,6 +434,8 @@ export async function fetchAirportMetar(
           ceilingLabel:
             cld <= 20 ? 'Clear (CLR)' : cld <= 55 ? `Scattered (${cld}%)` : `Broken (${cld}%)`,
           windLabel: wspd > 0 ? `${String(wdir).padStart(3, '0')}° at ${wspd} kt` : 'Calm',
+          windDirDeg: wspd > 0 ? wdir : null,
+          windSpeedKt: wspd,
           visibilityMiles: fallbackVisMi,
           tempC: typeof cur.temperature_2m === 'number' ? Math.round(cur.temperature_2m) : null,
           source: 'open-meteo-fallback',
