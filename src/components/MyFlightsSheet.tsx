@@ -296,31 +296,53 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                       </span>
                     </div>
 
-                    {/* Neutral Seat Status / Pre-Takeoff Button */}
-                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                    {/* Seat Number & POI Sight Count Row */}
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                       {seatConfirmed ? (
-                        <div className="flex items-center gap-2 text-xs text-[#8E8E93]">
-                          <span className="inline-flex items-center gap-1 text-[#0A84FF] font-medium">
-                            <Armchair className="w-3.5 h-3.5" />
-                            Seat {flight.seat!.code} ({flight.seat!.side === 'LEFT' ? 'Left' : 'Right'})
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-white/60">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onQuickSelectSeat(flight);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/15 text-white font-semibold transition"
+                          >
+                            <Armchair className="w-3.5 h-3.5 text-[#38BDF8]" />
+                            <span>
+                              Seat {flight.seat!.code} ({flight.seat!.side === 'LEFT' ? 'L' : 'R'})
+                            </span>
+                          </button>
+                          <span className="text-white/75 font-medium tabular-nums">
+                            {
+                              flight.pois.filter(
+                                (p) => p.side === flight.seat!.side || p.side === 'BOTH'
+                              ).length
+                            }{' '}
+                            sights
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="text-slate-300">
-                            Best: {recSide === 'LEFT' ? 'Left' : 'Right'} ({recScore.toFixed(1)})
+                          <span className="text-white/50">
+                            Best {recSide === 'LEFT' ? 'L' : 'R'} ({recScore.toFixed(1)})
                           </span>
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onQuickSelectSeat(flight);
-                          }}
-                          className="min-h-[38px] px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/12 text-white/90 text-xs font-semibold flex items-center gap-1.5 transition"
-                        >
-                          <Armchair className="w-3.5 h-3.5 text-white/75" />
-                          <span>Pick Seat</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onQuickSelectSeat(flight);
+                            }}
+                            className="min-h-[34px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/12 text-white/90 text-xs font-semibold flex items-center gap-1.5 transition"
+                          >
+                            <Armchair className="w-3.5 h-3.5 text-white/75" />
+                            <span>Pick Seat</span>
+                          </button>
+                          <span className="text-xs text-white/55 tabular-nums">
+                            Best: <span className="text-white/85 font-semibold">{recSide === 'LEFT' ? 'Left' : 'Right'}</span> · {flight.pois.length} {flight.pois.length === 1 ? 'sight' : 'sights'}
+                          </span>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -408,7 +430,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                         {canOpen && <ChevronRight className="w-4 h-4 text-[#636366] shrink-0" />}
                       </div>
 
-                      <div className="mt-1 flex items-center gap-2 text-xs text-white/50 tabular-nums">
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/50 tabular-nums">
                         <span>
                           {entry.originIata}
                           {entry.departureLocalLabel ? ` ${entry.departureLocalLabel}` : ''} →{' '}
@@ -417,6 +439,20 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>{entry.distanceMiles.toLocaleString()} mi</span>
+                        {entry.flightSnapshot?.seat?.code && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-white/75 font-medium">
+                              Seat {entry.flightSnapshot.seat.code}
+                            </span>
+                          </>
+                        )}
+                        {entry.flightSnapshot?.pois && entry.flightSnapshot.pois.length > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{entry.flightSnapshot.pois.length} sights</span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

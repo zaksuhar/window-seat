@@ -17,7 +17,7 @@ interface CabinSunDialProps {
 
 interface SunSample {
   progressPct: number;
-  relAngleDeg: number; // 0 = nose, +90 = right, -90 = left, 180 = tail
+  relAngleDeg: number;
   elevationDeg: number;
   phase: 'day' | 'twilight' | 'night';
 }
@@ -31,7 +31,7 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
     const coords = buildFlightTrackCoords(flight);
     if (coords.length < 2) return [];
     const out: SunSample[] = [];
-    const steps = 16;
+    const steps = 14;
     for (let i = 0; i <= steps; i++) {
       const pct = (i / steps) * 100;
       const { pos, nextPos } = getPlanePosition(coords, pct);
@@ -48,60 +48,43 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
     return out;
   }, [flight]);
 
-  const sleepSideLabel = sunGlare.isFullNight
-    ? 'Either Side (Full Night)'
+  const sleepSideShort = sunGlare.isFullNight
+    ? 'Either'
     : sunGlare.shadeSide === 'LEFT'
     ? 'Left (A)'
     : 'Right (F/K)';
   const sleepSub = sunGlare.isFullNight
-    ? 'Dark cabin all flight · minimal glare'
-    : `Cooler, shaded cabin (${sunGlare.shadeSide === 'LEFT' ? sunGlare.leftSunPct : sunGlare.rightSunPct}% sun)`;
-  const viewSideLabel = recommendedSide === 'LEFT' ? 'Left (A)' : 'Right (F/K)';
+    ? 'Full night · 0% glare'
+    : `${sunGlare.shadeSide === 'LEFT' ? sunGlare.leftSunPct : sunGlare.rightSunPct}% sun · shaded`;
+  const viewSideShort = recommendedSide === 'LEFT' ? 'Left (A)' : 'Right (F/K)';
+  const viewSideCount = flight.pois.filter(
+    (p) => p.side === recommendedSide || p.side === 'BOTH'
+  ).length;
 
   return (
-    <div className="ios-glass-card rounded-[20px] p-3.5 space-y-3">
-      <div className="flex items-center gap-3.5">
-        {/* Top-Down Cabin Sun Compass Dial */}
-        <div className="relative w-[88px] h-[88px] shrink-0">
+    <div className="grid grid-cols-3 gap-2 min-w-0">
+      {/* Mini Box 1: Compact Cabin Sun Dial + Day/Twilight/Night Strip */}
+      <div className="ios-glass-card rounded-[18px] p-2.5 flex flex-col items-center justify-between gap-1.5">
+        <div className="w-[56px] h-[56px]">
           <svg viewBox="0 0 100 100" className="w-full h-full">
             <circle
               cx="50"
               cy="50"
               r="40"
               fill="rgba(255,255,255,0.03)"
-              stroke="rgba(255,255,255,0.12)"
-              strokeWidth="1.2"
+              stroke="rgba(255,255,255,0.14)"
+              strokeWidth="1.4"
             />
-            <circle
-              cx="50"
-              cy="50"
-              r="26"
-              fill="none"
-              stroke="rgba(255,255,255,0.06)"
-              strokeDasharray="2 3"
-              strokeWidth="1"
-            />
-
-            {/* Nose / Tail / L / R Labels */}
-            <text x="50" y="8" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="6.5" fontWeight="600">
-              NOSE
-            </text>
-            <text x="50" y="97" textAnchor="middle" fill="rgba(255,255,255,0.35)" fontSize="6" fontWeight="600">
-              TAIL
-            </text>
-            <text x="5" y="52.5" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="6.5" fontWeight="700">
+            <text x="5" y="53" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="8" fontWeight="700">
               L
             </text>
-            <text x="95" y="52.5" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="6.5" fontWeight="700">
+            <text x="95" y="53" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="8" fontWeight="700">
               R
             </text>
-
-            {/* Sun Path Dots Around Cabin */}
             {samples.map((s, idx) => {
               const rad = ((s.relAngleDeg - 90) * Math.PI) / 180;
-              const radius = 33;
-              const cx = 50 + Math.cos(rad) * radius;
-              const cy = 50 + Math.sin(rad) * radius;
+              const cx = 50 + Math.cos(rad) * 32;
+              const cy = 50 + Math.sin(rad) * 32;
               const isDay = s.phase === 'day';
               const isTwilight = s.phase === 'twilight';
               return (
@@ -109,55 +92,23 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
                   key={idx}
                   cx={cx}
                   cy={cy}
-                  r={isDay ? 2.6 : isTwilight ? 2.4 : 1.7}
+                  r={isDay ? 3 : isTwilight ? 2.8 : 1.9}
                   fill={isDay ? '#FACC15' : isTwilight ? '#FF9F0A' : 'none'}
                   stroke={isDay ? '#FDE047' : isTwilight ? '#FF9F0A' : 'rgba(255,255,255,0.28)'}
-                  strokeWidth={isDay || isTwilight ? 0.6 : 0.9}
-                  opacity={isDay ? 0.95 : isTwilight ? 0.9 : 0.65}
+                  strokeWidth={isDay || isTwilight ? 0.6 : 1}
                 />
               );
             })}
-
-            {/* Center Nose-Up Airplane Silhouette */}
             <path
-              d="M50 36 L52.2 46 L62 51 L62 53.5 L52 51.5 L51.6 58.5 L55.5 61 L55.5 63 L50 61.5 L44.5 63 L44.5 61 L48.4 58.5 L48 51.5 L38 53.5 L38 51 L47.8 46 Z"
+              d="M50 35 L52.3 45.5 L62.5 51 L62.5 53.5 L52 51.5 L51.6 59 L56 61.5 L56 63.5 L50 62 L44 63.5 L44 61.5 L48.4 59 L48 51.5 L37.5 53.5 L37.5 51 L47.7 45.5 Z"
               fill="rgba(255,255,255,0.88)"
             />
           </svg>
         </div>
 
-        {/* Best Side to Sleep vs. Best Side for Views */}
-        <div className="flex-1 min-w-0 space-y-2">
-          <div className="flex items-start gap-2">
-            <Moon className="w-3.5 h-3.5 text-[#A5B4FC] shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold text-white leading-tight">
-                Best to Sleep · {sleepSideLabel}
-              </div>
-              <div className="text-[10.5px] text-white/55 leading-snug mt-0.5">
-                {sleepSub}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-2">
-            <Eye className="w-3.5 h-3.5 text-[#30D158] shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold text-white leading-tight">
-                Best for Views · {viewSideLabel}
-              </div>
-              <div className="text-[10.5px] text-white/55 leading-snug mt-0.5">
-                {flight.pois.length} landmarks · {sunGlare.solarEventLabel}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Daylight / Twilight / Dark Flight Lighting Strip */}
-      {samples.length > 0 && (
-        <div className="space-y-1">
-          <div className="h-2 rounded-full overflow-hidden flex bg-white/[0.06]">
+        {/* Thin Day / Twilight / Night Strip */}
+        <div className="w-full space-y-1">
+          <div className="h-1.5 rounded-full overflow-hidden flex bg-white/[0.06]">
             {samples.map((s, idx) => (
               <div
                 key={idx}
@@ -168,31 +119,48 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
                       ? '#38BDF8'
                       : s.phase === 'twilight'
                       ? '#FF9F0A'
-                      : '#27272A',
+                      : '#3F3F46',
                 }}
               />
             ))}
           </div>
-          <div className="flex items-center justify-between text-[9.5px] text-white/45 font-medium">
-            <span>Takeoff</span>
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
-                Day
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A]" />
-                Twilight
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#52525B]" />
-                Night
-              </span>
-            </div>
-            <span>Landing</span>
+          <div className="text-[9px] text-white/45 text-center truncate">
+            Day / Twilight / Night
           </div>
         </div>
-      )}
+      </div>
+
+      {/* Mini Box 2: Best to Sleep */}
+      <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+            Best to Sleep
+          </span>
+          <Moon className="w-3.5 h-3.5 text-[#A5B4FC] shrink-0" />
+        </div>
+        <div className="text-[12px] font-bold text-white leading-tight truncate">
+          {sleepSideShort}
+        </div>
+        <div className="text-[10px] text-white/55 leading-snug truncate">
+          {sleepSub}
+        </div>
+      </div>
+
+      {/* Mini Box 3: Best for Views */}
+      <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+            Best Views
+          </span>
+          <Eye className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
+        </div>
+        <div className="text-[12px] font-bold text-white leading-tight truncate">
+          {viewSideShort}
+        </div>
+        <div className="text-[10px] text-white/55 leading-snug truncate">
+          {viewSideCount} {viewSideCount === 1 ? 'sight' : 'sights'} · {sunGlare.solarEventLabel}
+        </div>
+      </div>
     </div>
   );
 };

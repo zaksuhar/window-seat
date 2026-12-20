@@ -54,6 +54,30 @@ const POPULAR_ROUTES = [
   { label: 'JFK → ZRH', origin: 'JFK', dest: 'ZRH' },
 ];
 
+const FLIGHT_NUMBER_CATALOG = [
+  { flightNo: 'AS 1067', airline: 'Alaska Airlines', origin: 'KOA', dest: 'HNL', depTime: '11:20' },
+  { flightNo: 'AS 1068', airline: 'Alaska Airlines', origin: 'HNL', dest: 'KOA', depTime: '09:15' },
+  { flightNo: 'AS 1129', airline: 'Alaska Airlines', origin: 'OGG', dest: 'ITO', depTime: '17:39' },
+  { flightNo: 'AS 95', airline: 'Alaska Airlines', origin: 'SEA', dest: 'ANC', depTime: '08:00' },
+  { flightNo: 'AS 810', airline: 'Alaska Airlines', origin: 'LIH', dest: 'SEA', depTime: '13:15' },
+  { flightNo: 'DL 650', airline: 'Delta Air Lines', origin: 'HNL', dest: 'JFK', depTime: '18:00' },
+  { flightNo: 'DL 5780', airline: 'Delta Connection', origin: 'LGA', dest: 'MKE', depTime: '20:59' },
+  { flightNo: 'DL 1', airline: 'Delta Air Lines', origin: 'JFK', dest: 'LHR', depTime: '19:30' },
+  { flightNo: 'DL 401', airline: 'Delta Air Lines', origin: 'JFK', dest: 'LAX', depTime: '08:30' },
+  { flightNo: 'UA 1', airline: 'United Airlines', origin: 'SFO', dest: 'SIN', depTime: '22:45' },
+  { flightNo: 'UA 837', airline: 'United Airlines', origin: 'SFO', dest: 'NRT', depTime: '11:15' },
+  { flightNo: 'UA 363', airline: 'United Airlines', origin: 'DEN', dest: 'KOA', depTime: '10:30' },
+  { flightNo: 'AA 100', airline: 'American Airlines', origin: 'JFK', dest: 'LHR', depTime: '18:15' },
+  { flightNo: 'AA 1', airline: 'American Airlines', origin: 'JFK', dest: 'LAX', depTime: '07:00' },
+  { flightNo: 'HA 11', airline: 'Hawaiian Airlines', origin: 'SFO', dest: 'HNL', depTime: '09:00' },
+  { flightNo: 'HA 24', airline: 'Hawaiian Airlines', origin: 'HNL', dest: 'OGG', depTime: '14:20' },
+  { flightNo: 'BA 112', airline: 'British Airways', origin: 'JFK', dest: 'LHR', depTime: '18:30' },
+  { flightNo: 'BA 175', airline: 'British Airways', origin: 'LHR', dest: 'JFK', depTime: '09:45' },
+  { flightNo: 'LX 17', airline: 'SWISS', origin: 'JFK', dest: 'ZRH', depTime: '17:55' },
+  { flightNo: 'B6 23', airline: 'JetBlue', origin: 'JFK', dest: 'LAX', depTime: '08:00' },
+  { flightNo: 'WN 1245', airline: 'Southwest', origin: 'LAS', dest: 'SFO', depTime: '12:30' },
+];
+
 export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   dockDetent,
   isOffline,
@@ -72,6 +96,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [destinationQuery, setDestinationQuery] = useState('');
   const [showOriginAc, setShowOriginAc] = useState(false);
   const [showDestAc, setShowDestAc] = useState(false);
+  const [showFlightNoAc, setShowFlightNoAc] = useState(false);
 
   const [showOptional, setShowOptional] = useState(false);
   const [flightNumber, setFlightNumber] = useState('');
@@ -91,6 +116,19 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
 
   const originSuggestions = useMemo(() => searchAirports(originQuery, 5), [originQuery]);
   const destSuggestions = useMemo(() => searchAirports(destinationQuery, 5), [destinationQuery]);
+  const flightNoSuggestions = useMemo(() => {
+    const q = flightNumber.replace(/\s+/g, '').toUpperCase();
+    if (!q) return FLIGHT_NUMBER_CATALOG.slice(0, 6);
+    return FLIGHT_NUMBER_CATALOG.filter((item) => {
+      const compact = item.flightNo.replace(/\s+/g, '').toUpperCase();
+      return (
+        compact.includes(q) ||
+        item.airline.toUpperCase().includes(q) ||
+        item.origin.includes(q) ||
+        item.dest.includes(q)
+      );
+    }).slice(0, 6);
+  }, [flightNumber]);
 
   const instantPreview = useMemo(() => {
     const o = findAirport(originQuery);
@@ -313,20 +351,56 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
         >
           {/* Optional Flight Code & Date Row above Airports */}
           <div className="grid grid-cols-2 gap-2.5 min-w-0">
-            <div className="min-w-0">
+            <div className="min-w-0 relative">
               <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
                 Flight # (optional)
               </label>
               <input
                 type="text"
                 value={flightNumber}
+                onFocus={() => setShowFlightNoAc(true)}
+                onBlur={() => window.setTimeout(() => setShowFlightNoAc(false), 140)}
                 onChange={(e) => {
                   setFlightNumber(e.target.value.toUpperCase());
+                  setShowFlightNoAc(true);
                   setErrorMsg(null);
                 }}
-                placeholder="e.g. AS 1067"
-                className="block w-full min-w-0 box-border min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-sm font-mono-tabular text-white placeholder:text-white/35 focus:outline-none focus:border-[#0A84FF]"
+                placeholder="e.g. AS 1067 or DL"
+                autoComplete="off"
+                className="block w-full min-w-0 box-border min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-sm font-mono-tabular text-white placeholder:text-white/35 focus:outline-none focus:border-white/35"
               />
+              {showFlightNoAc && flightNoSuggestions.length > 0 && (
+                <div className="absolute left-0 right-[-70%] sm:right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
+                  {flightNoSuggestions.map((item) => (
+                    <button
+                      key={item.flightNo}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setFlightNumber(item.flightNo);
+                        setOriginQuery(item.origin);
+                        setDestinationQuery(item.dest);
+                        setDepartureTime(item.depTime);
+                        setShowFlightNoAc(false);
+                        setErrorMsg(null);
+                      }}
+                      className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold font-mono-tabular text-white truncate">
+                          {item.flightNo}{' '}
+                          <span className="font-sans font-normal text-white/55">
+                            · {item.airline}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular text-[11px] font-semibold text-[#38BDF8] shrink-0">
+                        {item.origin} → {item.dest}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="min-w-0">
               <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">

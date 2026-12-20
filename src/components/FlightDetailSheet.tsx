@@ -17,6 +17,8 @@ import {
   Trash2,
   Moon,
   Sunset,
+  Cloud,
+  CloudRain,
   Sparkles,
   ExternalLink,
   Plus,
@@ -306,8 +308,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
   return (
     <div className="flex flex-col h-full relative overflow-hidden">
-      {/* 1. Flight Header */}
-      <div className="px-5 pt-2 lg:pt-4 pb-3.5">
+      {/* 1. Ultra-Clean Flight Header (Click Seat/Best stat to pick seat; Share & X optically centered at 36px) */}
+      <div className="px-5 pt-2.5 lg:pt-4 pb-3">
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-3 min-w-0">
             <AirlineEmblem
@@ -325,17 +327,22 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3.5 shrink-0">
-            {/* Big Stacked Quick Stats — Bottom-Aligned Pixel-for-Pixel with Flight Title & Airline */}
-            <div className="flex items-end gap-3.5 text-right">
-              <div>
+          <div className="flex items-center gap-3 shrink-0">
+            {/* Big Stacked Quick Stats — Tapping Seat/Best opens Seat Picker */}
+            <div className="flex items-end gap-3 text-right">
+              <button
+                type="button"
+                onClick={onOpenSeatPicker}
+                title={seatConfirmed ? `Edit Seat ${flight.seat!.code}` : 'Pick your window seat'}
+                className="text-right hover:opacity-80 active:scale-95 transition cursor-pointer"
+              >
                 <div className="text-[20px] font-bold text-white tracking-tight tabular-nums leading-tight">
                   {seatConfirmed ? flight.seat!.code : sideLetter}
                 </div>
                 <div className="text-[12px] text-white/55 mt-0.5 leading-tight">
                   {seatConfirmed ? (userSide === 'LEFT' ? 'Left' : 'Right') : 'Best'}
                 </div>
-              </div>
+              </button>
               <div>
                 <div className="text-[20px] font-bold text-white tracking-tight tabular-nums leading-tight">
                   {headerSightCount}
@@ -346,16 +353,16 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </div>
             </div>
 
-            {/* Clean Icon Cluster: Share · Close (Wi-Fi now lives in the Map Rail) */}
+            {/* Clean 36px Optically Centered Icon Cluster: Share · Close */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={onCopyRouteLink}
                 aria-label="Share route link"
                 title="Copy shareable route link"
-                className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+                className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.17] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
               >
-                <Share2 className="w-3.5 h-3.5" />
+                <Share2 className="w-4 h-4 -ml-0.5" />
               </button>
 
               <button
@@ -363,106 +370,39 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 onClick={onClose}
                 aria-label="Back to My Flights"
                 title="Close flight"
-                className="flex w-8 h-8 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 items-center justify-center text-white transition"
+                className="flex w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 items-center justify-center text-white transition"
               >
-                <X className="w-4 h-4" />
+                <X className="w-[18px] h-[18px]" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Airport Pair Row */}
-        <div className="mt-3 flex items-end justify-between gap-2">
-          <div>
-            <div className="text-[24px] font-bold text-white tracking-tight leading-none">
-              {flight.origin.iata}
-            </div>
-            <div className="text-[12px] text-white/60 mt-1">{flight.origin.city}</div>
-          </div>
-
-          <div className="text-center pb-0.5 flex flex-col items-center">
-            <div className="flex items-center gap-1.5">
-              {flight.status === 'In Flight' && (
-                <span className="relative flex h-2 w-2 shrink-0" title="Live Airborne">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#30D158]" />
-                </span>
-              )}
-              <span className="text-[12px] font-medium text-white/75 tabular-nums">
-                {flight.status === 'In Flight' ? 'Live · ' : ''}
-                {remH > 0 ? `${remH}h ` : ''}{remM}m left
-              </span>
+        {/* Minimal Pre-Booking Row (Only shown if seat isn't picked yet or route is still a preview) */}
+        {(!seatConfirmed || (flight.isRoutePreview && onLogPreviewFlight)) && (
+          <div className="mt-2.5 flex items-center gap-1.5">
+            {!seatConfirmed && (
               <button
                 type="button"
-                onClick={onReverseRoute}
-                aria-label="Check return flight"
-                title={`Check return flight (${flight.destination.iata} → ${flight.origin.iata})`}
-                className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/75 hover:text-white transition"
+                onClick={onOpenSeatPicker}
+                className="h-7 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap"
               >
-                <ArrowLeftRight className="w-3 h-3" />
+                <Armchair className="w-3 h-3 shrink-0" />
+                <span>Pick Seat</span>
               </button>
-            </div>
-            <div className="text-[11px] text-white/45 font-mono-tabular mt-0.5">
-              {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
-            </div>
-          </div>
-
-          <div className="text-right">
-            <div className="text-[24px] font-bold text-white tracking-tight leading-none">
-              {flight.destination.iata}
-            </div>
-            <div className="text-[12px] text-white/60 mt-1">{flight.destination.city}</div>
-          </div>
-        </div>
-
-        {/* Clean Action Row: Pick Seat · (+ Log Flight only if preview) · Visibility */}
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onOpenSeatPicker}
-            className={`h-7 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border active:scale-95 transition whitespace-nowrap ${
-              seatConfirmed
-                ? 'bg-white/22 text-white border-white/30'
-                : 'bg-white/[0.08] text-white/85 border-white/14 hover:bg-white/[0.15]'
-            }`}
-          >
-            <Armchair className="w-3 h-3 shrink-0" />
-            <span>{seatConfirmed ? `Seat ${flight.seat!.code}` : 'Pick Seat'}</span>
-          </button>
-
-          {flight.isRoutePreview && onLogPreviewFlight && (
-            <button
-              type="button"
-              onClick={onLogPreviewFlight}
-              className="h-7 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white/20 text-white border border-white/25 hover:bg-white/28 active:scale-95 transition whitespace-nowrap"
-            >
-              <Plus className="w-3 h-3 shrink-0" />
-              <span>Log Flight</span>
-            </button>
-          )}
-
-          {(() => {
-            const visTier =
-              avgCloudPct <= 35
-                ? { label: 'High Vis', dot: 'bg-[#30D158]', cls: 'text-[#86EFAC] border-[#30D158]/30 bg-[#30D158]/10' }
-                : avgCloudPct <= 70
-                ? { label: 'Med Vis', dot: 'bg-[#FACC15]', cls: 'text-[#FDE68A] border-[#FACC15]/30 bg-[#FACC15]/10' }
-                : { label: 'Low Vis', dot: 'bg-white/50', cls: 'text-white/75 border-white/15 bg-white/[0.07]' };
-            return (
+            )}
+            {flight.isRoutePreview && onLogPreviewFlight && (
               <button
                 type="button"
-                onClick={() =>
-                  weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                }
-                title="Jump to full weather & sky conditions"
-                className={`h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border hover:brightness-110 active:scale-95 transition cursor-pointer whitespace-nowrap ml-auto ${visTier.cls}`}
+                onClick={onLogPreviewFlight}
+                className="h-7 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white/20 text-white border border-white/25 hover:bg-white/28 active:scale-95 transition whitespace-nowrap"
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
-                <span>{visTier.label}</span>
+                <Plus className="w-3 h-3 shrink-0" />
+                <span>Log Flight</span>
               </button>
-            );
-          })()}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
@@ -564,14 +504,58 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </section>
 
-        {/* 3. Flight Playback & Start/Stop Card (Directly Above POI Timeline, Clean Without Duplicate Curve) */}
-        <div className="ios-glass-card rounded-[20px] p-3 space-y-2.5">
+        {/* 3. Unified Route & Flight Playback Card (Origin <> Dest + Play + 3D Camera + Phase/Vis/Lighting) */}
+        <div className="ios-glass-card rounded-[20px] p-3.5 space-y-3">
+          {/* Origin <> Duration & Times <> Destination inside the Playback Card */}
+          <div className="flex items-end justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+            <div>
+              <div className="text-[22px] font-bold text-white tracking-tight leading-none">
+                {flight.origin.iata}
+              </div>
+              <div className="text-[11px] text-white/55 mt-1">{flight.origin.city}</div>
+            </div>
+
+            <div className="text-center flex flex-col items-center">
+              <div className="flex items-center gap-1.5">
+                {flight.status === 'In Flight' && (
+                  <span className="relative flex h-2 w-2 shrink-0" title="Live Airborne">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#30D158]" />
+                  </span>
+                )}
+                <span className="text-[12px] font-medium text-white/80 tabular-nums">
+                  {flight.status === 'In Flight' ? 'Live · ' : ''}
+                  {remH > 0 ? `${remH}h ` : ''}{remM}m left
+                </span>
+                <button
+                  type="button"
+                  onClick={onReverseRoute}
+                  aria-label="Check return flight"
+                  title={`Check return flight (${flight.destination.iata} → ${flight.origin.iata})`}
+                  className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/75 hover:text-white transition"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                </button>
+              </div>
+              <div className="text-[10.5px] text-white/45 font-mono-tabular mt-0.5">
+                {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
+              </div>
+            </div>
+
+            <div className="text-right">
+              <div className="text-[22px] font-bold text-white tracking-tight leading-none">
+                {flight.destination.iata}
+              </div>
+              <div className="text-[11px] text-white/55 mt-1">{flight.destination.city}</div>
+            </div>
+          </div>
+
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onToggleSimulate}
               aria-label={isSimulating ? 'Pause flight playback' : 'Play flight preview'}
-              className={`w-10 h-10 rounded-full active:scale-95 flex items-center justify-center transition shrink-0 ${
+              className={`w-9 h-9 rounded-full active:scale-95 flex items-center justify-center transition shrink-0 ${
                 isSimulating
                   ? 'bg-white text-black shadow-sm'
                   : 'bg-white/[0.1] hover:bg-white/[0.18] text-white'
@@ -589,7 +573,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               onClick={onRestartFlight}
               aria-label="Restart flight from takeoff"
               title="Restart flight (t = 0)"
-              className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 text-white/85 flex items-center justify-center transition shrink-0"
+              className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 text-white/85 flex items-center justify-center transition shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -629,12 +613,47 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </div>
             </div>
 
+            {/* 3D Camera Suite Toggle Button right beside the Plane Follow button */}
+            {onToggleWindowView && (
+              <button
+                type="button"
+                onClick={() => {
+                  const cycle: Array<Camera3DMode> = ['LEFT', 'COCKPIT', 'RIGHT', 'CHASE', 'AUTO', null];
+                  if (!windowViewSide) {
+                    const initial: Camera3DMode =
+                      poiFilter === 'LEFT'
+                        ? 'LEFT'
+                        : poiFilter === 'RIGHT'
+                        ? 'RIGHT'
+                        : userSide ?? recommendedSide;
+                    onToggleWindowView(initial);
+                  } else {
+                    const nextIdx = (cycle.indexOf(windowViewSide) + 1) % cycle.length;
+                    onToggleWindowView(cycle[nextIdx]);
+                  }
+                }}
+                aria-label="Cycle 3D camera views (Left, Cockpit, Right, Chase, Auto)"
+                title={
+                  windowViewSide
+                    ? `3D Camera: ${windowViewSide} (tap to switch)`
+                    : '3D Camera View (Left · Cockpit · Right · Chase · Auto)'
+                }
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition shrink-0 active:scale-95 ${
+                  windowViewSide
+                    ? 'bg-white/24 text-white ring-1 ring-white/25'
+                    : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/85'
+                }`}
+              >
+                <Eye className="w-4 h-4" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onToggleFollowPlane}
               aria-label={followPlane ? 'Stop following plane' : 'Follow plane'}
               title={followPlane ? 'Following plane' : 'Follow plane'}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition shrink-0 active:scale-95 ${
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition shrink-0 active:scale-95 ${
                 followPlane
                   ? 'bg-white text-black shadow-sm'
                   : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/85'
@@ -644,17 +663,38 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2 text-[11px] text-white/60 font-mono-tabular px-0.5">
-            <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-white/60 font-mono-tabular px-0.5">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
               <span className={`px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold shrink-0 ${phaseBadgeClass}`}>
                 {altEstimate.phase}
               </span>
+              {(() => {
+                const visTier =
+                  avgCloudPct <= 35
+                    ? { label: 'High Vis', dot: 'bg-[#30D158]', cls: 'text-[#86EFAC] border-[#30D158]/30 bg-[#30D158]/10' }
+                    : avgCloudPct <= 70
+                    ? { label: 'Med Vis', dot: 'bg-[#FACC15]', cls: 'text-[#FDE68A] border-[#FACC15]/30 bg-[#FACC15]/10' }
+                    : { label: 'Low Vis', dot: 'bg-white/50', cls: 'text-white/75 border-white/15 bg-white/[0.07]' };
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }
+                    title="Jump to Flight Conditions"
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold hover:brightness-110 active:scale-95 transition cursor-pointer shrink-0 ${visTier.cls}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
+                    <span>{visTier.label}</span>
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() =>
                   weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                 }
-                title="Jump to Sun & Sky Details and Flight Conditions"
+                title="Jump to Sun & Sky Details"
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold shrink-0 ${lightingBadgeClass}`}
               >
                 {flightConditions.lighting === 'night' ? (
@@ -689,49 +729,12 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           )}
         </div>
 
-        {/* 5. Timeline Section (Directly Beneath Overview — Main Focus of the App) */}
+        {/* 5. Timeline Section (Clean Header: TIMELINE + Filter Pills) */}
         <section className="space-y-3 pt-1">
           <div className="flex items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-2 min-w-0">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-white/60 shrink-0">
-                Timeline ({flight.pois.length})
-              </h2>
-              {onToggleWindowView && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetSide: 'LEFT' | 'RIGHT' =
-                      poiFilter === 'LEFT'
-                        ? 'LEFT'
-                        : poiFilter === 'RIGHT'
-                        ? 'RIGHT'
-                        : userSide ?? recommendedSide;
-                    onToggleWindowView(windowViewSide ? null : targetSide);
-                  }}
-                  title="Preview 3D terrain looking 90° out your window seat"
-                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold flex items-center gap-1 border transition whitespace-nowrap ${
-                    windowViewSide
-                      ? 'bg-white/22 text-white border-white/30'
-                      : 'bg-white/[0.07] text-white/80 border-white/[0.12] hover:bg-white/[0.14] hover:text-white'
-                  }`}
-                >
-                  <Eye className="w-3 h-3 shrink-0" />
-                  <span>
-                    {windowViewSide === 'LEFT'
-                      ? 'L Window'
-                      : windowViewSide === 'RIGHT'
-                      ? 'R Window'
-                      : windowViewSide === 'COCKPIT'
-                      ? 'Cockpit'
-                      : windowViewSide === 'CHASE'
-                      ? 'Chase'
-                      : windowViewSide === 'ORBIT'
-                      ? '360° Orbit'
-                      : '3D View'}
-                  </span>
-                </button>
-              )}
-            </div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-white/60 shrink-0">
+              Timeline ({flight.pois.length})
+            </h2>
             <div className="flex items-center gap-1 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] shrink-0">
               {[
                 { id: 'all', label: 'All' },
@@ -1043,7 +1046,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             />
           </div>
 
-          {/* Block 2: FLIGHT CONDITIONS (3 matching boxes: Diagonal-Up Takeoff, Flat Cruise, Diagonal-Down Approach) */}
+          {/* Block 2: FLIGHT CONDITIONS (3 boxes with weather icons + directional arrows) */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
               Flight Conditions
@@ -1054,7 +1057,16 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
                     Takeoff · {flight.origin.iata}
                   </span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-white/75 shrink-0" />
+                  <div className="flex items-center gap-1 shrink-0">
+                    {routeWeather.origin.recentRainMm > 0.5 ? (
+                      <CloudRain className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    ) : routeWeather.origin.cloudCoverPct <= 25 ? (
+                      <Sun className="w-3.5 h-3.5 text-[#FACC15]" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5 text-white/75" />
+                    )}
+                    <ArrowUpRight className="w-3 h-3 text-white/55" />
+                  </div>
                 </div>
                 <div className="text-[11.5px] font-bold text-white leading-tight truncate">
                   {routeWeather.origin.recentRainMm > 0.5
@@ -1073,7 +1085,16 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
                     Cruise
                   </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-white/75 shrink-0" />
+                  <div className="flex items-center gap-1 shrink-0">
+                    {sunGlare.isFullNight ? (
+                      <Moon className="w-3.5 h-3.5 text-[#A5B4FC]" />
+                    ) : routeWeather.midpoint.cloudCoverPct <= 30 ? (
+                      <Sun className="w-3.5 h-3.5 text-[#FACC15]" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5 text-white/75" />
+                    )}
+                    <ArrowRight className="w-3 h-3 text-white/55" />
+                  </div>
                 </div>
                 <div className="text-[11.5px] font-bold text-white leading-tight truncate">
                   {sunGlare.isFullNight
@@ -1094,7 +1115,16 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
                     Landing · {flight.destination.iata}
                   </span>
-                  <ArrowDownRight className="w-3.5 h-3.5 text-white/75 shrink-0" />
+                  <div className="flex items-center gap-1 shrink-0">
+                    {routeWeather.destination.recentRainMm > 0.5 ? (
+                      <CloudRain className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    ) : routeWeather.destination.cloudCoverPct <= 25 ? (
+                      <Sun className="w-3.5 h-3.5 text-[#FACC15]" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5 text-white/75" />
+                    )}
+                    <ArrowDownRight className="w-3 h-3 text-white/55" />
+                  </div>
                 </div>
                 <div className="text-[11.5px] font-bold text-white leading-tight truncate">
                   {routeWeather.destination.recentRainMm > 0.5
@@ -1194,7 +1224,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {/* Block 4: MAPS INFORMATION (Exact Live Geocoordinates -> Google Maps, Google Earth, Apple Maps) */}
+          {/* Block 4: MAPS INFORMATION (Clean Blue Links with Exact Live Geocoordinates) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 px-1">
               <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
@@ -1204,87 +1234,63 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 {coordLabel}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2 min-w-0">
+            <div className="ios-glass-card rounded-[20px] p-3.5 flex flex-wrap items-center gap-x-4 gap-y-2">
               <a
                 href={googleMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 hover:bg-white/[0.1] active:scale-[0.98] transition"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline"
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
-                    Google
-                  </span>
-                  <ExternalLink className="w-3 h-3 text-white/55 shrink-0" />
-                </div>
-                <div className="text-[12px] font-bold text-white leading-tight truncate">
-                  Google Maps
-                </div>
-                <div className="text-[10px] text-white/50 font-mono-tabular truncate">
-                  {latFixed}, {lonFixed}
-                </div>
+                <ArrowUpRight className="w-3 h-3 shrink-0" />
+                <span>Open in Google Maps</span>
               </a>
-
               <a
                 href={googleEarthUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 hover:bg-white/[0.1] active:scale-[0.98] transition"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline"
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
-                    3D Globe
-                  </span>
-                  <ExternalLink className="w-3 h-3 text-white/55 shrink-0" />
-                </div>
-                <div className="text-[12px] font-bold text-white leading-tight truncate">
-                  Google Earth
-                </div>
-                <div className="text-[10px] text-white/50 font-mono-tabular truncate">
-                  {routeHeadingDeg}° · {altEstimate.formattedFt}
-                </div>
+                <ArrowUpRight className="w-3 h-3 shrink-0" />
+                <span>Open in Google Earth</span>
               </a>
-
               <a
                 href={appleMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 hover:bg-white/[0.1] active:scale-[0.98] transition"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline"
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
-                    iOS / Mac
-                  </span>
-                  <ExternalLink className="w-3 h-3 text-white/55 shrink-0" />
-                </div>
-                <div className="text-[12px] font-bold text-white leading-tight truncate">
-                  Apple Maps
-                </div>
-                <div className="text-[10px] text-white/50 font-mono-tabular truncate">
-                  Satellite View
-                </div>
+                <ArrowUpRight className="w-3 h-3 shrink-0" />
+                <span>Open in Apple Maps</span>
               </a>
             </div>
           </div>
         </section>
 
-        {/* 7. Flighty-Style Bottom Action Bar: Add / Remove / Share */}
-        <div className="pt-2 pb-2 flex items-center justify-between gap-2 border-t border-white/[0.08]">
-          <div className="flex items-center gap-1.5">
+        {/* 7. Clean Bottom Action Bar: Small Compact Buttons to the Left of Share */}
+        <div className="pt-2.5 pb-2 flex items-center justify-between gap-2 border-t border-white/[0.08]">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={onAddAnotherFlight}
-              className="min-h-[40px] px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white flex items-center gap-1.5 transition"
+              className="h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white flex items-center gap-1 transition"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add</span>
             </button>
             <button
               type="button"
+              onClick={onOpenSeatPicker}
+              className="h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white flex items-center gap-1 transition"
+            >
+              <Armchair className="w-3.5 h-3.5" />
+              <span>{seatConfirmed ? `Seat ${flight.seat!.code}` : 'Seat'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onDeleteFlight(flight.id)}
               aria-label="Remove flight"
               title="Remove flight"
-              className="min-h-[40px] px-3 rounded-full text-xs font-medium text-white/55 hover:text-red-400 hover:bg-red-500/10 flex items-center gap-1 transition"
+              className="h-9 px-3 rounded-full bg-white/[0.05] text-xs font-medium text-white/60 hover:text-red-400 hover:bg-red-500/10 flex items-center gap-1 transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Remove</span>
@@ -1293,7 +1299,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           <button
             type="button"
             onClick={onCopyRouteLink}
-            className="min-h-[40px] px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-[#0A84FF]/25 transition"
+            className="h-9 px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-[#0A84FF]/25 transition shrink-0"
           >
             <Share2 className="w-3.5 h-3.5" />
             <span>Share</span>

@@ -694,7 +694,23 @@ export default function App() {
   const handleConfirmSeat = (seat: SeatAssignment) => {
     if (!seatPickerFlightId) return;
     setFlights((prev) =>
-      prev.map((f) => (f.id === seatPickerFlightId ? { ...f, seat } : f))
+      prev.map((f) => {
+        if (f.id !== seatPickerFlightId) return f;
+        const updated: FlightRecord = {
+          ...f,
+          seat,
+          // Confirming a seat automatically logs a preview route into My Flights & caches offline
+          isRoutePreview: false,
+          airlineName:
+            f.airlineName === 'Route Preview'
+              ? `${f.origin.iata} → ${f.destination.iata}`
+              : f.airlineName,
+          offlinePackDownloaded: true,
+          offlinePackUpdatedAt: new Date().toISOString(),
+        };
+        cacheFlightRouteOffline(updated);
+        return updated;
+      })
     );
     setViewedPastFlight((prev) =>
       prev && prev.id === seatPickerFlightId ? { ...prev, seat } : prev
@@ -1509,7 +1525,7 @@ export default function App() {
               { id: 'COCKPIT', label: 'Cockpit' },
               { id: 'RIGHT', label: 'Right →' },
               { id: 'CHASE', label: 'Chase' },
-              { id: 'ORBIT', label: '360° Orbit' },
+              { id: 'AUTO', label: 'Auto' },
             ];
 
             return (
@@ -1527,8 +1543,8 @@ export default function App() {
                   </span>
                   <span className="w-px h-3 bg-white/20" />
                   <span className="text-[10.5px] font-semibold text-white/75 uppercase tracking-wider">
-                    {windowViewSide === 'ORBIT'
-                      ? '360° Auto Orbit'
+                    {windowViewSide === 'AUTO'
+                      ? 'Auto 3D Pan'
                       : windowViewSide === 'COCKPIT'
                       ? 'Cockpit View'
                       : windowViewSide === 'CHASE'
@@ -1536,16 +1552,6 @@ export default function App() {
                       : `${windowViewSide === 'LEFT' ? 'Left' : 'Right'} Window`}
                   </span>
                 </motion.div>
-
-                {/* Subtle Center Horizon Reticle */}
-                <div className="pointer-events-none fixed inset-0 flex items-center justify-center z-10">
-                  <div className="relative flex items-center justify-center opacity-50">
-                    <div className="w-10 h-10 rounded-full border border-white/35" />
-                    <div className="absolute w-1.5 h-1.5 rounded-full bg-white" />
-                    <div className="absolute -left-5 w-4 h-px bg-white/30" />
-                    <div className="absolute -right-5 w-4 h-px bg-white/30" />
-                  </div>
-                </div>
 
                 <motion.div
                   key="window-cockpit-hud"
@@ -1685,6 +1691,51 @@ export default function App() {
                   </div>
                 </div>
               ) : null}
+
+              {/* Clickable Flights & Popular Routes from this Airport */}
+              {(() => {
+                const iata = selectedAirport.iata;
+                const airportHubDestinations: Record<string, string[]> = {
+                  KOA: ['HNL', 'OGG', 'SFO', 'LAX'],
+                  HNL: ['KOA', 'OGG', 'JFK', 'SFO'],
+                  OGG: ['ITO', 'HNL', 'SEA', 'LAX'],
+                  ITO: ['OGG', 'HNL', 'KOA'],
+                  JFK: ['LHR', 'LAX', 'ZRH', 'HNL'],
+                  LGA: ['MKE', 'ORD', 'MIA', 'DEN'],
+                  MKE: ['LGA', 'DEN', 'SEA', 'LAS'],
+                  LHR: ['JFK', 'SFO', 'ZRH', 'CDG'],
+                  SFO: ['NRT', 'HNL', 'JFK', 'SEA'],
+                  SEA: ['ANC', 'SFO', 'OGG', 'JFK'],
+                };
+                const dests = airportHubDestinations[iata] ?? ['JFK', 'LAX', 'SFO', 'LHR'].filter((d) => d !== iata);
+                return (
+                  <div className="pt-2 border-t border-white/10 space-y-1.5">
+                    <div className="text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                      Explore Routes from {iata}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {dests.slice(0, 4).map((destCode) => (
+                        <button
+                          key={destCode}
+                          type="button"
+                          onClick={() => {
+                            const built = buildRouteGuideFlight({
+                              originQuery: iata,
+                              destinationQuery: destCode,
+                            });
+                            setSelectedAirport(null);
+                            setAirportMetar(null);
+                            handleAddFlight(built);
+                          }}
+                          className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 text-[11px] font-semibold font-mono-tabular text-white transition"
+                        >
+                          {iata} → {destCode}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </motion.div>
           )}
         </AnimatePresence>

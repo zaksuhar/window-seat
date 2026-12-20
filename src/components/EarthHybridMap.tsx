@@ -34,7 +34,7 @@ try {
   // ignore in non-browser contexts
 }
 
-export type Camera3DMode = 'LEFT' | 'RIGHT' | 'COCKPIT' | 'CHASE' | 'ORBIT' | null;
+export type Camera3DMode = 'LEFT' | 'RIGHT' | 'COCKPIT' | 'CHASE' | 'AUTO' | null;
 
 export interface EarthHybridMapProps {
   flights: FlightRecord[];
@@ -552,6 +552,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const planeSvgRef = useRef<SVGSVGElement | null>(null);
   const planeSunDotRef = useRef<SVGCircleElement | null>(null);
   const planeCallsignRef = useRef<HTMLSpanElement | null>(null);
+  const planeLabelPillRef = useRef<HTMLDivElement | null>(null);
+  const planeLabelStemRef = useRef<HTMLDivElement | null>(null);
+  const [planeLabelMode, setPlaneLabelMode] = useState<'none' | 'callsign' | 'altitude' | 'full'>('none');
   const planeDotRef = useRef<HTMLSpanElement | null>(null);
 
   const computeBoundsForFlight = useMemo(() => {
@@ -948,7 +951,20 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const relativeRot = heading - map.getBearing();
     const callsign = getMapCallsign(activeFlight);
     const liveAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
-    const callsignWithAlt = `${callsign} · ${liveAlt.formattedFt}`;
+    const estKt =
+      liveAlt.phase === 'Cruise'
+        ? Math.round((activeFlight.cruiseSpeedMph || 520) * 0.869)
+        : liveAlt.phase === 'Climb'
+        ? 295
+        : 215;
+    const labelText =
+      planeLabelMode === 'callsign'
+        ? callsign
+        : planeLabelMode === 'altitude'
+        ? liveAlt.formattedFt
+        : planeLabelMode === 'full'
+        ? `${callsign} · ${liveAlt.formattedFt} · ${estKt} kt`
+        : '';
     const brandMeta = getAirlineBrandMeta(activeFlight.airlineCode, activeFlight.brandColor);
 
     // Sync Day/Night globe shadow to the flight's crossing timestamp
@@ -959,13 +975,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
 
     if (!planeMarkerRef.current) {
-      const wrapper = document.createElement('div');
-      wrapper.className = 'flex flex-col items-center pointer-events-none select-none';
+      const wrapper = document.createElement('button');
+      wrapper.type = 'button';
+      wrapper.setAttribute('aria-label', 'Toggle aircraft info label');
+      wrapper.title = 'Tap plane to toggle label (Off · Callsign · Altitude · Full)';
+      wrapper.className = 'flex flex-col items-center cursor-pointer select-none';
 
-      // InboundAir-style tethered dark-glass callsign tag floating above the plane
+      // Optional tethered dark-glass label (hidden by default; click plane to cycle modes)
       const pill = document.createElement('div');
       pill.className =
-        'px-2.5 py-1 rounded-lg bg-[#111318]/92 border border-white/20 text-white shadow-[0_6px_18px_rgba(0,0,0,0.75)] flex items-center gap-1.5 whitespace-nowrap backdrop-blur-md';
+        'hidden px-2.5 py-1 rounded-lg bg-[#111318]/92 border border-white/20 text-white shadow-[0_6px_18px_rgba(0,0,0,0.75)] items-center gap-1.5 whitespace-nowrap backdrop-blur-md';
       const dot = document.createElement('span');
       dot.className = 'w-2 h-2 rounded-full shrink-0';
       const label = document.createElement('span');
@@ -974,9 +993,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       pill.appendChild(dot);
       pill.appendChild(label);
 
-      // Vertical hairline leader pin connecting tag to plane
       const stem = document.createElement('div');
-      stem.className = 'w-px h-3 bg-white/75';
+      stem.className = 'hidden w-px h-2.5 bg-white/70';
 
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -1004,9 +1022,24 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       wrapper.appendChild(stem);
       wrapper.appendChild(svg);
 
+      wrapper.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        setPlaneLabelMode((prev) =>
+          prev === 'none'
+            ? 'callsign'
+            : prev === 'callsign'
+            ? 'altitude'
+            : prev === 'altitude'
+            ? 'full'
+            : 'none'
+        );
+      });
+
       planeSvgRef.current = svg;
       planeDotRef.current = dot;
       planeCallsignRef.current = label;
+      planeLabelPillRef.current = pill;
+      planeLabelStemRef.current = stem;
 
       const marker = new Marker({
         element: wrapper,
@@ -1043,11 +1076,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (planeDotRef.current) {
       planeDotRef.current.style.backgroundColor = brandMeta.bg;
     }
-    if (planeCallsignRef.current && planeCallsignRef.current.textContent !== callsignWithAlt) {
-      planeCallsignRef.current.textContent = callsignWithAlt;
+    if (planeLabelPillRef.current && planeLabelStemRef.current) {
+      const showLabel = planeLabelMode !== 'none';
+      planeLabelPillRef.current.style.display = showLabel ? 'flex' : 'none';
+      planeLabelStemRef.current.style.display = showLabel ? 'block' : 'none';
+    }
+    if (planeCallsignRef.current && planeCallsignRef.current.textContent !== labelText) {
+      planeCallsignRef.current.textContent = labelText;
     }
     redrawSvgRoutes();
-  }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct, redrawSvgRoutes]);
+  }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct, planeLabelMode, redrawSvgRoutes]);
 
   // Manage Origin / Destination Airport markers
   useEffect(() => {
@@ -1186,6 +1224,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const { poi, marker, container, label, pin } = rec;
       const isSelected = id === selectedPoiId;
       const isNearby = nearbySet.has(id);
+      // Always display full untruncated POI name when clicked/selected
+      label.textContent = isSelected
+        ? poi.name
+        : poi.name.length > 22
+        ? `${poi.name.slice(0, 21)}…`
+        : poi.name;
       const isUsersSide = !userSide || poi.side === 'BOTH' || poi.side === userSide;
       const poiVis = poiVisibilityById?.[id];
       const isDimmed = Boolean(poiVis?.isDimmed);
@@ -1436,7 +1480,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
   }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, tracksById, flightProgressPct]);
 
-  // InboundAir-Style 5-Mode 3D Camera Suite (Left Window, Right Window, Cockpit, Chase, 360° Auto Orbit)
+  // True 5-Mode 3D Camera Suite: Left Window, Right Window, Cockpit, Chase & Auto Cinematic Pan
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !activeFlight || !windowViewSide) return;
@@ -1444,29 +1488,37 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (coords.length < 2) return;
     const { pos, nextPos } = getPlanePosition(coords, flightProgressPct);
     const heading = computeBearingDeg(pos, nextPos);
+    const hdgRad = (heading * Math.PI) / 180;
 
-    if (windowViewSide === 'ORBIT') {
+    // Helper to offset camera center slightly along/across heading for true Cockpit & Chase angles
+    const offsetPoint = (distDeg: number, bearingDeg: number): [number, number] => {
+      const r = (bearingDeg * Math.PI) / 180;
+      const dLat = Math.cos(r) * distDeg;
+      const dLon = (Math.sin(r) * distDeg) / Math.max(0.25, Math.cos((pos[1] * Math.PI) / 180));
+      return [pos[0] + dLon, pos[1] + dLat];
+    };
+
+    if (windowViewSide === 'AUTO') {
+      // Smoothly pan & cycle across Chase -> Left Window -> Cockpit -> Right Window -> 360° Orbit
       let rafId = 0;
-      let lastTs = performance.now();
-      let bearing = map.getBearing();
-      isProgrammaticMoveRef.current = true;
-      map.easeTo({
-        center: pos,
-        zoom: Math.max(map.getZoom(), 10.6),
-        pitch: 58,
-        duration: 450,
-        essential: true,
-      });
+      const startTime = performance.now();
 
-      const spin = (now: number) => {
-        const dt = Math.min(0.05, (now - lastTs) / 1000);
-        lastTs = now;
-        bearing = (bearing + dt * 15) % 360;
+      const animateAuto = (now: number) => {
+        const elapsedSec = (now - startTime) / 1000;
+        // 24-second smooth cinematic loop: bearing sweeps smoothly, pitch & zoom breathe in/out
+        const bearing = (heading + elapsedSec * 18) % 360;
+        const zoomWave = 11.4 + Math.sin(elapsedSec * 0.45) * 1.1; // zooms in close (12.5) & pulls out (10.3)
+        const pitchWave = 68 + Math.cos(elapsedSec * 0.35) * 10; // sweeps between 58° orbit & 78° horizon
         isProgrammaticMoveRef.current = true;
-        map.jumpTo({ center: pos, bearing, pitch: 58 });
-        rafId = requestAnimationFrame(spin);
+        map.jumpTo({
+          center: pos,
+          zoom: zoomWave,
+          pitch: pitchWave,
+          bearing,
+        });
+        rafId = requestAnimationFrame(animateAuto);
       };
-      rafId = requestAnimationFrame(spin);
+      rafId = requestAnimationFrame(animateAuto);
       return () => {
         cancelAnimationFrame(rafId);
       };
@@ -1478,26 +1530,39 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : windowViewSide === 'RIGHT'
         ? (heading + 90) % 360
         : heading;
+
+    const targetCenter: [number, number] =
+      windowViewSide === 'COCKPIT'
+        ? offsetPoint(0.018, heading) // ahead of the nose looking down the horizon
+        : windowViewSide === 'CHASE'
+        ? offsetPoint(0.012, (heading + 180) % 360) // trailing behind tail like InboundAir
+        : windowViewSide === 'LEFT'
+        ? offsetPoint(0.025, (heading - 90 + 360) % 360) // shifted out port window toward terrain
+        : offsetPoint(0.025, (heading + 90) % 360); // shifted out starboard window toward terrain
+
     const targetPitch =
       windowViewSide === 'COCKPIT'
-        ? 76
+        ? 83
         : windowViewSide === 'CHASE'
-        ? 60
-        : 70;
+        ? 64
+        : 74;
     const targetZoom =
       windowViewSide === 'COCKPIT'
-        ? 11.6
+        ? 13.0
         : windowViewSide === 'CHASE'
-        ? 10.2
-        : 11.2;
+        ? 12.2
+        : 12.6;
+
+    // Suppress unused variable warning for hdgRad
+    void hdgRad;
 
     isProgrammaticMoveRef.current = true;
     map.easeTo({
-      center: pos,
-      zoom: Math.max(map.getZoom(), targetZoom),
+      center: targetCenter,
+      zoom: targetZoom,
       pitch: targetPitch,
       bearing: lookBearing,
-      duration: 520,
+      duration: 600,
       essential: true,
     });
   }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct]);
