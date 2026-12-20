@@ -1439,6 +1439,28 @@ export default function App() {
                       setActiveTab('search');
                       setDockDetent('half');
                     }}
+                    cachedRoutesCount={flights.filter((f) => f.offlinePackDownloaded).length}
+                    totalRoutesCount={flights.length}
+                    onCacheAllRoutes={() => {
+                      const nowIso = new Date().toISOString();
+                      setFlights((prev) =>
+                        prev.map((f) => {
+                          const updated = {
+                            ...f,
+                            offlinePackDownloaded: true,
+                            offlinePackUpdatedAt: nowIso,
+                          };
+                          cacheFlightRouteOffline(updated);
+                          return updated;
+                        })
+                      );
+                      setScenicToast({
+                        id: `cache-all-${Date.now()}`,
+                        title: 'All Routes Cached Offline',
+                        subtitle: `${flights.length} flight${flights.length === 1 ? '' : 's'} ready for Airplane Mode.`,
+                        side: 'BOTH',
+                      });
+                    }}
                     onExpandToHalf={() => setDockDetent('half')}
                     onClose={returnToActiveFlightPill}
                   />
@@ -1638,7 +1660,7 @@ export default function App() {
                 type="text"
                 value={mapQuickSearch}
                 onChange={(e) => setMapQuickSearch(e.target.value)}
-                placeholder="Paste flight, route (JFK LAX), or # (AS 1067)"
+                placeholder="Paste flight # or search route"
                 className="w-full h-[46px] pl-10 pr-8 bg-transparent text-[16px] sm:text-[13px] text-white placeholder:text-white/45 focus:outline-none"
               />
               {mapQuickSearch && (
@@ -1745,6 +1767,7 @@ export default function App() {
           onToggleWeatherCloudImpact={() =>
             setWeatherOverride((prev) => (prev === 'auto' ? 'clear' : 'auto'))
           }
+          useHighDetailOffline={mapPacks.some((p) => p.id === 'global-50m' && p.downloaded)}
           onToggleOfflineCache={() => {
             const target = activeFlight ?? flights[0];
             if (target) {

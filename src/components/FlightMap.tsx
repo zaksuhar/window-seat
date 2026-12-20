@@ -37,10 +37,8 @@ import {
   shortestAngleDiff,
 } from '../utils/flightTrack';
 import { computeZoomAdaptiveSpeedScale } from '../utils/altitude';
-import { getMapCallsign } from '../utils/flightDisplay';
 import { isWebGLSupported } from '../utils/webgl';
 import type { PoiVisibilityEvaluation } from '../utils/visibility';
-import { getAirlineBrandMeta } from './AirlineEmblem';
 import { PassportIcon } from './PassportIcon';
 import { MorphIcon } from './MorphIcon';
 
@@ -102,6 +100,7 @@ interface FlightMapProps {
   onToggleOfflineCache?: () => void;
   weatherCloudImpactEnabled?: boolean;
   onToggleWeatherCloudImpact?: () => void;
+  useHighDetailOffline?: boolean;
 }
 
 interface ScreenPoint {
@@ -146,6 +145,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   onToggleOfflineCache,
   weatherCloudImpactEnabled = false,
   onToggleWeatherCloudImpact,
+  useHighDetailOffline = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -388,15 +388,18 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     };
   }, []);
 
+  const loadedTopoHighDetailRef = useRef<boolean | null>(null);
   useEffect(() => {
-    if (showEarthHybrid || landGeo) return;
+    if (showEarthHybrid) return;
+    if (landGeo && loadedTopoHighDetailRef.current === useHighDetailOffline) return;
     let mounted = true;
-    loadCachedTopology(false).then((topo) => {
+    loadCachedTopology(useHighDetailOffline).then((topo) => {
       if (!mounted || !topo) return;
       try {
         const topology = topo as Topology<{ countries: GeometryCollection }>;
         if (topology.objects?.countries) {
           const fc = feature(topology, topology.objects.countries);
+          loadedTopoHighDetailRef.current = useHighDetailOffline;
           setLandGeo(fc as unknown as GeoJSON.FeatureCollection);
         }
       } catch (e) {
@@ -406,7 +409,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     return () => {
       mounted = false;
     };
-  }, [showEarthHybrid, landGeo]);
+  }, [showEarthHybrid, landGeo, useHighDetailOffline]);
 
   const targetFlight = activeFlight ?? selectedFlight ?? flights[0] ?? null;
 
@@ -740,9 +743,11 @@ export const FlightMap: React.FC<FlightMapProps> = ({
       if (!isActive) {
         ctx.beginPath();
         pathGen({ type: 'LineString', coordinates: allCoords });
-        ctx.strokeStyle = activeFlight ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = activeFlight ? 1.1 : 2.1;
-        ctx.setLineDash(activeFlight ? [4, 4] : []);
+        ctx.strokeStyle = activeFlight ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = activeFlight ? 1.2 : 2.1;
+        ctx.setLineDash([6, 6]);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         ctx.stroke();
         ctx.setLineDash([]);
 
@@ -750,9 +755,23 @@ export const FlightMap: React.FC<FlightMapProps> = ({
           const p = projection([apt.lon, apt.lat]);
           if (p) {
             ctx.beginPath();
-            ctx.arc(p[0], p[1], 3, 0, Math.PI * 2);
+            ctx.arc(p[0], p[1], activeFlight ? 2.5 : 3.5, 0, Math.PI * 2);
             ctx.fillStyle = activeFlight ? 'rgba(255,255,255,0.28)' : '#FFFFFF';
             ctx.fill();
+
+            if (!activeFlight) {
+              ctx.font = '700 10.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif';
+              const label = apt.iata;
+              const tw = ctx.measureText(label).width;
+              const bx = p[0] + 7;
+              const by = p[1] - 10;
+              ctx.fillStyle = '#FFFFFF';
+              ctx.beginPath();
+              ctx.roundRect(bx, by, tw + 11, 18, 9);
+              ctx.fill();
+              ctx.fillStyle = '#000000';
+              ctx.fillText(label, bx + 5.5, by + 12.5);
+            }
           }
         }
         continue;
@@ -768,7 +787,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
       if (aheadCoords.length >= 2) {
         ctx.beginPath();
         pathGen({ type: 'LineString', coordinates: aheadCoords });
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
         ctx.lineWidth = 2.2;
         ctx.setLineDash([6, 6]);
         ctx.lineCap = 'round';
@@ -785,11 +804,11 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         if (startPt && endPt && (startPt[0] !== endPt[0] || startPt[1] !== endPt[1])) {
           const grad = ctx.createLinearGradient(startPt[0], startPt[1], endPt[0], endPt[1]);
           grad.addColorStop(0, '#FACC15');
-          grad.addColorStop(0.75, '#FACC15');
-          grad.addColorStop(1, '#30D158');
+          grad.addColorStop(0.5, '#38BDF8');
+          grad.addColorStop(1, '#6366F1');
           ctx.strokeStyle = grad;
         } else {
-          ctx.strokeStyle = '#30D158';
+          ctx.strokeStyle = '#38BDF8';
         }
         ctx.lineWidth = 3.4;
         ctx.lineCap = 'round';
@@ -875,13 +894,13 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
         if (isSelected || isNearby || (isUsersSide && !isDimmedByConditions && zoomFactor >= 1.45)) {
           ctx.font = '600 10.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif';
-          const shortName = poi.name.length > 22 ? poi.name.slice(0, 21) + '…' : poi.name;
-          const tw = ctx.measureText(shortName).width;
-          const lx = pt[0] - tw / 2 - 6;
+          const labelText = poi.name;
+          const tw = ctx.measureText(labelText).width;
+          const lx = pt[0] - tw / 2 - 7;
           const ly = pt[1] - 24;
-          ctx.fillStyle = isSelected ? '#FFFFFF' : 'rgba(24, 24, 28, 0.88)';
+          ctx.fillStyle = isSelected ? '#FFFFFF' : 'rgba(24, 24, 28, 0.9)';
           ctx.beginPath();
-          ctx.roundRect(lx, ly, tw + 12, 18, 6);
+          ctx.roundRect(lx, ly, tw + 14, 18, 6);
           ctx.fill();
           if (!isSelected) {
             ctx.strokeStyle = isNearby ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.16)';
@@ -889,7 +908,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
             ctx.stroke();
           }
           ctx.fillStyle = isSelected ? '#000000' : '#FFFFFF';
-          ctx.fillText(shortName, lx + 6, ly + 12.5);
+          ctx.fillText(labelText, lx + 7, ly + 12.5);
         }
 
         ctx.restore();
@@ -929,22 +948,6 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         ctx.closePath();
         ctx.fill();
         ctx.restore();
-
-        const callsign = getMapCallsign(flight);
-        ctx.font = '700 10.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif';
-        const ctw = ctx.measureText(callsign).width;
-        const px = planePt[0] + 16;
-        const py = planePt[1] - 10;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.roundRect(px, py, ctw + 24, 20, 10);
-        ctx.fill();
-        ctx.fillStyle = getAirlineBrandMeta(flight.airlineCode, flight.brandColor).bg;
-        ctx.beginPath();
-        ctx.arc(px + 9, py + 10, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#000000';
-        ctx.fillText(callsign, px + 17, py + 13.5);
       }
     }
 

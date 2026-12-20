@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Bell,
   WifiOff,
-  Smartphone,
   Sparkles,
   Loader2,
   X,
@@ -36,15 +35,31 @@ interface OfflineAndAlertsViewProps {
   onConnectGmail: () => Promise<string | null>;
   onDisconnectGmail: () => Promise<void>;
   onOpenGmailScan: () => void;
+  cachedRoutesCount?: number;
+  totalRoutesCount?: number;
+  onCacheAllRoutes?: () => void;
   onExpandToHalf: () => void;
   onClose: () => void;
 }
+
+const AppleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.09-.52 2.72-1.3z" />
+  </svg>
+);
+
+const AndroidIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+    <path d="M17.6 9.48l1.84-3.18a.49.49 0 0 0-.18-.67.49.49 0 0 0-.67.18l-1.87 3.23a11.43 11.43 0 0 0-9.44 0L5.41 5.81a.49.49 0 0 0-.67-.18.49.49 0 0 0-.18.67L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 1.25-1.25A1.25 1.25 0 0 1 7 15.25zm10 0a1.25 1.25 0 1 1 1.25-1.25A1.25 1.25 0 0 1 17 15.25z" />
+  </svg>
+);
 
 const IOSToggle: React.FC<{
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
-}> = ({ checked, onChange, label }) => (
+  tone?: 'green' | 'red';
+}> = ({ checked, onChange, label, tone = 'green' }) => (
   <button
     type="button"
     role="switch"
@@ -52,7 +67,11 @@ const IOSToggle: React.FC<{
     aria-label={label}
     onClick={() => onChange(!checked)}
     className={`relative inline-flex h-[31px] w-[51px] shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-      checked ? 'bg-[#30D158]' : 'bg-[#39393D]'
+      checked
+        ? tone === 'red'
+          ? 'bg-[#FF453A]'
+          : 'bg-[#30D158]'
+        : 'bg-[#39393D]'
     }`}
   >
     <span
@@ -81,12 +100,23 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
   onConnectGmail,
   onDisconnectGmail,
   onOpenGmailScan,
+  cachedRoutesCount = 0,
+  totalRoutesCount = 0,
+  onCacheAllRoutes,
   onExpandToHalf,
   onClose,
 }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, install } = usePWAInstall();
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [showAndroidGuide, setShowAndroidGuide] = useState(false);
+
+  const allNotificationsOff =
+    !notifSettings.enabled &&
+    !notifSettings.auroraAlerts &&
+    !(notifSettings.goldenHourAlert ?? true) &&
+    !(notifSettings.checkInReminder ?? true) &&
+    !(notifSettings.offlineCacheReminder ?? true);
 
   const handleDownload = async (id: string) => {
     setDownloadingId(id);
@@ -208,37 +238,46 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
           )}
         </section>
 
-        {/* In-App PWA Install Prompt */}
-        {!isInstalled && (isInstallable || isIOS) && (
-          <div className="ios-glass-card rounded-[22px] p-4 flex items-center justify-between gap-3">
+        {/* In-App PWA Install Prompt (iOS & Android) */}
+        {!isInstalled && (
+          <div className="ios-glass-card rounded-[22px] p-4 space-y-3">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/[0.08] text-[#0A84FF] flex items-center justify-center shrink-0">
-                <Smartphone className="w-5 h-5" />
+              <div className="h-10 px-2.5 rounded-xl bg-white/[0.08] text-white/90 flex items-center justify-center gap-1.5 shrink-0">
+                <AppleIcon className="w-4 h-4" />
+                <span className="w-px h-3.5 bg-white/15" />
+                <AndroidIcon className="w-4 h-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-bold text-white">Install Window Seat</div>
                 <p className="text-xs text-white/55 mt-0.5">
                   Add to Home Screen for offline globe access.
                 </p>
               </div>
             </div>
-            {isInstallable ? (
-              <button
-                type="button"
-                onClick={install}
-                className="min-h-[40px] px-4 rounded-full bg-white/20 hover:bg-white/28 border border-white/15 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition"
-              >
-                Install
-              </button>
-            ) : (
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(true)}
-                className="min-h-[40px] px-3.5 rounded-full bg-white/[0.12] hover:bg-white/[0.18] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition"
+                className="min-h-[38px] px-3 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/10 text-white text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition"
               >
-                Install on iOS
+                <AppleIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Install on iOS</span>
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isInstallable) {
+                    install();
+                  } else {
+                    setShowAndroidGuide(true);
+                  }
+                }}
+                className="min-h-[38px] px-3 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/10 text-white text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition"
+              >
+                <AndroidIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Install on Android</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -347,6 +386,27 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
               />
             </div>
 
+            <div className="pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-3">
+              <span className="text-xs text-white/80">
+                Turn off all notifications — I just want to explore
+              </span>
+              <IOSToggle
+                checked={allNotificationsOff}
+                tone="red"
+                onChange={(turnOff) =>
+                  onUpdateNotifSettings({
+                    ...notifSettings,
+                    enabled: !turnOff,
+                    auroraAlerts: !turnOff,
+                    goldenHourAlert: !turnOff,
+                    checkInReminder: !turnOff,
+                    offlineCacheReminder: !turnOff,
+                  })
+                }
+                label="Turn off all notifications, I just want to explore"
+              />
+            </div>
+
             <button
               type="button"
               onClick={onSendTestNotification}
@@ -405,6 +465,34 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
             ))}
           </div>
 
+          {/* Cached Flight Routes Status */}
+          {totalRoutesCount > 0 && (
+            <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-white">
+                  Flight Routes Ready Offline
+                </div>
+                <div className="text-[11px] text-white/55 mt-0.5">
+                  {cachedRoutesCount} of {totalRoutesCount} flight{totalRoutesCount === 1 ? '' : 's'} cached for Airplane Mode
+                </div>
+              </div>
+              {cachedRoutesCount < totalRoutesCount && onCacheAllRoutes ? (
+                <button
+                  type="button"
+                  onClick={onCacheAllRoutes}
+                  className="min-h-[34px] px-3 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition"
+                >
+                  Cache All
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#30D158] shrink-0">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Ready
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Airplane Mode Simulator */}
           <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-white/85">
@@ -425,7 +513,10 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="w-full max-w-sm rounded-3xl bg-[#141416] border border-white/10 p-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Install on iPhone / iPad</h3>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <AppleIcon className="w-4 h-4" />
+                <span>Install on iPhone / iPad</span>
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
@@ -442,6 +533,39 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
+              className="mt-5 w-full min-h-[48px] rounded-2xl bg-[#0A84FF] text-white font-semibold text-sm"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Android Chrome Install Guide Modal */}
+      {showAndroidGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-[#141416] border border-white/10 p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <AndroidIcon className="w-4 h-4" />
+                <span>Install on Android</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAndroidGuide(false)}
+                aria-label="Close guide"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-[#2C2C2E] flex items-center justify-center text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="mt-3 text-sm text-slate-300 leading-relaxed">
+              1. Tap the <strong>⋮ Menu</strong> button in Chrome&apos;s top right.<br />
+              2. Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAndroidGuide(false)}
               className="mt-5 w-full min-h-[48px] rounded-2xl bg-[#0A84FF] text-white font-semibold text-sm"
             >
               Done

@@ -601,7 +601,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   setShowUniversalAc(true);
                   setErrorMsg(null);
                 }}
-                placeholder="Paste itinerary, route (JFK LAX), or flight # (AS 1067)"
+                placeholder="Paste flight # or search route"
                 autoComplete="off"
                 className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-9 rounded-xl bg-white/[0.08] border border-white/14 text-[16px] sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
