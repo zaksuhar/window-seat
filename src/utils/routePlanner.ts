@@ -324,6 +324,70 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     summary: 'Iconic Wrigley Field, Navy Pier, and the emerald Lake Michigan shoreline line up beneath Chicago arrivals and departures.',
     photographyTip: 'Evening approaches light up the ballpark and Lake Shore Drive in crisp grid symmetry.',
   },
+  // Showcase Route Landmarks: Norway (BOO -> SVJ), New Zealand (AKL -> ZQN), Hawaii (HNL -> LIH)
+  {
+    name: 'Lofoten Wall & Vestfjorden',
+    category: 'Mountain',
+    lat: 68.12,
+    lon: 14.15,
+    litAtNight: false,
+    summary: 'Sheer granite peaks of the Lofoten Wall rise vertically out of the Arctic Vestfjorden on the low Dash-8 crossing.',
+    photographyTip: 'Sit on the Left window for uninterrupted views of the jagged Arctic mountain wall.',
+  },
+  {
+    name: 'Vågakallen Peak & Svolvær Harbor',
+    category: 'Coastline',
+    lat: 68.195,
+    lon: 14.48,
+    litAtNight: true,
+    summary: 'Final approach into Svolvær sweeps directly past Vågakallen peak, emerald fjords, and tight fishing villages.',
+    photographyTip: 'Stay ready below 3,000 ft — the low-altitude harbor turn frames vertical cliffs right outside.',
+  },
+  {
+    name: 'Mount Taranaki Volcanic Cone',
+    category: 'Volcano',
+    lat: -39.2968,
+    lon: 174.0634,
+    litAtNight: false,
+    summary: 'New Zealand’s symmetrical snow-dusted volcanic cone rises dramatically out of a lush circular rainforest ring.',
+    photographyTip: 'Look left out the A window as you track south down the North Island coast.',
+  },
+  {
+    name: 'Southern Alps & Franz Josef Glaciers',
+    category: 'Glacier',
+    lat: -43.46,
+    lon: 170.18,
+    litAtNight: false,
+    summary: 'Snow-capped alpine spines, turquoise glacial lakes, and braided rivers unfold along the South Island backbone.',
+    photographyTip: 'Front-lit afternoon sun makes glacial meltwater lakes glow vivid cyan.',
+  },
+  {
+    name: 'The Remarkables & Lake Wakatipu',
+    category: 'Mountain',
+    lat: -45.055,
+    lon: 168.81,
+    litAtNight: false,
+    summary: 'Queenstown’s famous approach weaves through narrow alpine valleys past bright turquoise Lake Wakatipu and jagged Remarkables ridges.',
+    photographyTip: 'Keep your camera out for the final 10 minutes — ridges rise right beside the wingtips.',
+  },
+  {
+    name: 'Pearl Harbor & Waiʻanae Coast',
+    category: 'Coastline',
+    lat: 21.385,
+    lon: -158.14,
+    litAtNight: true,
+    summary: 'Climbing west out of Honolulu sweeps past Pearl Harbor’s channels and Oʻahu’s emerald volcanic Waiʻanae ridges.',
+    photographyTip: 'Look left immediately after takeoff for turquoise reef shelves meeting volcanic cliffs.',
+  },
+  {
+    name: 'Hāʻupu Range & Nāwiliwili Harbor',
+    category: 'Coastline',
+    lat: 21.925,
+    lon: -159.395,
+    litAtNight: true,
+    summary: 'Approaching Līhuʻe lines up Kauaʻi’s lush Hāʻupu ridge, waterfall-streaked interior cliffs, and Nāwiliwili Harbor.',
+    photographyTip: 'Left window (A) gives the clearest final-approach frame of Kauaʻi’s green cliffs.',
+  },
 ];
 
 function pointToGreatCircleSide(
@@ -739,18 +803,15 @@ export function buildRouteGuideFlight(params: {
       ? Number(Math.min(9.2, 7.8 + rightCount * 0.4).toFixed(1))
       : Number(Math.max(6.4, 6.9 + rightCount * 0.25).toFixed(1));
 
-  const leftNames = pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH').map((p) => p.name);
-  const rightNames = pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH').map((p) => p.name);
-
   const leftSideSummary =
-    leftNames.length > 0
-      ? `Left seats (A) catch ${leftNames.join(' and ')} ${eastbound && northernHemisphere ? 'with low sun glare.' : 'along the climb and cruise.'}`
-      : `Left seats (A) offer calm horizon views and fewer reflections ${eastbound ? 'facing north away from midday sun.' : 'over open terrain.'}`;
+    recommendedSide === 'LEFT'
+      ? `${leftCount} scenic ${leftCount === 1 ? 'sight' : 'sights'} · ${eastbound && northernHemisphere ? 'Cooler shaded side.' : 'Stronger climb & cruise views.'}`
+      : `${leftCount} ${leftCount === 1 ? 'sight' : 'sights'} · ${eastbound ? 'Calm horizon views.' : 'Takeoff & landing views.'}`;
 
   const rightSideSummary =
-    rightNames.length > 0
-      ? `Right seats (F) frame ${rightNames.join(' and ')} ${westbound && northernHemisphere ? 'in soft, glare-free northern light.' : 'during cruise and final descent.'}`
-      : `Right seats (F) overlook sweeping skies and subtle approach turns heading into ${d.city}.`;
+    recommendedSide === 'RIGHT'
+      ? `${rightCount} scenic ${rightCount === 1 ? 'sight' : 'sights'} · ${westbound && northernHemisphere ? 'Cooler shaded side.' : 'Stronger cruise & approach views.'}`
+      : `${rightCount} ${rightCount === 1 ? 'sight' : 'sights'} · ${westbound ? 'Calm horizon views.' : 'Takeoff & landing views.'}`;
 
   const waypoints = [
     { lat: o.lat, lon: o.lon, label: o.iata },

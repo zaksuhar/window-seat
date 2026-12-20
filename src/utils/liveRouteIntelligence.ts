@@ -534,23 +534,30 @@ export function optimizeFlightOverviewLive(
     rightRating
   )}), ${topHighlightText}, with ${skySummary} ${glarePhrase}.`;
 
+  const leftCount = pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH').length;
+  const rightCount = pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH').length;
+
   const leftSideSummary =
-    leftHighlights.length > 0
-      ? `Highlights include ${formatList(leftHighlights)}.${
-          !glare.isFullNight
-            ? ` Expect ${glare.leftSunPct}% direct sun exposure.`
-            : ' Clear night-sky viewing.'
-        }`
-      : flight.aiOverview.leftSideSummary;
+    recommendedSide === 'LEFT'
+      ? glare.isFullNight
+        ? `${leftCount} scenic ${leftCount === 1 ? 'sight' : 'sights'} · Clear night views.`
+        : `${leftCount} scenic ${leftCount === 1 ? 'sight' : 'sights'} · ${glare.leftSunPct}% sun${
+            glare.leftSunPct <= 35 ? ' (cooler shade)' : ''
+          }.`
+      : glare.isFullNight
+      ? `${leftCount} ${leftCount === 1 ? 'sight' : 'sights'} on takeoff & landing.`
+      : `${leftCount} ${leftCount === 1 ? 'sight' : 'sights'} · ${glare.leftSunPct}% direct sun.`;
 
   const rightSideSummary =
-    rightHighlights.length > 0
-      ? `Highlights include ${formatList(rightHighlights)}.${
-          !glare.isFullNight
-            ? ` Expect ${glare.rightSunPct}% direct sun exposure.`
-            : ' Clear night-sky viewing.'
-        }`
-      : flight.aiOverview.rightSideSummary;
+    recommendedSide === 'RIGHT'
+      ? glare.isFullNight
+        ? `${rightCount} scenic ${rightCount === 1 ? 'sight' : 'sights'} · Clear night views.`
+        : `${rightCount} scenic ${rightCount === 1 ? 'sight' : 'sights'} · ${glare.rightSunPct}% sun${
+            glare.rightSunPct <= 35 ? ' (cooler shade)' : ''
+          }.`
+      : glare.isFullNight
+      ? `${rightCount} ${rightCount === 1 ? 'sight' : 'sights'} on takeoff & landing.`
+      : `${rightCount} ${rightCount === 1 ? 'sight' : 'sights'} · ${glare.rightSunPct}% direct sun.`;
 
   const sunlightNote = glare.isFullNight
     ? hasLiveAurora

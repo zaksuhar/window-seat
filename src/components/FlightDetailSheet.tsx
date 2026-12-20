@@ -555,14 +555,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3">
-        {/* 2. Left vs Right Side Boxes (Top-Aligned, Matching Padding & Crisp Hierarchy) */}
+        {/* 2. Left vs Right Side Boxes (Compact Above-the-Fold Summary on Mobile + Single-Line Bullets Below Divider) */}
         <section>
           <div className="grid grid-cols-2 gap-2.5 min-w-0 items-stretch">
             {/* Left Side Card */}
             <button
               type="button"
               onClick={() => setPoiFilter((prev) => (prev === 'LEFT' ? 'all' : 'LEFT'))}
-              className={`flex flex-col justify-start items-stretch h-full text-left ios-glass-card rounded-[20px] p-3.5 gap-2 transition active:scale-[0.98] cursor-pointer ${
+              className={`flex flex-col justify-start items-stretch h-full text-left ios-glass-card rounded-[20px] p-3 sm:p-3.5 gap-1.5 sm:gap-2 transition active:scale-[0.98] cursor-pointer ${
                 poiFilter === 'LEFT'
                   ? '!border-white/55 bg-white/[0.1] opacity-100'
                   : poiFilter === 'RIGHT'
@@ -574,7 +574,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             >
               <div className="flex items-start justify-between gap-2 w-full">
                 <div className="min-w-0">
-                  <div className="text-[13.5px] font-bold text-white leading-tight">← Left (A)</div>
+                  <div className="text-[13px] sm:text-[13.5px] font-bold text-white leading-tight">← Left (A)</div>
                   {seatConfirmed && userSide === 'LEFT' ? (
                     <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
                       Seat {flight.seat!.code}
@@ -599,7 +599,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {leftRating.toFixed(1)}
                 </span>
               </div>
-              <p className="text-[11.5px] text-white/75 leading-relaxed">
+              <p className="text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
                 {flight.aiOverview.leftSideSummary}
               </p>
               {(() => {
@@ -608,7 +608,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   .slice(0, 3);
                 if (leftSights.length === 0) return null;
                 return (
-                  <ul className="mt-auto pt-1.5 border-t border-white/[0.07] space-y-1 overflow-hidden">
+                  <ul className="hidden lg:block pt-2 border-t border-white/[0.08] space-y-1 overflow-hidden">
                     {leftSights.map((p) => (
                       <li
                         key={p.id}
@@ -627,7 +627,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <button
               type="button"
               onClick={() => setPoiFilter((prev) => (prev === 'RIGHT' ? 'all' : 'RIGHT'))}
-              className={`flex flex-col justify-start items-stretch h-full text-left ios-glass-card rounded-[20px] p-3.5 gap-2 transition active:scale-[0.98] cursor-pointer ${
+              className={`flex flex-col justify-start items-stretch h-full text-left ios-glass-card rounded-[20px] p-3 sm:p-3.5 gap-1.5 sm:gap-2 transition active:scale-[0.98] cursor-pointer ${
                 poiFilter === 'RIGHT'
                   ? '!border-white/55 bg-white/[0.1] opacity-100'
                   : poiFilter === 'LEFT'
@@ -639,7 +639,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             >
               <div className="flex items-start justify-between gap-2 w-full">
                 <div className="min-w-0">
-                  <div className="text-[13.5px] font-bold text-white leading-tight">Right (F/K) →</div>
+                  <div className="text-[13px] sm:text-[13.5px] font-bold text-white leading-tight">Right (F/K) →</div>
                   {seatConfirmed && userSide === 'RIGHT' ? (
                     <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
                       Seat {flight.seat!.code}
@@ -664,7 +664,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {rightRating.toFixed(1)}
                 </span>
               </div>
-              <p className="text-[11.5px] text-white/75 leading-relaxed">
+              <p className="text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
                 {flight.aiOverview.rightSideSummary}
               </p>
               {(() => {
@@ -673,7 +673,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   .slice(0, 3);
                 if (rightSights.length === 0) return null;
                 return (
-                  <ul className="mt-auto pt-1.5 border-t border-white/[0.07] space-y-1 overflow-hidden">
+                  <ul className="hidden lg:block pt-2 border-t border-white/[0.08] space-y-1 overflow-hidden">
                     {rightSights.map((p) => (
                       <li
                         key={p.id}
@@ -764,26 +764,12 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
 
-            {/* Single Clean Playback Bar with Solid Key-Moments Colored Dots (No Halo) */}
+            {/* Single Clean Playback Bar with Hoverable & Clickable Key-Moments Dots (No Halo) */}
             <div className="flex-1 min-w-0 relative flex items-center h-6">
               <div
                 className="absolute left-0 right-0 h-1.5 rounded-full bg-white/[0.14] pointer-events-none"
                 aria-hidden="true"
-              >
-                {flight.pois.map((p) => (
-                  <span
-                    key={p.id}
-                    style={{ left: `${Math.max(3, Math.min(97, p.progressPct))}%` }}
-                    className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full ${
-                      p.side === 'LEFT'
-                        ? 'bg-[#38BDF8]'
-                        : p.side === 'RIGHT'
-                        ? 'bg-[#FF9F0A]'
-                        : 'bg-[#30D158]'
-                    }`}
-                  />
-                ))}
-              </div>
+              />
               <input
                 type="range"
                 min={0}
@@ -794,6 +780,36 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 className="scenic-ombre-slider relative z-10 w-full cursor-pointer"
                 aria-label="Flight path progress"
               />
+              {flight.pois.map((p) => {
+                const leftPct = Math.max(3, Math.min(97, p.progressPct));
+                const dotColor =
+                  p.side === 'LEFT'
+                    ? 'bg-[#38BDF8]'
+                    : p.side === 'RIGHT'
+                    ? 'bg-[#FF9F0A]'
+                    : 'bg-[#30D158]';
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onChangeProgress(p.progressPct);
+                      onSelectPoi(p);
+                    }}
+                    aria-label={`Jump to ${p.name} (+${p.etaMinutes}m)`}
+                    style={{ left: `${leftPct}%` }}
+                    className="group absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-4 h-4 flex items-center justify-center cursor-pointer focus:outline-none"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full transition-transform duration-150 group-hover:scale-150 ${dotColor}`}
+                    />
+                    <span className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150 absolute bottom-[calc(100%+6px)] left-1/2 -translate-x-1/2 px-2 py-1 rounded-lg bg-[#12141A]/95 border border-white/15 shadow-xl text-[10px] font-semibold text-white whitespace-nowrap z-30">
+                      {shortBulletName(p.name)} · +{p.etaMinutes}m
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* 3D Camera Suite Toggle Button right beside the Plane Follow button */}

@@ -742,19 +742,33 @@ export default function App() {
     triggeredPoisRef.current.clear();
   };
 
+  // Auto-sync floating POI card to the currently visible sight during smooth flight playback
+  useEffect(() => {
+    if (!isSimulating || !activeFlight || activeTab !== 'detail') return;
+    const nearby = activeFlight.pois.find(
+      (p) => Math.abs(flightProgressPct - p.progressPct) <= 4.5
+    );
+    if (nearby && nearby.id !== selectedPoiId) {
+      setSelectedPoiId(nearby.id);
+    }
+  }, [isSimulating, flightProgressPct, activeFlight, activeTab, selectedPoiId]);
+
   const handleToggleSimulate = () => {
     setIsSimulating((prev) => {
       const next = !prev;
       if (next) {
+        // If at the end of the route, smoothly restart from takeoff
+        if (flightProgressPct >= 99) {
+          setFlightProgressPct(0);
+          triggeredPoisRef.current.clear();
+        }
         setFollowPlane(true);
         if (!isWideScreen && activeFlight) {
           setDockDetent('pill');
-          if (!selectedPoiId && activeFlight.pois.length > 0) {
-            const nextPoi =
-              activeFlight.pois.find((p) => p.progressPct >= flightProgressPct) ??
-              activeFlight.pois[0];
-            if (nextPoi) setSelectedPoiId(nextPoi.id);
-          }
+          const nextPoi =
+            activeFlight.pois.find((p) => p.progressPct >= (flightProgressPct >= 99 ? 0 : flightProgressPct)) ??
+            activeFlight.pois[0];
+          if (nextPoi) setSelectedPoiId(nextPoi.id);
         }
       }
       return next;
@@ -1458,13 +1472,21 @@ export default function App() {
                   onSelectFlight={handleSelectFlight}
                   onSelectPastFlight={handleSelectPastFlight}
                   onOpenAddFlight={openSearch}
-                  onTrySampleFlight={() => {
+                  onSelectSampleRoute={(origin, dest) => {
                     const sample = buildRouteGuideFlight({
-                      originQuery: 'KOA',
-                      destinationQuery: 'HNL',
+                      originQuery: origin,
+                      destinationQuery: dest,
                     });
                     handleAddFlight(sample);
                   }}
+                  onSignInWithGoogle={async () => {
+                    const tok = await handleConnectGmail();
+                    if (tok) {
+                      setActiveTab('search');
+                      setDockDetent('half');
+                    }
+                  }}
+                  isConnectingGoogle={isConnectingGmail}
                   onStartOnboarding={() => setShowOnboarding(true)}
                   onQuickSelectSeat={(f) => setSeatPickerFlightId(f.id)}
                   onDeleteFlight={handleDeleteFlight}
@@ -2325,18 +2347,23 @@ export default function App() {
             setShowOnboarding(false);
             openSearch();
           }}
-          onTrySampleFlight={() => {
+          onSelectSampleRoute={(origin, dest) => {
             setShowOnboarding(false);
             const sample = buildRouteGuideFlight({
-              originQuery: 'KOA',
-              destinationQuery: 'HNL',
+              originQuery: origin,
+              destinationQuery: dest,
             });
             handleAddFlight(sample);
           }}
-          onSkipToMap={() => {
-            setShowOnboarding(false);
-            setDockDetent('pill');
+          onSignInWithGoogle={async () => {
+            const tok = await handleConnectGmail();
+            if (tok) {
+              setShowOnboarding(false);
+              setActiveTab('search');
+              setDockDetent('half');
+            }
           }}
+          isConnectingGoogle={isConnectingGmail}
           onClose={() => setShowOnboarding(false)}
         />
       )}

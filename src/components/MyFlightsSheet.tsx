@@ -25,7 +25,9 @@ interface MyFlightsSheetProps {
   onSelectFlight: (flight: FlightRecord) => void;
   onSelectPastFlight?: (flight: FlightRecord) => void;
   onOpenAddFlight: () => void;
-  onTrySampleFlight: () => void;
+  onSelectSampleRoute: (origin: string, dest: string) => void;
+  onSignInWithGoogle: () => void;
+  isConnectingGoogle?: boolean;
   onStartOnboarding: () => void;
   onQuickSelectSeat: (flight: FlightRecord) => void;
   onDeleteFlight?: (flightId: string) => void;
@@ -40,7 +42,9 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
   onSelectFlight,
   onSelectPastFlight,
   onOpenAddFlight,
-  onTrySampleFlight,
+  onSelectSampleRoute,
+  onSignInWithGoogle,
+  isConnectingGoogle = false,
   onStartOnboarding,
   onQuickSelectSeat,
   onDeleteFlight,
@@ -139,8 +143,9 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
             <OnboardingExperience
               mode="inline"
               onExploreRoute={onOpenAddFlight}
-              onTrySampleFlight={onTrySampleFlight}
-              onSkipToMap={onClose}
+              onSelectSampleRoute={onSelectSampleRoute}
+              onSignInWithGoogle={onSignInWithGoogle}
+              isConnectingGoogle={isConnectingGoogle}
             />
           ) : (
             flights.map((flight) => {

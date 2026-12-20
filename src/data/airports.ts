@@ -42,6 +42,10 @@ export const AIRPORTS: AirportInfo[] = [
   { iata: 'DUB', icao: 'EIDW', name: 'Dublin Airport', city: 'Dublin', country: 'IE', lat: 53.4264, lon: -6.2499, terminal: '2', timezone: 'Europe/Dublin' },
   { iata: 'ICN', icao: 'RKSI', name: 'Incheon Intl', city: 'Seoul', country: 'KR', lat: 37.4602, lon: 126.4407, terminal: '2', timezone: 'Asia/Seoul' },
   { iata: 'SIN', icao: 'WSSS', name: 'Singapore Changi', city: 'Singapore', country: 'SG', lat: 1.3644, lon: 103.9915, terminal: '3', timezone: 'Asia/Singapore' },
+  { iata: 'BOO', icao: 'ENBO', name: 'Bodø Airport', city: 'Bodø', country: 'NO', lat: 67.2692, lon: 14.3653, terminal: 'Main', timezone: 'Europe/Oslo' },
+  { iata: 'SVJ', icao: 'ENSH', name: 'Svolvær Airport, Helle', city: 'Svolvær', country: 'NO', lat: 68.2433, lon: 14.6692, terminal: 'Main', timezone: 'Europe/Oslo' },
+  { iata: 'AKL', icao: 'NZAA', name: 'Auckland Airport', city: 'Auckland', country: 'NZ', lat: -37.0082, lon: 174.785, terminal: 'Domestic', timezone: 'Pacific/Auckland' },
+  { iata: 'LIH', icao: 'PHLI', name: 'Līhuʻe Airport', city: 'Līhuʻe', country: 'US', lat: 21.976, lon: -159.339, terminal: 'Main', timezone: 'Pacific/Honolulu' },
 ];
 
 export function findAirport(query: string): AirportInfo | undefined {
