@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   X,
   ArrowUpRight,
@@ -136,6 +136,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onLogPreviewFlight,
 }) => {
   const [poiFilter, setPoiFilter] = useState<'all' | 'mine' | 'LEFT' | 'RIGHT'>('all');
+  const weatherDetailsRef = useRef<HTMLElement | null>(null);
 
   const seatConfirmed = !!flight.seat?.confirmedBeforeTakeoff;
   const userSide = flight.seat?.side ?? null;
@@ -404,9 +405,27 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
               Overview
             </h2>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.08] text-white/75 border border-white/[0.1]">
-              {groundView.label} · {avgCloudPct}% clouds
-            </span>
+            {(() => {
+              const visTier =
+                avgCloudPct <= 35
+                  ? { label: 'High Visibility', dot: 'bg-[#30D158]', cls: 'text-[#86EFAC] border-[#30D158]/30 bg-[#30D158]/10' }
+                  : avgCloudPct <= 70
+                  ? { label: 'Medium Visibility', dot: 'bg-[#FACC15]', cls: 'text-[#FDE68A] border-[#FACC15]/30 bg-[#FACC15]/10' }
+                  : { label: 'Low Visibility', dot: 'bg-white/50', cls: 'text-white/75 border-white/15 bg-white/[0.07]' };
+              return (
+                <button
+                  type="button"
+                  onClick={() =>
+                    weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  title="Jump to full weather & sky conditions"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border hover:brightness-110 active:scale-95 transition cursor-pointer ${visTier.cls}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
+                  <span>{visTier.label}</span>
+                </button>
+              );
+            })()}
           </div>
 
           {flight.aiOverview.recommendationReason && (
@@ -457,7 +476,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {leftRating.toFixed(1)}
                 </span>
               </div>
-              <p className="text-[11px] text-white/70 leading-snug line-clamp-2">
+              <p className="text-[11px] text-white/75 leading-snug">
                 {flight.aiOverview.leftSideSummary}
               </p>
             </button>
@@ -503,7 +522,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {rightRating.toFixed(1)}
                 </span>
               </div>
-              <p className="text-[11px] text-white/70 leading-snug line-clamp-2">
+              <p className="text-[11px] text-white/75 leading-snug">
                 {flight.aiOverview.rightSideSummary}
               </p>
             </button>
@@ -846,44 +865,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
                       <div className="flex items-center gap-2 mt-1">
                         <PoiCategoryIcon category={poi.category} className="w-4 h-4 shrink-0" />
-                        <h4 className="text-sm font-bold text-white truncate">
+                        <h4 className="text-sm font-bold text-white leading-snug">
                           {poi.name}
                         </h4>
                       </div>
-
-                      {vis && (
-                        <div className="mt-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                              vis.isHighlightedNight
-                                ? 'bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/35'
-                                : vis.isDimmed
-                                ? 'bg-white/[0.06] text-white/60 border-white/15'
-                                : vis.isWaterfall && vis.badgeLabel.includes('flowing')
-                                ? 'bg-[#0A84FF]/15 text-[#38BDF8] border-[#0A84FF]/30'
-                                : 'bg-[#30D158]/14 text-[#30D158] border-[#30D158]/25'
-                            }`}
-                          >
-                            {vis.lighting === 'night' ? (
-                              vis.isHighlightedNight ? (
-                                <Sparkles className="w-2.5 h-2.5" />
-                              ) : (
-                                <Moon className="w-2.5 h-2.5" />
-                              )
-                            ) : vis.badgeLabel.includes('Waterfalls') ? (
-                              <CloudRain className="w-2.5 h-2.5" />
-                            ) : vis.isDimmed ? (
-                              <Cloud className="w-2.5 h-2.5" />
-                            ) : (
-                              <Sun className="w-2.5 h-2.5" />
-                            )}
-                            {vis.badgeLabel}
-                          </span>
-                        </div>
-                      )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       <a
                         href={getPoiGoogleSearchUrl(poi)}
                         target="_blank"
@@ -909,10 +897,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-xs text-white/80 mt-2 leading-relaxed">{poi.summary}</p>
-
-                  {/* Click-to-Expand Thumbnail + Camera Tip */}
-                  <div className="mt-2.5 flex items-center gap-3">
+                  {/* Clean 2-Column Body: Always-Present Photo on Left + Merged Description & Tip on Right */}
+                  <div className="mt-2.5 flex items-start gap-3">
                     <PoiThumbnail
                       src={thumbSrc}
                       alt={poi.name}
@@ -937,9 +923,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                           : undefined
                       }
                     />
-                    <div className="min-w-0 flex-1 flex items-start gap-1.5 text-[11px] text-white/60">
-                      <Camera className="w-3.5 h-3.5 text-[#0A84FF] shrink-0 mt-0.5" />
-                      <span className="leading-snug">{poi.photographyTip}</span>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs text-white/85 leading-relaxed">
+                        {poi.summary}
+                      </p>
+                      <p className="text-[11px] text-white/55 leading-snug flex items-start gap-1">
+                        <Camera className="w-3 h-3 text-white/60 shrink-0 mt-0.5" />
+                        <span>{poi.photographyTip}</span>
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -948,8 +939,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </section>
 
-        {/* 6. Sun Glare, Solar & Aurora Conditions (Moved cleanly to bottom) */}
-        <section className="space-y-2.5 pt-2">
+        {/* 6. Sun Glare, Solar & Aurora Conditions (Scroll Target from Visibility Pill) */}
+        <section ref={weatherDetailsRef} className="space-y-2.5 pt-2">
           <h2 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
             Sun &amp; Sky Conditions
           </h2>

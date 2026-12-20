@@ -1056,7 +1056,7 @@ export default function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 440, damping: 32, mass: 0.8 }}
-            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 right-[64px] lg:left-1/2 lg:right-auto lg:-translate-x-1/2 lg:w-[360px] z-50"
+            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 right-[66px] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[390px] z-50"
           >
             <div
               onClick={() => {
@@ -1065,7 +1065,7 @@ export default function App() {
               }}
               role="button"
               tabIndex={0}
-              className="ios-glass-pill rounded-[22px] px-3.5 py-2.5 flex items-center gap-2.5 cursor-pointer"
+              className="bg-[#14161C]/95 backdrop-blur-2xl border border-white/16 shadow-[0_14px_40px_rgba(0,0,0,0.72)] rounded-[20px] px-3.5 py-2.5 flex items-center gap-3 cursor-pointer"
             >
               <div
                 className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${

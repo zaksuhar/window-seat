@@ -33,8 +33,29 @@ const PRESET_POI_THUMBNAILS: Record<string, string> = {
 
 const BASE = import.meta.env.BASE_URL || '/';
 
-export function getPoiThumbnailUrl(poi: Pick<ScenicPOI, 'id' | 'thumbnailUrl'>): string | undefined {
+/**
+ * Computes a free, keyless Esri World Imagery aerial satellite tile URL centered on a POI's coordinates.
+ * Guarantees every landmark on Earth has a real aerial photo even when no Wikipedia/curated photo exists.
+ */
+function buildSatelliteAerialTileUrl(lat: number, lon: number, zoom = 11): string {
+  const n = 2 ** zoom;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const latRad = (lat * Math.PI) / 180;
+  const y = Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n
+  );
+  return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
+}
+
+export function getPoiThumbnailUrl(
+  poi: Pick<ScenicPOI, 'id' | 'thumbnailUrl'> & Partial<Pick<ScenicPOI, 'lat' | 'lon'>>
+): string | undefined {
   const raw = poi.thumbnailUrl || PRESET_POI_THUMBNAILS[poi.id];
-  if (!raw) return undefined;
-  return raw.startsWith('/') ? `${BASE}${raw.slice(1)}` : raw;
+  if (raw) {
+    return raw.startsWith('/') ? `${BASE}${raw.slice(1)}` : raw;
+  }
+  if (typeof poi.lat === 'number' && typeof poi.lon === 'number') {
+    return buildSatelliteAerialTileUrl(poi.lat, poi.lon, 11);
+  }
+  return undefined;
 }
