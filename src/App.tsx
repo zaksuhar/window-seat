@@ -87,6 +87,7 @@ import {
 import { WindowSeatLogo } from './components/WindowSeatLogo';
 import type { Camera3DMode } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
+import { OnboardingExperience } from './components/OnboardingExperience';
 
 const OfflineAndAlertsView = React.lazy(() =>
   import('./components/OfflineAndAlertsView').then((m) => ({ default: m.OfflineAndAlertsView }))
@@ -156,6 +157,7 @@ export default function App() {
   const [airportMetar, setAirportMetar] = useState<AirportMetarReport | null>(null);
   const [loadingMetar, setLoadingMetar] = useState<boolean>(false);
   const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [mapQuickSearch, setMapQuickSearch] = useState<string>('');
   const [selectedNearbyRoute, setSelectedNearbyRoute] = useState<NearbyRouteInfo | null>(null);
   const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
@@ -692,6 +694,15 @@ export default function App() {
       const next = !prev;
       if (next) {
         setFollowPlane(true);
+        if (!isWideScreen && activeFlight) {
+          setDockDetent('pill');
+          if (!selectedPoiId && activeFlight.pois.length > 0) {
+            const nextPoi =
+              activeFlight.pois.find((p) => p.progressPct >= flightProgressPct) ??
+              activeFlight.pois[0];
+            if (nextPoi) setSelectedPoiId(nextPoi.id);
+          }
+        }
       }
       return next;
     });
@@ -1140,16 +1151,16 @@ export default function App() {
   return (
     <div className="h-[100dvh] w-full bg-black text-white overflow-hidden flex flex-col lg:flex-row relative">
 
-      {/* Centered Top Pop-Up Scenic Notification Banner */}
+      {/* Slim, Clean Top Pop-Up Notification Toast (Title + Max 2-Line Description) */}
       <AnimatePresence>
         {scenicToast && (
           <motion.div
             key={scenicToast.id}
-            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            initial={{ opacity: 0, y: -14, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 440, damping: 32, mass: 0.8 }}
-            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 right-[66px] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[390px] lg:top-4 lg:left-auto lg:right-[76px] lg:translate-x-0 z-50"
+            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 w-[min(300px,calc(100vw-82px))] sm:left-1/2 sm:-translate-x-1/2 sm:w-[330px] lg:top-4 lg:left-auto lg:right-[76px] lg:translate-x-0 z-50"
           >
             <div
               onClick={() => {
@@ -1158,10 +1169,10 @@ export default function App() {
               }}
               role="button"
               tabIndex={0}
-              className="bg-[#14161C]/95 backdrop-blur-2xl border border-white/16 shadow-[0_14px_40px_rgba(0,0,0,0.72)] rounded-[20px] px-3.5 py-2.5 flex items-center gap-3 cursor-pointer"
+              className="bg-[#12141A]/95 backdrop-blur-2xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.72)] rounded-[18px] px-3 py-2 flex items-center gap-2.5 cursor-pointer"
             >
               <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
                   scenicToast.side === 'RIGHT'
                     ? 'bg-[#FF9F0A]/18 text-[#FF9F0A]'
                     : scenicToast.side === 'LEFT'
@@ -1172,10 +1183,10 @@ export default function App() {
                 <Bell className="w-3.5 h-3.5" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-xs font-bold text-white leading-snug break-words">
+                <div className="text-[11.5px] font-bold text-white leading-tight">
                   {scenicToast.title}
                 </div>
-                <p className="text-[11px] text-white/70 leading-snug break-words mt-0.5">
+                <p className="text-[10.5px] text-white/70 leading-snug line-clamp-2 mt-0.5">
                   {scenicToast.subtitle}
                   {scenicToast.actionUrl && scenicToast.actionLabel && (
                     <>
@@ -1200,7 +1211,7 @@ export default function App() {
                   setScenicToast(null);
                 }}
                 aria-label="Dismiss notification"
-                className="min-w-[30px] min-h-[30px] rounded-full hover:bg-white/10 flex items-center justify-center text-white/60 transition shrink-0 self-start"
+                className="w-6 h-6 rounded-full hover:bg-white/10 flex items-center justify-center text-white/55 hover:text-white transition shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1394,6 +1405,14 @@ export default function App() {
                   onSelectFlight={handleSelectFlight}
                   onSelectPastFlight={handleSelectPastFlight}
                   onOpenAddFlight={openSearch}
+                  onTrySampleFlight={() => {
+                    const sample = buildRouteGuideFlight({
+                      originQuery: 'KOA',
+                      destinationQuery: 'HNL',
+                    });
+                    handleAddFlight(sample);
+                  }}
+                  onStartOnboarding={() => setShowOnboarding(true)}
                   onQuickSelectSeat={(f) => setSeatPickerFlightId(f.id)}
                   onDeleteFlight={handleDeleteFlight}
                   onExpandToHalf={() => setDockDetent('half')}
@@ -1448,16 +1467,16 @@ export default function App() {
               }
               openSearch();
             }}
-            className="absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[62px] sm:left-4 sm:right-auto sm:w-[340px] z-20"
+            className="absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[72px] sm:left-4 sm:right-auto sm:w-[336px] z-20"
           >
-            <div className="relative flex items-center ios-glass-rail rounded-full">
-              <Search className="w-4 h-4 text-white/50 absolute left-3.5 pointer-events-none" />
+            <div className="relative flex items-center ios-glass-rail rounded-full shadow-lg">
+              <Search className="w-4 h-4 text-white/55 absolute left-3.5 pointer-events-none" />
               <input
                 type="text"
                 value={mapQuickSearch}
                 onChange={(e) => setMapQuickSearch(e.target.value)}
-                placeholder="Search route or airport (e.g. JFK LAX)…"
-                className="w-full h-10 pl-10 pr-8 bg-transparent text-xs sm:text-sm text-white placeholder:text-white/45 focus:outline-none"
+                placeholder="Search route or airport (JFK LAX)"
+                className="w-full h-[46px] pl-10 pr-8 bg-transparent text-xs sm:text-[13px] text-white placeholder:text-white/45 focus:outline-none"
               />
               {mapQuickSearch && (
                 <button
@@ -1623,19 +1642,32 @@ export default function App() {
 
             return (
               <>
-                {/* Top Compass Heading Tape */}
-                <motion.div
+                {/* Interactive Top Compass Heading Tape (Tap to cycle 3D camera views effortlessly) */}
+                <motion.button
                   key="compass-heading-tape"
+                  type="button"
+                  onClick={() => {
+                    const order: Array<Exclude<Camera3DMode, null>> = [
+                      'RIGHT',
+                      'LEFT',
+                      'COCKPIT',
+                      'CHASE',
+                      'AUTO',
+                    ];
+                    const nextIdx = (order.indexOf(windowViewSide) + 1) % order.length;
+                    setWindowViewSide(order[nextIdx]);
+                  }}
+                  title="Tap to switch 3D view (Right · Left · Cockpit · Chase · Auto)"
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  className="pointer-events-none absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-20 ios-glass-pill rounded-full px-4 py-1.5 flex items-center gap-2.5"
+                  className="pointer-events-auto cursor-pointer active:scale-95 transition absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-20 ios-glass-pill hover:bg-white/[0.12] rounded-full px-4 py-1.5 flex items-center gap-2.5 whitespace-nowrap"
                 >
                   <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
                     {String(lookHeading).padStart(3, '0')}° {cardinal}
                   </span>
                   <span className="w-px h-3 bg-white/20" />
-                  <span className="text-[10.5px] font-semibold text-white/75 uppercase tracking-wider">
+                  <span className="text-[10.5px] font-semibold text-white/85 uppercase tracking-wider">
                     {windowViewSide === 'AUTO'
                       ? 'Auto 3D Pan'
                       : windowViewSide === 'COCKPIT'
@@ -1644,7 +1676,7 @@ export default function App() {
                       ? 'Chase View'
                       : `${windowViewSide === 'LEFT' ? 'Left' : 'Right'} Window`}
                   </span>
-                </motion.div>
+                </motion.button>
 
                 <motion.div
                   key="window-cockpit-hud"
@@ -1710,7 +1742,7 @@ export default function App() {
                       <div className="text-[9.5px] uppercase tracking-wider text-white/45">
                         Next Sight {nextSight ? '↗' : ''}
                       </div>
-                      <div className="text-xs font-semibold text-white truncate">
+                      <div className="text-[11px] font-semibold text-white leading-snug">
                         {nextSight ? nextSight.name : 'Open Horizon'}
                       </div>
                     </button>
@@ -1990,9 +2022,9 @@ export default function App() {
                 className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[420px] ios-glass-pill rounded-[26px] p-4 lg:p-5 flex-col gap-3.5"
               >
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
                     <div
-                      className={`text-[11px] lg:text-xs font-semibold tracking-wide truncate ${
+                      className={`text-[11px] lg:text-xs font-semibold tracking-wide whitespace-nowrap ${
                         airportStop
                           ? 'text-white/75'
                           : selectedPoi?.side === 'LEFT'
@@ -2017,7 +2049,7 @@ export default function App() {
                         : ''}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                       <div className="flex items-center gap-0.5 bg-white/[0.09] border border-white/10 rounded-full px-1 py-0.5">
                         <button
                           type="button"
@@ -2080,7 +2112,7 @@ export default function App() {
                       <span className="px-2.5 py-0.5 rounded-full bg-white text-black text-xs font-bold shrink-0">
                         {airportStop.iata}
                       </span>
-                      <h3 className="text-[16px] lg:text-[17px] font-bold text-white tracking-tight leading-snug truncate">
+                      <h3 className="text-[16px] lg:text-[17px] font-bold text-white tracking-tight leading-snug">
                         {airportStop.name}
                       </h3>
                     </div>
@@ -2088,7 +2120,7 @@ export default function App() {
                     selectedPoi && (
                       <div className="flex items-center gap-2.5 min-w-0">
                         <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />
-                        <h3 className="text-[16px] lg:text-[17px] font-bold text-white tracking-tight leading-snug line-clamp-2">
+                        <h3 className="text-[16px] lg:text-[17px] font-bold text-white tracking-tight leading-snug">
                           {selectedPoi.name}
                         </h3>
                       </div>
@@ -2211,6 +2243,30 @@ export default function App() {
         <QuickCheckModal
           onSelectRoute={(flight) => handleAddFlight(flight)}
           onClose={() => setShowQuickCheck(false)}
+        />
+      )}
+
+      {/* Replayable Onboarding Welcome Modal */}
+      {showOnboarding && (
+        <OnboardingExperience
+          mode="modal"
+          onExploreRoute={() => {
+            setShowOnboarding(false);
+            openSearch();
+          }}
+          onTrySampleFlight={() => {
+            setShowOnboarding(false);
+            const sample = buildRouteGuideFlight({
+              originQuery: 'KOA',
+              destinationQuery: 'HNL',
+            });
+            handleAddFlight(sample);
+          }}
+          onSkipToMap={() => {
+            setShowOnboarding(false);
+            setDockDetent('pill');
+          }}
+          onClose={() => setShowOnboarding(false)}
         />
       )}
     </div>

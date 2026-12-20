@@ -8,12 +8,14 @@ import {
   X,
   History,
   Trash2,
+  Compass,
 } from 'lucide-react';
 import type { FlightRecord, PassportHistoryEntry } from '../types/flight';
 import { getFlightPrimaryTitle, hasRealFlightNumber } from '../utils/flightDisplay';
 import { computeDaysUntil } from '../utils/flightSchedule';
 import { AirlineEmblem } from './AirlineEmblem';
 import type { DockDetent } from './FlightDetailSheet';
+import { OnboardingExperience } from './OnboardingExperience';
 import { PassportIcon } from './PassportIcon';
 
 interface MyFlightsSheetProps {
@@ -23,6 +25,8 @@ interface MyFlightsSheetProps {
   onSelectFlight: (flight: FlightRecord) => void;
   onSelectPastFlight?: (flight: FlightRecord) => void;
   onOpenAddFlight: () => void;
+  onTrySampleFlight: () => void;
+  onStartOnboarding: () => void;
   onQuickSelectSeat: (flight: FlightRecord) => void;
   onDeleteFlight?: (flightId: string) => void;
   onExpandToHalf: () => void;
@@ -36,6 +40,8 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
   onSelectFlight,
   onSelectPastFlight,
   onOpenAddFlight,
+  onTrySampleFlight,
+  onStartOnboarding,
   onQuickSelectSeat,
   onDeleteFlight,
   onExpandToHalf,
@@ -130,42 +136,12 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll">
         <div className="divide-y divide-white/[0.08]">
           {flights.length === 0 ? (
-            <div className="px-5 py-8 space-y-5">
-              <div className="ios-glass-card rounded-[24px] p-5 text-center space-y-3">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-[#38BDF8]">
-                  Window Seat Guide
-                </div>
-                <h2 className="text-xl font-bold text-white tracking-tight leading-snug">
-                  Which side of the plane has the best view?
-                </h2>
-                <p className="text-xs text-white/60 leading-relaxed">
-                  Check any flight route for Left vs. Right window ratings, real-time sun glare, clouds, and landmarks—even offline.
-                </p>
-                <button
-                  type="button"
-                  onClick={onOpenAddFlight}
-                  className="w-full min-h-[44px] px-5 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-sm font-semibold flex items-center justify-center gap-1.5 transition"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Check a Route or Scan Gmail</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="ios-glass-card rounded-2xl p-3">
-                  <div className="text-xs font-bold text-white">Sun Glare</div>
-                  <div className="text-[10px] text-white/55 mt-0.5">Shade vs. Sun</div>
-                </div>
-                <div className="ios-glass-card rounded-2xl p-3">
-                  <div className="text-xs font-bold text-white">3D Terrain</div>
-                  <div className="text-[10px] text-white/55 mt-0.5">Peaks &amp; Coasts</div>
-                </div>
-                <div className="ios-glass-card rounded-2xl p-3">
-                  <div className="text-xs font-bold text-white">Offline PWA</div>
-                  <div className="text-[10px] text-white/55 mt-0.5">Airplane Mode</div>
-                </div>
-              </div>
-            </div>
+            <OnboardingExperience
+              mode="inline"
+              onExploreRoute={onOpenAddFlight}
+              onTrySampleFlight={onTrySampleFlight}
+              onSkipToMap={onClose}
+            />
           ) : (
             flights.map((flight) => {
               const seatConfirmed = !!flight.seat?.confirmedBeforeTakeoff;
@@ -423,19 +399,16 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                         {canOpen && <ChevronRight className="w-4 h-4 text-[#636366] shrink-0" />}
                       </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/50 tabular-nums">
-                        <span>
-                          {entry.originIata}
-                          {entry.departureLocalLabel ? ` ${entry.departureLocalLabel}` : ''} →{' '}
-                          {entry.destinationIata}
-                          {entry.arrivalLocalLabel ? ` ${entry.arrivalLocalLabel}` : ''}
+                      <div className="mt-1 flex items-center gap-1.5 text-xs text-white/55 tabular-nums whitespace-nowrap">
+                        <span className="font-semibold text-white/75">
+                          {entry.originIata} → {entry.destinationIata}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>{entry.distanceMiles.toLocaleString()} mi</span>
                         {entry.flightSnapshot?.seat?.code && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-white/75 font-medium">
+                            <span className="text-white/80 font-medium">
                               Seat {entry.flightSnapshot.seat.code}
                             </span>
                           </>
@@ -452,6 +425,20 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {/* Start Onboarding Footer Button */}
+        {flights.length > 0 && (
+          <div className="px-5 py-4 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={onStartOnboarding}
+              className="w-full min-h-[40px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-white/75 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
+            >
+              <Compass className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span>Start Onboarding</span>
+            </button>
           </div>
         )}
       </div>

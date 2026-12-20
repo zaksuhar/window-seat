@@ -296,6 +296,61 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
               />
             </div>
 
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-xs text-slate-200">
+                T-24h check-in &amp; best window seat reminder
+              </span>
+              <IOSToggle
+                checked={notifSettings.checkInReminder ?? true}
+                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, checkInReminder: v })}
+                label="T-24h check-in and best window seat reminder"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-xs text-slate-200">
+                T-2h offline map cache reminder before boarding
+              </span>
+              <IOSToggle
+                checked={notifSettings.offlineCacheReminder ?? true}
+                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, offlineCacheReminder: v })}
+                label="Offline map cache reminder"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-xs text-slate-200">
+                Wheels-up takeoff sync &amp; first sight ETA
+              </span>
+              <IOSToggle
+                checked={notifSettings.takeoffSyncAlert ?? true}
+                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, takeoffSyncAlert: v })}
+                label="Takeoff sync alert"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-xs text-slate-200">
+                Golden Hour &amp; sunset alert (5 min prior)
+              </span>
+              <IOSToggle
+                checked={notifSettings.goldenHourAlert ?? true}
+                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, goldenHourAlert: v })}
+                label="Golden Hour alert"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-xs text-slate-200">
+                Final approach city skyline &amp; coast alert
+              </span>
+              <IOSToggle
+                checked={notifSettings.finalApproachAlert ?? true}
+                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, finalApproachAlert: v })}
+                label="Final approach skyline alert"
+              />
+            </div>
+
             <button
               type="button"
               onClick={onSendTestNotification}

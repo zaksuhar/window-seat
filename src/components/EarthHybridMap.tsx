@@ -21,7 +21,6 @@ import { buildNightTerminatorGeoJSON } from '../utils/solarTerminator';
 import { getAirlineBrandMeta } from './AirlineEmblem';
 import type { NearbyAircraft } from '../utils/liveTelemetry';
 import {
-  computeSunAzimuthDeg,
   computeSunElevationDeg,
   getCrossingTimestampMs,
   type PoiVisibilityEvaluation,
@@ -1034,6 +1033,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       wrapper.setAttribute('aria-label', 'Toggle aircraft info label');
       wrapper.title = 'Tap plane to toggle label (Off · Callsign · Altitude · Full)';
       wrapper.className = 'flex flex-col items-center cursor-pointer select-none';
+      wrapper.style.zIndex = '12';
 
       // Optional tethered dark-glass label (hidden by default; click plane to cycle modes)
       const pill = document.createElement('div');
@@ -1052,118 +1052,21 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 40 40');
+      svg.setAttribute('viewBox', '0 0 28 28');
       svg.setAttribute(
         'class',
-        'w-10 h-10 transition-transform duration-75'
+        'w-8 h-8 drop-shadow-[0_3px_10px_rgba(0,0,0,0.85)] transition-transform duration-75'
       );
 
-      const defs = document.createElementNS(svgNS, 'defs');
-      const bodyGrad = document.createElementNS(svgNS, 'linearGradient');
-      bodyGrad.setAttribute('id', 'ws-plane3d-body');
-      bodyGrad.setAttribute('x1', '0');
-      bodyGrad.setAttribute('y1', '0');
-      bodyGrad.setAttribute('x2', '1');
-      bodyGrad.setAttribute('y2', '0');
-      const s1 = document.createElementNS(svgNS, 'stop');
-      s1.setAttribute('offset', '0%');
-      s1.setAttribute('stop-color', '#CBD5E1');
-      const s2 = document.createElementNS(svgNS, 'stop');
-      s2.setAttribute('offset', '45%');
-      s2.setAttribute('stop-color', '#FFFFFF');
-      const s3 = document.createElementNS(svgNS, 'stop');
-      s3.setAttribute('offset', '100%');
-      s3.setAttribute('stop-color', '#94A3B8');
-      bodyGrad.appendChild(s1);
-      bodyGrad.appendChild(s2);
-      bodyGrad.appendChild(s3);
-      defs.appendChild(bodyGrad);
-      svg.appendChild(defs);
-
-      // Soft 3D elevation ground shadow
-      const shadow = document.createElementNS(svgNS, 'path');
-      shadow.setAttribute(
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute(
         'd',
-        'M20 4 L22.6 13.5 L34 19 L34 22 L22.5 19 L21.7 27.8 L26 31 L26 33 L20 31.2 L14 33 L14 31 L18.3 27.8 L17.5 19 L6 22 L6 19 L17.4 13.5 Z'
+        'M14 2 L16.4 10.2 L25 14.2 L25 16.8 L16.3 14.3 L15.5 21.8 L19.2 24.4 L19.2 26.2 L14 24.8 L8.8 26.2 L8.8 24.4 L12.5 21.8 L11.7 14.3 L3 16.8 L3 14.2 L11.6 10.2 Z'
       );
-      shadow.setAttribute('fill', 'rgba(0,0,0,0.48)');
-      shadow.setAttribute('transform', 'translate(2.4, 3.2)');
-      svg.appendChild(shadow);
-
-      // Swept shaded wings + twin engine pods
-      const wings = document.createElementNS(svgNS, 'path');
-      wings.setAttribute('d', 'M20 13.5 L35 19.5 L35 22 L20 18.8 L5 22 L5 19.5 Z');
-      wings.setAttribute('fill', '#E2E8F0');
-      wings.setAttribute('stroke', 'rgba(15,23,42,0.45)');
-      wings.setAttribute('stroke-width', '0.6');
-      svg.appendChild(wings);
-
-      const engL = document.createElementNS(svgNS, 'rect');
-      engL.setAttribute('x', '13.2');
-      engL.setAttribute('y', '16.2');
-      engL.setAttribute('width', '2.1');
-      engL.setAttribute('height', '4.4');
-      engL.setAttribute('rx', '1');
-      engL.setAttribute('fill', '#64748B');
-      svg.appendChild(engL);
-
-      const engR = document.createElementNS(svgNS, 'rect');
-      engR.setAttribute('x', '24.7');
-      engR.setAttribute('y', '16.2');
-      engR.setAttribute('width', '2.1');
-      engR.setAttribute('height', '4.4');
-      engR.setAttribute('rx', '1');
-      engR.setAttribute('fill', '#64748B');
-      svg.appendChild(engR);
-
-      // Tail stabilizer
-      const tail = document.createElementNS(svgNS, 'path');
-      tail.setAttribute('d', 'M20 27.2 L26.2 31.2 L26.2 33.2 L20 31.4 L13.8 33.2 L13.8 31.2 Z');
-      tail.setAttribute('fill', '#CBD5E1');
-      svg.appendChild(tail);
-
-      // 3D metallic cylindrical fuselage
-      const fuselage = document.createElementNS(svgNS, 'path');
-      fuselage.setAttribute(
-        'd',
-        'M20 3.5 C21.8 5 22.3 9.5 22.3 15 L21.7 28.5 L20 32.5 L18.3 28.5 L17.7 15 C17.7 9.5 18.2 5 20 3.5 Z'
-      );
-      fuselage.setAttribute('fill', 'url(#ws-plane3d-body)');
-      fuselage.setAttribute('stroke', 'rgba(15,23,42,0.5)');
-      fuselage.setAttribute('stroke-width', '0.55');
-      svg.appendChild(fuselage);
-
-      // Cockpit windshield glass
-      const glass = document.createElementNS(svgNS, 'path');
-      glass.setAttribute('d', 'M18.6 7.4 Q20 6.2 21.4 7.4 L21 8.4 Q20 7.6 19 8.4 Z');
-      glass.setAttribute('fill', '#0F172A');
-      svg.appendChild(glass);
-
-      // Vertical tail fin spine
-      const fin = document.createElementNS(svgNS, 'line');
-      fin.setAttribute('x1', '20');
-      fin.setAttribute('y1', '26.5');
-      fin.setAttribute('x2', '20');
-      fin.setAttribute('y2', '33');
-      fin.setAttribute('stroke', '#38BDF8');
-      fin.setAttribute('stroke-width', '1.4');
-      fin.setAttribute('stroke-linecap', 'round');
-      svg.appendChild(fin);
-
-      // Port (red) & Starboard (green) wingtip nav lights
-      const portLight = document.createElementNS(svgNS, 'circle');
-      portLight.setAttribute('cx', '5.3');
-      portLight.setAttribute('cy', '20.6');
-      portLight.setAttribute('r', '1.2');
-      portLight.setAttribute('fill', '#EF4444');
-      svg.appendChild(portLight);
-
-      const stbdLight = document.createElementNS(svgNS, 'circle');
-      stbdLight.setAttribute('cx', '34.7');
-      stbdLight.setAttribute('cy', '20.6');
-      stbdLight.setAttribute('r', '1.2');
-      stbdLight.setAttribute('fill', '#22C55E');
-      svg.appendChild(stbdLight);
+      path.setAttribute('fill', '#FFFFFF');
+      path.setAttribute('stroke', 'rgba(0,0,0,0.6)');
+      path.setAttribute('stroke-width', '0.7');
+      svg.appendChild(path);
 
       const sunDot = document.createElementNS(svgNS, 'circle');
       sunDot.setAttribute('r', '1.8');
@@ -1215,19 +1118,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       planeSvgRef.current.style.opacity = windowViewSide === 'COCKPIT' ? '0' : '1';
     }
     if (planeSunDotRef.current) {
-      const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
-      const sunElev = computeSunElevationDeg(planeCoord[1], planeCoord[0], ts);
-      if (sunElev > -4) {
-        const sunAz = computeSunAzimuthDeg(planeCoord[1], planeCoord[0], ts);
-        const relRad = ((sunAz - heading) * Math.PI) / 180;
-        const cx = 14 + Math.sin(relRad) * 11.2;
-        const cy = 14 - Math.cos(relRad) * 11.2;
-        planeSunDotRef.current.setAttribute('cx', cx.toFixed(1));
-        planeSunDotRef.current.setAttribute('cy', cy.toFixed(1));
-        planeSunDotRef.current.setAttribute('opacity', '0.85');
-      } else {
-        planeSunDotRef.current.setAttribute('opacity', '0');
-      }
+      planeSunDotRef.current.setAttribute('opacity', '0');
     }
     if (planeDotRef.current) {
       planeDotRef.current.style.backgroundColor = brandMeta.bg;
@@ -1251,30 +1142,43 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (!map || !mapReady) return;
 
     if (!activeFlight) {
-      const placed: Array<{ lat: number; lon: number }> = [];
+      const seenIata = new Set<string>();
       const markers: Marker[] = [];
       for (const f of flights) {
-        const tooClose = placed.some(
-          (p) => Math.hypot(p.lat - f.origin.lat, p.lon - f.origin.lon) < 2.8
-        );
-        if (tooClose) continue;
-        placed.push({ lat: f.origin.lat, lon: f.origin.lon });
+        for (const apt of [f.origin, f.destination]) {
+          if (seenIata.has(apt.iata)) continue;
+          seenIata.add(apt.iata);
 
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.className =
-          'inline-flex items-center px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg hover:scale-105 transition cursor-pointer';
-        el.textContent = f.origin.iata;
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.setAttribute('aria-label', `Inspect ${apt.iata} (${apt.name})`);
+          el.className =
+            'inline-flex items-center px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg hover:scale-105 transition cursor-pointer whitespace-nowrap';
+          el.textContent = apt.iata;
 
-        el.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          onSelectFlightRef.current(f);
-        });
-        markers.push(
-          new Marker({ element: el, anchor: 'center' })
-            .setLngLat([f.origin.lon, f.origin.lat])
-            .addTo(map)
-        );
+          el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (onSelectAirportRef.current) {
+              onUserPanRef.current();
+              onSelectAirportRef.current(apt);
+              isProgrammaticMoveRef.current = true;
+              map.flyTo({
+                center: [apt.lon, apt.lat],
+                zoom: 13.2,
+                pitch: modeRef.current === '3d' ? 50 : 0,
+                duration: 850,
+                essential: true,
+              });
+            } else {
+              onSelectFlightRef.current(f);
+            }
+          });
+          markers.push(
+            new Marker({ element: el, anchor: 'center' })
+              .setLngLat([apt.lon, apt.lat])
+              .addTo(map)
+          );
+        }
       }
       airportMarkersRef.current = markers;
       return;
@@ -1336,7 +1240,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         'flex flex-col items-center cursor-pointer select-none transition-opacity duration-150';
 
       const label = document.createElement('div');
-      label.textContent = poi.name.length > 22 ? `${poi.name.slice(0, 21)}…` : poi.name;
+      label.textContent = poi.name;
 
       const pin = document.createElement('div');
       pin.className = 'rounded-full border border-black shadow-md transition-all';
@@ -1390,12 +1294,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const { poi, marker, container, label, pin } = rec;
       const isSelected = id === selectedPoiId;
       const isNearby = nearbySet.has(id);
-      // Always display full untruncated POI name when clicked/selected
-      label.textContent = isSelected
-        ? poi.name
-        : poi.name.length > 22
-        ? `${poi.name.slice(0, 21)}…`
-        : poi.name;
+      // Always display full untruncated POI name — never clip with ellipsis
+      label.textContent = poi.name;
       const isUsersSide = !userSide || poi.side === 'BOTH' || poi.side === userSide;
       const poiVis = poiVisibilityById?.[id];
       const isDimmed = Boolean(poiVis?.isDimmed);

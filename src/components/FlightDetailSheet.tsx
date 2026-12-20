@@ -42,7 +42,6 @@ import {
 import { getPoiGoogleSearchUrl } from '../utils/poiSearch';
 import {
   computeRouteSunGlare,
-  getGroundViewConfidence,
   summarizeFlightWeather,
   type PoiVisibilityEvaluation,
   type RouteWeatherReport,
@@ -107,6 +106,126 @@ function getRatingBadgeStyle(score: number): string {
   return 'bg-white/16 text-white/75';
 }
 
+function getCabinAndWindowSpecs(aircraftType: string, airlineCode: string): {
+  windowSpec: string;
+  windowNote: string;
+  pitchSpec: string;
+  pitchNote: string;
+  wifiSpec: string;
+  wifiNote: string;
+  starlinkUrl: string;
+  hasStarlink: boolean;
+} {
+  const ac = (aircraftType || '').toUpperCase();
+  const al = (airlineCode || '').toUpperCase();
+
+  let windowSpec = '13.5" · Shade';
+  let windowNote = 'Standard oval';
+  let pitchSpec = '30–32" Econ';
+  let pitchNote = '34"+ Extra';
+
+  if (ac.includes('787') || ac.includes('DREAMLINER')) {
+    windowSpec = '18.4" · Dim';
+    windowNote = 'Electrochromic';
+    pitchSpec = '31–32" Econ';
+    pitchNote = '38" Prem Econ';
+  } else if (ac.includes('350')) {
+    windowSpec = '16.5" · Shade';
+    windowNote = 'Panoramic view';
+    pitchSpec = '31–32" Econ';
+    pitchNote = '38" Prem Econ';
+  } else if (ac.includes('737')) {
+    windowSpec = '13.5" · Shade';
+    windowNote = 'Avoid Row 11A';
+    pitchSpec = '30–31" Econ';
+    pitchNote = '34" Exit/Prem';
+  } else if (ac.includes('321') || ac.includes('320') || ac.includes('319')) {
+    windowSpec = '14.0" · Shade';
+    windowNote = 'All rows aligned';
+    pitchSpec = '30–32" Econ';
+    pitchNote = '34" Extra';
+  } else if (ac.includes('220')) {
+    windowSpec = '16.0" · Large';
+    windowNote = '2-3 wide layout';
+    pitchSpec = '32" Econ';
+    pitchNote = '35" Extra';
+  } else if (ac.includes('777') || ac.includes('330')) {
+    windowSpec = '15.0" · Shade';
+    windowNote = 'Widebody cabin';
+    pitchSpec = '31–32" Econ';
+    pitchNote = '38" Prem Econ';
+  }
+
+  let wifiSpec = 'Viasat / Intelsat';
+  let wifiNote = 'AC + USB power';
+  let hasStarlink = false;
+  let starlinkUrl = 'https://www.starlink.com/aviation';
+
+  if (al === 'HA') {
+    wifiSpec = 'Free Starlink';
+    wifiNote = 'High-speed · USB';
+    hasStarlink = true;
+    starlinkUrl = 'https://www.hawaiianairlines.com/our-services/in-flight-services/starlink-wi-fi';
+  } else if (al === 'UA') {
+    wifiSpec = 'Starlink Rollout';
+    wifiNote = 'Free MileagePlus';
+    hasStarlink = true;
+    starlinkUrl = 'https://www.united.com/en/us/fly/travel/inflight/wifi.html';
+  } else if (al === 'AS') {
+    wifiSpec = 'Satellite Wi-Fi';
+    wifiNote = '$8 flat · AC+USB';
+    starlinkUrl = 'https://www.alaskaair.com/content/travel-info/flight-experience/inflight-entertainment/wifi';
+  } else if (al === 'DL') {
+    wifiSpec = 'Free Delta Sync';
+    wifiNote = 'SkyMiles · AC+USB';
+    starlinkUrl = 'https://www.delta.com/us/en/onboard/inflight-entertainment/onboard-wifi';
+  } else if (al === 'B6') {
+    wifiSpec = 'Free Fly-Fi';
+    wifiNote = 'Gate-to-gate';
+    starlinkUrl = 'https://www.jetblue.com/flying-with-us/wifi';
+  } else if (al === 'QR') {
+    wifiSpec = 'Free Starlink';
+    wifiNote = 'Widebody rollout';
+    hasStarlink = true;
+    starlinkUrl = 'https://www.qatarairways.com/en/onboard/connectivity.html';
+  }
+
+  return {
+    windowSpec,
+    windowNote,
+    pitchSpec,
+    pitchNote,
+    wifiSpec,
+    wifiNote,
+    starlinkUrl,
+    hasStarlink,
+  };
+}
+
+function buildScenicOmbreGradient(pois: ScenicPOI[]): string {
+  if (!pois || pois.length === 0) {
+    return 'linear-gradient(90deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.24) 100%)';
+  }
+  const sorted = [...pois].sort((a, b) => a.progressPct - b.progressPct);
+  const stops: string[] = ['rgba(255,255,255,0.14) 0%'];
+  for (const p of sorted) {
+    const center = Math.max(4, Math.min(96, Math.round(p.progressPct)));
+    const start = Math.max(0, center - 7);
+    const end = Math.min(100, center + 7);
+    const col =
+      p.side === 'LEFT'
+        ? 'rgba(56,189,248,0.82)'
+        : p.side === 'RIGHT'
+        ? 'rgba(255,159,10,0.85)'
+        : 'rgba(48,209,88,0.85)';
+    stops.push(`rgba(255,255,255,0.14) ${start}%`);
+    stops.push(`${col} ${center}%`);
+    stops.push(`rgba(255,255,255,0.14) ${end}%`);
+  }
+  stops.push('rgba(255,255,255,0.14) 100%');
+  return `linear-gradient(90deg, ${stops.join(', ')})`;
+}
+
 export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   flight,
   dockDetent,
@@ -163,7 +282,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
       routeWeather.destination.cloudCoverPct) /
       3
   );
-  const groundView = getGroundViewConfidence(avgCloudPct);
 
   const sideLetter = seatConfirmed
     ? flight.seat!.side === 'LEFT'
@@ -213,6 +331,32 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const googleMapsUrl = `https://www.google.com/maps/@${latFixed},${lonFixed},10z`;
   const googleEarthUrl = `https://earth.google.com/web/@${latFixed},${lonFixed},${earthAltMeters}a,${earthRangeMeters}d,35y,${routeHeadingDeg}h,55t,0r`;
   const appleMapsUrl = `https://maps.apple.com/?ll=${latFixed},${lonFixed}&t=h&z=10`;
+  const cabinSpecs = useMemo(
+    () => getCabinAndWindowSpecs(flight.aircraftType, flight.airlineCode),
+    [flight.aircraftType, flight.airlineCode]
+  );
+  const scenicOmbreGradient = useMemo(
+    () => buildScenicOmbreGradient(flight.pois),
+    [flight.pois]
+  );
+  const googleFlightsUrl = `https://www.google.com/travel/flights?q=${encodeURIComponent(
+    `Flights from ${flight.origin.iata} to ${flight.destination.iata}`
+  )}`;
+  const googleAiOverviewUrl = `https://www.google.com/search?q=${encodeURIComponent(
+    `${flight.origin.iata} to ${flight.destination.iata} best side of plane flight path`
+  )}`;
+  const compactFlightCode = (flight.flightNumber || '').replace(/\s+/g, '');
+  const flightAwareUrl =
+    flight.trustedSources?.find((s) => s.url.includes('flightaware'))?.url ??
+    (hasRealFlightNumber(flight)
+      ? `https://www.flightaware.com/live/flight/${encodeURIComponent(compactFlightCode)}`
+      : `https://www.flightaware.com/live/findflight?origin=${flight.origin.iata}&destination=${flight.destination.iata}`);
+  const flightRadarUrl =
+    flight.trustedSources?.find((s) => s.url.includes('flightradar24'))?.url ??
+    (hasRealFlightNumber(flight)
+      ? `https://www.flightradar24.com/data/flights/${encodeURIComponent(compactFlightCode.toLowerCase())}`
+      : `https://www.flightradar24.com/data/airports/${flight.origin.iata.toLowerCase()}`);
+  const flightDeckUrl = 'https://www.tryflightdeck.com/map';
 
   const filteredPois = flight.pois.filter((p) => {
     if (poiFilter === 'mine' && userSide) {
@@ -228,15 +372,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const remH = Math.floor(remainingMin / 60);
   const remM = remainingMin % 60;
 
-  // Color-match phase pill directly to the FlightDeck altitude-gradient flight trail
-  const phaseBadgeClass =
-    altEstimate.phase === 'Ground' || altEstimate.altitudeFt < 1500
-      ? 'bg-[#FACC15]/15 text-[#FDE047] border-[#FACC15]/35'
-      : altEstimate.phase === 'Cruise'
-      ? 'bg-[#6366F1]/20 text-[#A5B4FC] border-[#6366F1]/40'
-      : altEstimate.altitudeFt >= 18000
-      ? 'bg-[#22D3EE]/15 text-[#67E8F9] border-[#22D3EE]/35'
-      : 'bg-[#4ADE80]/15 text-[#86EFAC] border-[#4ADE80]/35';
+  // Neutral monochrome phase pill so ONLY Visibility is colored in the telemetry pill row
+  const phaseBadgeClass = 'bg-white/[0.06] text-white/80 border-white/12';
   const lightingBadgeClass =
     'bg-white/[0.06] text-white/80 border-white/12 hover:bg-white/[0.14] hover:text-white cursor-pointer active:scale-95 transition';
 
@@ -292,17 +429,42 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            aria-label="Back to My Flights"
-            className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {onToggleWindowView && (isSimulating || flight.status === 'In Flight' || Boolean(windowViewSide)) ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const cycle: Array<Camera3DMode> = ['RIGHT', 'LEFT', 'COCKPIT', 'CHASE', 'AUTO', null];
+                if (!windowViewSide) {
+                  onToggleWindowView(userSide ?? recommendedSide);
+                } else {
+                  const nextIdx = (cycle.indexOf(windowViewSide) + 1) % cycle.length;
+                  onToggleWindowView(cycle[nextIdx]);
+                }
+              }}
+              aria-label="Toggle 3D window camera view"
+              title="Toggle 3D Camera View"
+              className={`w-9 h-9 rounded-full active:scale-95 flex items-center justify-center transition shrink-0 ${
+                windowViewSide
+                  ? 'bg-white text-black shadow-sm'
+                  : 'bg-white/[0.14] hover:bg-white/[0.22] text-white'
+              }`}
+            >
+              <Eye className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+              }}
+              aria-label="Back to My Flights"
+              className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     );
@@ -580,7 +742,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
 
-            <div className="flex-1 min-w-0 flex flex-col gap-1">
+            {/* Single Unified Ombré Scenic Playback Bar */}
+            <div className="flex-1 min-w-0 relative flex items-center h-6">
+              <div
+                style={{ background: scenicOmbreGradient }}
+                className="absolute left-0 right-0 h-2 rounded-full pointer-events-none shadow-inner"
+                aria-hidden="true"
+              />
               <input
                 type="range"
                 min={0}
@@ -588,31 +756,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 step="any"
                 value={flightProgressPct}
                 onChange={(e) => onChangeProgress(Number(e.target.value))}
-                className="w-full accent-white cursor-pointer"
+                className="scenic-ombre-slider relative z-10 w-full cursor-pointer"
                 aria-label="Flight path progress"
               />
-              {/* BestSideOfPlane-inspired Scenic Zone Density Strip */}
-              <div
-                className="relative h-1 rounded-full bg-white/[0.08] overflow-hidden pointer-events-none"
-                aria-hidden="true"
-              >
-                {flight.pois.map((p) => (
-                  <span
-                    key={p.id}
-                    style={{
-                      left: `${Math.max(0, p.progressPct - 3.5)}%`,
-                      width: '7%',
-                    }}
-                    className={`absolute top-0 bottom-0 rounded-full ${
-                      p.side === 'LEFT'
-                        ? 'bg-[#38BDF8]/70'
-                        : p.side === 'RIGHT'
-                        ? 'bg-[#FF9F0A]/75'
-                        : 'bg-[#30D158]/80'
-                    }`}
-                  />
-                ))}
-              </div>
             </div>
 
             {/* 3D Camera Suite Toggle Button right beside the Plane Follow button */}
@@ -667,9 +813,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
           <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-white/60 font-mono-tabular px-0.5 whitespace-nowrap">
             <div className="flex items-center gap-1 shrink-0">
-              <span className={`px-1.5 py-0.5 rounded-full border font-sans text-[9.5px] font-semibold shrink-0 ${phaseBadgeClass}`}>
-                {altEstimate.phase}
-              </span>
               {(() => {
                 const visTier =
                   avgCloudPct <= 35
@@ -691,6 +834,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   </button>
                 );
               })()}
+              <span className={`px-1.5 py-0.5 rounded-full border font-sans text-[9.5px] font-semibold shrink-0 ${phaseBadgeClass}`}>
+                {altEstimate.phase}
+              </span>
               <button
                 type="button"
                 onClick={() =>
@@ -1008,7 +1154,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                     Sun Glare
                   </span>
-                  <Sun className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+                  <Sun className="w-3.5 h-3.5 text-white/55 shrink-0" />
                 </div>
                 <div className="text-[11px] font-bold text-white font-mono-tabular leading-tight">
                   {sunGlare.isFullNight
@@ -1027,7 +1173,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                     Solar
                   </span>
-                  <Sunset className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
+                  <Sunset className="w-3.5 h-3.5 text-white/55 shrink-0" />
                 </div>
                 <div className="text-[11px] font-bold text-white leading-tight">
                   {sunGlare.solarEventLabel}
@@ -1042,18 +1188,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                     Aurora
                   </span>
-                  <Sparkles className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
+                  <Sparkles className="w-3.5 h-3.5 text-white/55 shrink-0" />
                 </div>
                 <div className="flex items-center gap-1 flex-wrap">
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      auroraForecast.level === 'High'
-                        ? 'bg-[#30D158]/25 text-[#30D158]'
-                        : auroraForecast.level === 'Moderate'
-                        ? 'bg-[#FF9F0A]/25 text-[#FF9F0A]'
-                        : 'bg-white/10 text-white/80'
-                    }`}
-                  >
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-white/85">
                     {auroraForecast.level}
                   </span>
                   <span className="text-[10px] font-mono-tabular text-white/75">
@@ -1067,7 +1205,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {/* Block 2: FLIGHT CONDITIONS (3 equal-size boxes with weather icons + directional arrows, ZERO "..." truncation) */}
+          {/* Block 2: FLIGHT CONDITIONS (Monochrome icons so POI timeline colors stand out) */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
               Flight Conditions
@@ -1080,13 +1218,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
                     {routeWeather.origin.recentRainMm > 0.5 ? (
-                      <CloudRain className="w-3.5 h-3.5 text-[#38BDF8]" />
+                      <CloudRain className="w-3.5 h-3.5 text-white/55" />
                     ) : routeWeather.origin.cloudCoverPct <= 25 ? (
-                      <Sun className="w-3.5 h-3.5 text-[#FACC15]" />
+                      <Sun className="w-3.5 h-3.5 text-white/55" />
                     ) : (
-                      <Cloud className="w-3.5 h-3.5 text-white/75" />
+                      <Cloud className="w-3.5 h-3.5 text-white/55" />
                     )}
-                    <ArrowUpRight className="w-3 h-3 text-white/55" />
+                    <ArrowUpRight className="w-3 h-3 text-white/45" />
                   </div>
                 </div>
                 <div className="text-[11.5px] font-bold text-white leading-tight">
@@ -1108,13 +1246,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
                     {sunGlare.isFullNight ? (
-                      <Moon className="w-3.5 h-3.5 text-[#A5B4FC]" />
+                      <Moon className="w-3.5 h-3.5 text-white/55" />
                     ) : routeWeather.midpoint.cloudCoverPct <= 30 ? (
-                      <Sun className="w-3.5 h-3.5 text-[#FACC15]" />
+                      <Sun className="w-3.5 h-3.5 text-white/55" />
                     ) : (
-                      <Cloud className="w-3.5 h-3.5 text-white/75" />
+                      <Cloud className="w-3.5 h-3.5 text-white/55" />
                     )}
-                    <ArrowRight className="w-3 h-3 text-white/55" />
+                    <ArrowRight className="w-3 h-3 text-white/45" />
                   </div>
                 </div>
                 <div className="text-[11.5px] font-bold text-white leading-tight">
@@ -1138,13 +1276,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
                     {routeWeather.destination.recentRainMm > 0.5 ? (
-                      <CloudRain className="w-3.5 h-3.5 text-[#38BDF8]" />
+                      <CloudRain className="w-3.5 h-3.5 text-white/55" />
                     ) : routeWeather.destination.cloudCoverPct <= 25 ? (
-                      <Sun className="w-3.5 h-3.5 text-[#FACC15]" />
+                      <Sun className="w-3.5 h-3.5 text-white/55" />
                     ) : (
-                      <Cloud className="w-3.5 h-3.5 text-white/75" />
+                      <Cloud className="w-3.5 h-3.5 text-white/55" />
                     )}
-                    <ArrowDownRight className="w-3 h-3 text-white/55" />
+                    <ArrowDownRight className="w-3 h-3 text-white/45" />
                   </div>
                 </div>
                 <div className="text-[11.5px] font-bold text-white leading-tight">
@@ -1208,12 +1346,51 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </div>
             </div>
 
-            {/* Aircraft with Realistic Airline-Livery 3D Render & Backtesting Sources */}
+            {/* 3 Equal Cabin & Window Spec Cards */}
+            <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                  Window Size
+                </span>
+                <div className="text-[11.5px] font-bold text-white leading-tight">
+                  {cabinSpecs.windowSpec}
+                </div>
+                <div className="text-[10px] text-white/55 leading-snug">
+                  {cabinSpecs.windowNote}
+                </div>
+              </div>
+
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                  Avg Pitch
+                </span>
+                <div className="text-[11.5px] font-bold text-white leading-tight">
+                  {cabinSpecs.pitchSpec}
+                </div>
+                <div className="text-[10px] text-white/55 leading-snug">
+                  {cabinSpecs.pitchNote}
+                </div>
+              </div>
+
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                  Wi-Fi &amp; Power
+                </span>
+                <div className={`text-[11.5px] font-bold leading-tight ${cabinSpecs.hasStarlink ? 'text-[#30D158]' : 'text-white'}`}>
+                  {cabinSpecs.wifiSpec}
+                </div>
+                <div className="text-[10px] text-white/55 leading-snug">
+                  {cabinSpecs.wifiNote}
+                </div>
+              </div>
+            </div>
+
+            {/* Aircraft with Interactive Draggable 3D Airline-Livery Render & Crisp Tracker Links */}
             <div className="ios-glass-card rounded-[20px] p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <div className="text-sm font-bold text-white truncate">{flight.aircraftType}</div>
+                  <div className="flex items-center flex-wrap gap-2">
+                    <div className="text-sm font-bold text-white">{flight.aircraftType}</div>
                     {hasRealFlightNumber(flight) && (
                       <span className="px-2 py-0.5 rounded-lg bg-white/[0.1] font-mono-tabular text-[10.5px] font-semibold text-white shrink-0">
                         {flight.aircraftCode}
@@ -1232,41 +1409,78 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 />
               </div>
 
-              {flight.trustedSources && flight.trustedSources.length > 0 && (
-                <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-3">
-                  {flight.trustedSources.map((src) => (
-                    <a
-                      key={src.url}
-                      href={src.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0A84FF] hover:underline"
-                    >
-                      <ArrowUpRight className="w-3 h-3 shrink-0" />
-                      <span className="truncate max-w-[200px]">{src.title}</span>
-                    </a>
-                  ))}
-                </div>
-              )}
+              {/* Quick Booking & Starlink Action Pills */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <a
+                  href={googleFlightsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-7 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition"
+                >
+                  <span>Check Flights</span>
+                  <ArrowUpRight className="w-3 h-3 text-white/75" />
+                </a>
+                <a
+                  href={cabinSpecs.starlinkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-7 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition"
+                >
+                  <span>Check Starlink</span>
+                  <ArrowUpRight className="w-3 h-3 text-white/75" />
+                </a>
+              </div>
+
+              {/* Shortened Tracker & Google AI Overview Links */}
+              <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-x-3.5 gap-y-2">
+                <a
+                  href={flightAwareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
+                >
+                  <ArrowUpRight className="w-3 h-3 shrink-0" />
+                  <span>Open in FlightAware</span>
+                </a>
+                <a
+                  href={flightRadarUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
+                >
+                  <ArrowUpRight className="w-3 h-3 shrink-0" />
+                  <span>Open in Flightradar24</span>
+                </a>
+                <a
+                  href={flightDeckUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
+                >
+                  <ArrowUpRight className="w-3 h-3 shrink-0" />
+                  <span>Open in FlightDeck</span>
+                </a>
+                <a
+                  href={googleAiOverviewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
+                >
+                  <ArrowUpRight className="w-3 h-3 shrink-0" />
+                  <span>Open in Google</span>
+                </a>
+              </div>
             </div>
           </div>
 
-          {/* Block 4: MAPS INFORMATION (Clean Blue Links with Exact Live Geocoordinates) */}
+          {/* Dedicated Maps Pill (No Heading; Single-Line Footer with Live Geocoordinates on Bottom Right) */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
-                Maps Information
-              </h3>
-              <span className="text-[10.5px] font-mono-tabular text-white/50 truncate">
-                {coordLabel}
-              </span>
-            </div>
-            <div className="ios-glass-card rounded-[20px] p-3.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="ios-glass-card rounded-full px-4 py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
               <a
                 href={googleMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
               >
                 <ArrowUpRight className="w-3 h-3 shrink-0" />
                 <span>Open in Google Maps</span>
@@ -1275,7 +1489,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 href={googleEarthUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
               >
                 <ArrowUpRight className="w-3 h-3 shrink-0" />
                 <span>Open in Google Earth</span>
@@ -1284,23 +1498,26 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 href={appleMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
               >
                 <ArrowUpRight className="w-3 h-3 shrink-0" />
                 <span>Open in Apple Maps</span>
               </a>
             </div>
-            <div className="px-1 pt-0.5 text-[10px] text-white/40 font-mono-tabular">
-              {isOffline
-                ? 'Offline cache active · Connect to Wi-Fi for live refresh'
-                : `Live weather, aurora & ADS-B synced · Updated ${
-                    routeWeather.fetchedAt
-                      ? new Date(routeWeather.fetchedAt).toLocaleTimeString([], {
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })
-                      : 'just now'
-                  }`}
+            <div className="px-1 pt-0.5 flex items-center justify-between gap-2 text-[10px] text-white/45 font-mono-tabular whitespace-nowrap">
+              <span>
+                {isOffline
+                  ? 'Offline cache active'
+                  : `Synced · ${
+                      routeWeather.fetchedAt
+                        ? new Date(routeWeather.fetchedAt).toLocaleTimeString([], {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })
+                        : 'just now'
+                    }`}
+              </span>
+              <span>{coordLabel}</span>
             </div>
           </div>
         </section>

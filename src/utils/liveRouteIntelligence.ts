@@ -1,6 +1,7 @@
 import type { FlightRecord, RouteOverview, ScenicPOI, WindowSide } from '../types/flight';
+import { estimateFlightAltitude } from './altitude';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './flightTrack';
-import { haversineMiles } from './routePlanner';
+import { computeMaxVisibleDistanceMiles, haversineMiles } from './routePlanner';
 import {
   computeRouteSunGlare,
   evaluatePoiVisibility,
@@ -68,9 +69,9 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
     if (rx.test(intro)) return null;
   }
 
-  // Require the intro extract to confirm an actual physical/geographic feature or iconic landmark
+  // Require the intro extract to confirm an actual physical/geographic feature, iconic monument, or major stadium
   const confirmsFeature =
-    /\b(volcano|caldera|crater|glacier|fjord|waterfall|canyon|gorge|mesa|butte|mountain|peak|summit|ridge|range|national park|state park|monument|statue|castle|fortress|palace|lighthouse|bridge|observatory|skyscraper|tower|skyline|bay|harbor|harbour|cape|peninsula|cliff|headland|coastline|beach|cove|reef|strait|sound|island|atoll|archipelago|lake|river|reservoir|dam|delta|lagoon|estuary)\b/i.test(
+    /\b(volcano|caldera|crater|glacier|fjord|waterfall|canyon|gorge|mesa|butte|mountain|peak|summit|ridge|range|national park|state park|monument|statue|arch|unisphere|stadium|ballpark|arena|coliseum|speedway|racetrack|castle|fortress|palace|lighthouse|bridge|observatory|skyscraper|tower|skyline|bay|harbor|harbour|cape|peninsula|cliff|headland|coastline|beach|cove|reef|strait|sound|island|atoll|archipelago|lake|river|reservoir|dam|delta|lagoon|estuary)\b/i.test(
       intro
     );
   if (!confirmsFeature) return null;
@@ -107,12 +108,20 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       tip: 'Angled morning or late-afternoon sun carves deep dramatic shadows along the canyon walls.',
     };
   }
-  if (/\b(national park|state park|monument|statue|castle|fortress|palace|lighthouse|bridge|observatory|tower|skyline)\b/i.test(title)) {
-    const isMonument = /\b(statue|monument|castle|fortress|palace|tower|memorial|bridge)\b/i.test(title);
+  if (/\b(stadium|ballpark|arena|field|coliseum|speedway|racetrack)\b/i.test(title) && /\b(stadium|ballpark|arena|baseball|football|tennis|soccer|racing)\b/i.test(intro)) {
+    return {
+      category: 'Monument',
+      score: 9.1,
+      litAtNight: true,
+      tip: 'Unmistakable bowl and bright field turf from above — especially glowing on evening climb-outs and final approaches.',
+    };
+  }
+  if (/\b(national park|state park|monument|statue|arch|unisphere|castle|fortress|palace|lighthouse|bridge|observatory|tower|skyline)\b/i.test(title)) {
+    const isMonument = /\b(statue|monument|arch|unisphere|castle|fortress|palace|tower|memorial|bridge)\b/i.test(title);
     return {
       category: isMonument ? 'Monument' : 'Skyline',
-      score: 9.0,
-      litAtNight: /\b(statue|tower|bridge|skyline|monument|observatory|lighthouse)\b/i.test(title),
+      score: 9.1,
+      litAtNight: /\b(statue|arch|tower|bridge|skyline|monument|observatory|lighthouse)\b/i.test(title),
       tip: 'Look down-angle as the aircraft passes abeam; sits cleanly in frame ahead of the wing.',
     };
   }
@@ -162,28 +171,41 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
 
 function computeWindowSideForPoint(
   coords: Array<[number, number]>,
-  progressPct: number,
+  fallbackPct: number,
   targetLat: number,
   targetLon: number
-): { side: WindowSide; distMiles: number } {
-  const { pos, nextPos } = getPlanePosition(coords, progressPct);
+): { side: WindowSide; distMiles: number; abeamPct: number } {
+  // Snap to the exact closest point along the flight corridor (true abeam geometry)
+  let bestPct = fallbackPct;
+  let bestDist = Infinity;
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const testPct = (i / steps) * 100;
+    const { pos } = getPlanePosition(coords, testPct);
+    const d = haversineMiles(pos[1], pos[0], targetLat, targetLon);
+    if (d < bestDist) {
+      bestDist = d;
+      bestPct = testPct;
+    }
+  }
+  const { pos, nextPos } = getPlanePosition(coords, bestPct);
   const heading = computeBearingDeg(pos, nextPos);
   const bearingToPoi = computeBearingDeg(pos, [targetLon, targetLat]);
   const rel = ((bearingToPoi - heading + 540) % 360) - 180; // -180..+180 (+ right, - left)
-  const distMiles = haversineMiles(pos[1], pos[0], targetLat, targetLon);
 
-  if (distMiles <= 2.5 || Math.abs(rel) < 12 || Math.abs(rel) > 168) {
-    return { side: 'BOTH', distMiles };
+  if (bestDist <= 2.5 || Math.abs(rel) < 12 || Math.abs(rel) > 168) {
+    return { side: 'BOTH', distMiles: bestDist, abeamPct: Math.round(bestPct) };
   }
-  return { side: rel > 0 ? 'RIGHT' : 'LEFT', distMiles };
+  return { side: rel > 0 ? 'RIGHT' : 'LEFT', distMiles: bestDist, abeamPct: Math.round(bestPct) };
 }
 
 function cleanExtract(raw: string | undefined, fallbackTitle: string): string {
   if (!raw) return `${fallbackTitle} sits directly along your flight corridor.`;
   const cleaned = raw.replace(/\s+/g, ' ').replace(/\([^)]*\)/g, '').trim();
   const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
-  const pick = sentences.slice(0, 2).join(' ');
-  return pick.length > 210 ? `${pick.slice(0, 207).trim()}…` : pick;
+  const two = sentences.slice(0, 2).join(' ');
+  if (two.length <= 220) return two;
+  return sentences[0] || `${fallbackTitle} sits directly along your flight corridor.`;
 }
 
 async function queryWikiGeoPoint(
@@ -243,8 +265,8 @@ export async function discoverLiveCorridorPois(
 
   const samplePcts =
     miles < 180
-      ? [climbPct, 38, 65, approachPct]
-      : [climbPct, 22, 42, 62, 80, approachPct];
+      ? [climbPct, 28, 52, 74, approachPct]
+      : [climbPct, 14, 30, 48, 66, 84, approachPct];
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6500);
@@ -284,8 +306,13 @@ export async function discoverLiveCorridorPois(
         if (!hasPhoto && cls.score < 9.2) continue;
 
         seenTitles.add(normTitle);
-        const { side, distMiles } = computeWindowSideForPoint(coords, pct, coord.lat, coord.lon);
-        const etaMinutes = Math.max(2, Math.round((flight.durationMinutes * pct) / 100));
+        const { side, distMiles, abeamPct } = computeWindowSideForPoint(coords, pct, coord.lat, coord.lon);
+        // Physics-based altitude & category viewing cone: never call out sights too far off-axis or hidden across ridges
+        const altAtAbeam = estimateFlightAltitude(flight, abeamPct).altitudeFt;
+        const maxLateralMiles = computeMaxVisibleDistanceMiles(cls.category, altAtAbeam);
+        if (distMiles > maxLateralMiles) continue;
+
+        const etaMinutes = Math.max(2, Math.round((flight.durationMinutes * abeamPct) / 100));
 
         const poi: ScenicPOI = {
           id: `wiki-${page.pageid}`,
@@ -294,9 +321,9 @@ export async function discoverLiveCorridorPois(
           side,
           lat: coord.lat,
           lon: coord.lon,
-          progressPct: pct,
+          progressPct: abeamPct,
           etaMinutes,
-          visibilityWindowMin: pct <= 12 || pct >= 88 ? 4 : 6,
+          visibilityWindowMin: abeamPct <= 12 || abeamPct >= 88 ? 4 : 6,
           distanceNm: Math.max(2, Math.round(distMiles * 0.87)),
           summary: cleanExtract(page.extract, title),
           photographyTip: cls.tip,

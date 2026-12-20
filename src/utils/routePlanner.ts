@@ -288,6 +288,42 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     summary: 'Shallow turquoise coral banks and slender island bridges arc southwestward from Biscayne Bay.',
     photographyTip: 'Midday sunlight makes coral channels glow bright aquamarine.',
   },
+  {
+    name: 'Gateway Arch & Mississippi Riverfront',
+    category: 'Monument',
+    lat: 38.6247,
+    lon: -90.1848,
+    litAtNight: true,
+    summary: 'The 630-ft stainless steel Gateway Arch and Busch Stadium gleam along the Mississippi River curve in downtown St. Louis.',
+    photographyTip: 'Look for the bright metallic glint and long shadow cast across the riverfront park.',
+  },
+  {
+    name: 'Citi Field & Arthur Ashe Stadium',
+    category: 'Monument',
+    lat: 40.7536,
+    lon: -73.8458,
+    litAtNight: true,
+    summary: 'On LaGuardia climb-outs and approaches, Citi Field, Arthur Ashe Stadium, and the Flushing Meadows Unisphere sit directly below the wing.',
+    photographyTip: 'Keep your camera ready right below 2,500 ft — the green diamond and blue tennis courts pop instantly.',
+  },
+  {
+    name: 'SoFi Stadium & Santa Monica Coast',
+    category: 'Monument',
+    lat: 33.9535,
+    lon: -118.339,
+    litAtNight: true,
+    summary: 'Approaching LAX passes directly beside SoFi Stadium’s sweeping white canopy roof with the Pacific shoreline just ahead.',
+    photographyTip: 'On final descent into LAX, look down-angle just 2 minutes before touchdown.',
+  },
+  {
+    name: 'Wrigley Field & Chicago Lakefront',
+    category: 'Monument',
+    lat: 41.9484,
+    lon: -87.6553,
+    litAtNight: true,
+    summary: 'Iconic Wrigley Field, Navy Pier, and the emerald Lake Michigan shoreline line up beneath Chicago arrivals and departures.',
+    photographyTip: 'Evening approaches light up the ballpark and Lake Shore Drive in crisp grid symmetry.',
+  },
 ];
 
 function pointToGreatCircleSide(
@@ -393,14 +429,34 @@ function describeArrivalView(origin: AirportInfo, dest: AirportInfo, bearingDeg:
       photographyTip: 'Sit forward of the wing on final descent for clear lakefront and bridge angles.',
     };
   }
-  if (['LGA', 'JFK', 'EWR'].includes(dest.iata)) {
+  if (dest.iata === 'LGA') {
     return {
-      name: 'Manhattan & New York Harbor Approach',
+      name: 'Citi Field, Arthur Ashe Stadium & Midtown Approach',
+      category: 'Monument',
+      side: bearingDeg < 180 ? 'LEFT' : 'RIGHT',
+      litAtNight: true,
+      summary: `Descending into LaGuardia sweeps right past Midtown Manhattan, Flushing Meadows’ Unisphere, Arthur Ashe Stadium, and Citi Field seconds before touchdown.`,
+      photographyTip: 'Have your phone ready below 3,000 ft — the stadium roofs and East River bridges fill the window.',
+    };
+  }
+  if (dest.iata === 'JFK') {
+    return {
+      name: 'South Shore Coastline, Rockaway & NYC Skyline',
+      category: 'Coastline',
+      side: bearingDeg < 180 ? 'LEFT' : 'RIGHT',
+      litAtNight: true,
+      summary: `Approaching JFK traces Long Island’s barrier beaches, Jamaica Bay wildlife refuge, and the distant Manhattan skyline across New York Harbor.`,
+      photographyTip: 'Watch for bright Atlantic surf lines along Jones Beach and Rockaway before turning final.',
+    };
+  }
+  if (dest.iata === 'EWR') {
+    return {
+      name: 'Statue of Liberty & Lower Manhattan Approach',
       category: 'Skyline',
       side: bearingDeg < 180 ? 'LEFT' : 'RIGHT',
       litAtNight: true,
-      summary: `Descending into ${dest.name} frames New York Harbor bridges, Lower Manhattan, and Midtown across the skyline.`,
-      photographyTip: 'Keep your camera ready for final runway alignment turns below 8,000 ft.',
+      summary: `Descending into Newark frames New York Harbor, the Statue of Liberty, and Lower Manhattan’s towers right across the Hudson.`,
+      photographyTip: 'Keep your camera ready for final runway alignment turns below 6,000 ft.',
     };
   }
   const lakeOrCoastal = ['Chicago', 'San Francisco', 'Seattle', 'Boston', 'Miami', 'Honolulu', 'Toronto', 'Tokyo', 'Sydney', 'San Diego'];
@@ -413,6 +469,34 @@ function describeArrivalView(origin: AirportInfo, dest: AirportInfo, bearingDeg:
     summary: `Descending toward ${dest.city} (${dest.iata}) from ${origin.city} reveals ${waterApproach ? 'shoreline bays, harbors, and' : 'regional landmarks and'} downtown landmarks before final landing.`,
     photographyTip: 'Views sharpen below 12,000 ft during the final 10 minutes before landing.',
   };
+}
+
+/**
+ * Physics-based aerial window visibility radius (miles) based on aircraft altitude & landmark scale.
+ * Prevents calling out beaches/cliffs on the far side of an island or distant landmarks lost in haze.
+ */
+export function computeMaxVisibleDistanceMiles(
+  category: ScenicPOI['category'],
+  altitudeFt: number
+): number {
+  const alt = Math.max(3000, altitudeFt);
+  if (category === 'Volcano' || category === 'Mountain' || category === 'Glacier' || category === 'Canyon') {
+    // High-prominence macro relief: ~14 mi on climb up to ~52 mi at high cruise
+    return Math.min(52, Math.max(14, alt / 620));
+  }
+  if (category === 'Skyline' || category === 'Monument') {
+    // Urban & architectural detail: ~8 mi on climb/approach up to ~22 mi at cruise
+    return Math.min(22, Math.max(8, alt / 1100));
+  }
+  // Coastlines, reefs, waterfalls, islands, waterways: ~10 mi on climb up to ~34 mi at cruise
+  return Math.min(34, Math.max(10, alt / 900));
+}
+
+function estimateCorridorAltitudeFt(cruiseAltFt: number, progressPct: number): number {
+  const p = Math.max(0, Math.min(100, progressPct));
+  if (p < 18) return Math.round(2500 + (p / 18) * (cruiseAltFt - 2500));
+  if (p > 82) return Math.round(2500 + ((100 - p) / 18) * (cruiseAltFt - 2500));
+  return cruiseAltFt;
 }
 
 export function buildRouteGuideFlight(params: {
@@ -467,22 +551,31 @@ export function buildRouteGuideFlight(params: {
   const climbSpec = describeDepartureView(o, d, bearing);
   const arrivalSpec = describeArrivalView(o, d, bearing);
 
-  // Find up to 6 curated real-world landmarks along the true spherical great-circle path
-  const corridorRadiusMiles = miles > 1500 ? 180 : miles > 500 ? 110 : 55;
-  const corridorHits = KNOWN_LANDMARKS.map((lm) => ({
-    lm,
-    ...pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, lm.lat, lm.lon),
-  }))
+  // Find up to 6 real-world landmarks strictly within altitude- & scale-aware aerial line-of-sight
+  const corridorCandidates = KNOWN_LANDMARKS.map((lm) => {
+    const geom = pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, lm.lat, lm.lon);
+    const altAtAbeam = estimateCorridorAltitudeFt(cruiseAlt, geom.progressPct);
+    const maxVisibleMiles = computeMaxVisibleDistanceMiles(lm.category, altAtAbeam);
+    return { lm, ...geom, maxVisibleMiles };
+  })
     .filter(
       (item) =>
-        item.distMiles <= corridorRadiusMiles &&
-        item.progressPct >= 10 &&
-        item.progressPct <= 90 &&
+        item.distMiles <= item.maxVisibleMiles &&
+        item.progressPct >= 8 &&
+        item.progressPct <= 92 &&
         !item.lm.name.toLowerCase().includes(o.city.toLowerCase()) &&
         !item.lm.name.toLowerCase().includes(d.city.toLowerCase())
     )
-    .sort((a, b) => a.distMiles - b.distMiles)
-    .slice(0, 6);
+    .sort((a, b) => a.distMiles / a.maxVisibleMiles - b.distMiles / b.maxVisibleMiles);
+
+  const corridorHits: typeof corridorCandidates = [];
+  for (const cand of corridorCandidates) {
+    if (corridorHits.length >= 6) break;
+    const tooClose = corridorHits.some(
+      (ex) => haversineMiles(ex.lm.lat, ex.lm.lon, cand.lm.lat, cand.lm.lon) < 14
+    );
+    if (!tooClose) corridorHits.push(cand);
+  }
 
   const [midLon, midLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], 0.5);
 

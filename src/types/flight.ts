@@ -139,4 +139,9 @@ export interface NotificationSettings {
   leadMinutes: 0 | 2 | 5 | 10;
   onlyMySide: boolean;
   auroraAlerts: boolean;
+  checkInReminder?: boolean;
+  offlineCacheReminder?: boolean;
+  takeoffSyncAlert?: boolean;
+  goldenHourAlert?: boolean;
+  finalApproachAlert?: boolean;
 }

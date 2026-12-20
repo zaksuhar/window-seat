@@ -243,7 +243,7 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
             <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
               Sleep
             </span>
-            <Moon className="w-3.5 h-3.5 text-[#A5B4FC] shrink-0" />
+            <Moon className="w-3.5 h-3.5 text-white/55 shrink-0" />
           </div>
           <div className="text-[12px] font-bold text-white leading-tight">
             {sleepSideShort}
@@ -258,7 +258,7 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
             <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
               Views
             </span>
-            <Eye className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
+            <Eye className="w-3.5 h-3.5 text-white/55 shrink-0" />
           </div>
           <div className="text-[12px] font-bold text-white leading-tight">
             {viewSideShort}
@@ -273,7 +273,7 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
             <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
               Avoid
             </span>
-            <AlertTriangle className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
+            <AlertTriangle className="w-3.5 h-3.5 text-white/55 shrink-0" />
           </div>
           <div className="text-[12px] font-bold text-white leading-tight font-mono-tabular">
             {avoidWingRows}

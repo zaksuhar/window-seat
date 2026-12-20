@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 
 interface AircraftLiveryRenderProps {
   airlineCode: string;
@@ -102,72 +102,129 @@ function getAirlineLivery(airlineCode: string, fallbackColor?: string): LiveryPa
 export const AircraftLiveryRender: React.FC<AircraftLiveryRenderProps> = ({
   airlineCode,
   brandColor,
-  className = 'w-[96px] h-[44px]',
+  className = 'w-[104px] h-[48px]',
 }) => {
   const livery = getAirlineLivery(airlineCode, brandColor);
   const gradId = `ws-fuse-${(airlineCode || 'std').replace(/[^A-Za-z0-9]/g, '')}`;
+  const [rot, setRot] = useState<{ x: number; y: number }>({ x: 8, y: -12 });
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    baseX: number;
+    baseY: number;
+  }>({ active: false, startX: 0, startY: 0, baseX: 8, baseY: -12 });
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseX: rot.x,
+      baseY: rot.y,
+    };
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    setRot({
+      x: Math.max(-42, Math.min(42, dragRef.current.baseX - dy * 0.7)),
+      y: Math.max(-65, Math.min(65, dragRef.current.baseY + dx * 0.85)),
+    });
+  };
+
+  const onPointerUp = () => {
+    dragRef.current.active = false;
+    setDragging(false);
+  };
 
   return (
-    <div className={`shrink-0 flex items-center justify-center ${className}`}>
-      <svg
-        viewBox="0 0 132 58"
-        className="w-full h-full drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
-        aria-hidden="true"
+    <div
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onDoubleClick={() => setRot({ x: 8, y: -12 })}
+      title="Drag to rotate 3D aircraft · Double-click to reset"
+      style={{ perspective: '320px' }}
+      className={`shrink-0 flex items-center justify-center touch-none select-none ${
+        dragging ? 'cursor-grabbing' : 'cursor-grab'
+      } ${className}`}
+    >
+      <div
+        style={{
+          transform: `rotateX(${rot.x.toFixed(1)}deg) rotateY(${rot.y.toFixed(1)}deg)`,
+          transformStyle: 'preserve-3d',
+          transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+        className="w-full h-full flex items-center justify-center"
       >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="62%" stopColor="#E2E8F0" />
-            <stop offset="100%" stopColor={livery.belly} />
-          </linearGradient>
-        </defs>
+        <svg
+          viewBox="0 0 132 58"
+          className="w-full h-full drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="62%" stopColor="#E2E8F0" />
+              <stop offset="100%" stopColor={livery.belly} />
+            </linearGradient>
+          </defs>
 
-        {/* Ground shadow */}
-        <ellipse cx="68" cy="52" rx="44" ry="3.5" fill="rgba(0,0,0,0.45)" />
+          {/* Ground shadow */}
+          <ellipse cx="68" cy="52" rx="44" ry="3.5" fill="rgba(0,0,0,0.45)" />
 
-        {/* Far wing */}
-        <path d="M64 25 L92 14 L98 15.5 L75 27 Z" fill="#64748B" />
+          {/* Far wing */}
+          <path d="M64 25 L92 14 L98 15.5 L75 27 Z" fill="#64748B" />
 
-        {/* Vertical tail fin with airline livery */}
-        <path d="M18 28 L10 8 L20 8 L33 26 Z" fill={livery.tailPrimary} />
-        <path d="M16 14 L22 14 L30 25 L23 26 Z" fill={livery.tailAccent} opacity="0.92" />
+          {/* Vertical tail fin with airline livery */}
+          <path d="M18 28 L10 8 L20 8 L33 26 Z" fill={livery.tailPrimary} />
+          <path d="M16 14 L22 14 L30 25 L23 26 Z" fill={livery.tailAccent} opacity="0.92" />
 
-        {/* Fuselage */}
-        <path
-          d="M16 28 C16 24 25 22 44 22 L102 22 C116 22 125 26 126 29 C125 32 116 34 102 34 L25 33 C18 33 16 31 16 28 Z"
-          fill={`url(#${gradId})`}
-        />
-
-        {/* Airline cheatline / stripe */}
-        {livery.stripe && (
+          {/* Fuselage */}
           <path
-            d="M28 29.5 L112 29.5"
-            stroke={livery.stripe}
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            opacity="0.85"
+            d="M16 28 C16 24 25 22 44 22 L102 22 C116 22 125 26 126 29 C125 32 116 34 102 34 L25 33 C18 33 16 31 16 28 Z"
+            fill={`url(#${gradId})`}
           />
-        )}
 
-        {/* Cabin window row */}
-        <path
-          d="M40 26 L104 26"
-          stroke="rgba(15,23,42,0.55)"
-          strokeWidth="1.3"
-          strokeDasharray="1.6 1.8"
-        />
+          {/* Airline cheatline / stripe */}
+          {livery.stripe && (
+            <path
+              d="M28 29.5 L112 29.5"
+              stroke={livery.stripe}
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              opacity="0.85"
+            />
+          )}
 
-        {/* Cockpit windshield */}
-        <path d="M112 24 L120 26.2 L119 28.2 L111 27.2 Z" fill="#0F172A" />
+          {/* Cabin window row */}
+          <path
+            d="M40 26 L104 26"
+            stroke="rgba(15,23,42,0.55)"
+            strokeWidth="1.3"
+            strokeDasharray="1.6 1.8"
+          />
 
-        {/* Near swept wing + winglet */}
-        <path d="M54 31 L86 45 L94 44 L70 30 Z" fill="#CBD5E1" />
-        <path d="M89 44.5 L95 40.5 L96 42.5 L92 44.8 Z" fill={livery.tailPrimary} />
+          {/* Cockpit windshield */}
+          <path d="M112 24 L120 26.2 L119 28.2 L111 27.2 Z" fill="#0F172A" />
 
-        {/* Turbine engine pod */}
-        <ellipse cx="75" cy="39" rx="7.5" ry="3.5" fill={livery.engine} />
-        <ellipse cx="81.5" cy="39" rx="1.8" ry="3.1" fill="#0F172A" />
-      </svg>
+          {/* Near swept wing + winglet */}
+          <path d="M54 31 L86 45 L94 44 L70 30 Z" fill="#CBD5E1" />
+          <path d="M89 44.5 L95 40.5 L96 42.5 L92 44.8 Z" fill={livery.tailPrimary} />
+
+          {/* Turbine engine pod */}
+          <ellipse cx="75" cy="39" rx="7.5" ry="3.5" fill={livery.engine} />
+          <ellipse cx="81.5" cy="39" rx="1.8" ry="3.1" fill="#0F172A" />
+        </svg>
+      </div>
     </div>
   );
 };

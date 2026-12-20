@@ -150,9 +150,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [zoomRequest, setZoomRequest] = useState<{ delta: number; nonce: number } | null>(null);
   const [showMapMenu, setShowMapMenu] = useState<boolean>(false);
   const [showMapInfo, setShowMapInfo] = useState<boolean>(false);
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
-  );
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(false);
   const [qualityMode, setQualityMode] = useState<'eco' | 'auto' | 'high'>('auto');
   const [showNearbyPlanes, setShowNearbyPlanes] = useState<boolean>(false);
   const [nearbyPlanes, setNearbyPlanes] = useState<NearbyAircraft[]>([]);
