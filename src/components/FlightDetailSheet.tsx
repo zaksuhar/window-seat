@@ -168,7 +168,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
     : recommendedSide === 'LEFT'
     ? 'L'
     : 'R';
-  const sideSubLabel = seatConfirmed ? `Seat ${flight.seat!.code}` : 'Best side';
   const interestCount = flight.pois.length;
 
   const filteredPois = flight.pois.filter((p) => {
@@ -191,7 +190,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const phaseBadgeClass = 'bg-white/[0.08] text-white/85 border-white/15';
   const lightingBadgeClass = 'bg-white/[0.06] text-white/75 border-white/12';
 
-  // DOCK STATE 1: Compact Pill (Clean, never clips)
+  // DOCK STATE 1: Minimal Optimal Mobile Pill (never crowds or clips)
   if (dockDetent === 'pill') {
     return (
       <div
@@ -204,7 +203,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             onExpandToHalf();
           }
         }}
-        className="h-full px-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none"
+        className="h-full px-3.5 flex items-center justify-between gap-3 cursor-pointer select-none"
       >
         <div className="flex items-center gap-3 min-w-0">
           <AirlineEmblem
@@ -216,45 +215,23 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <div className="text-[15px] font-bold text-white tracking-tight leading-tight truncate">
               {getFlightCompactTitle(flight)}
             </div>
-            <div className="text-[11.5px] font-medium text-white/55 tracking-wide mt-0.5 truncate">
-              {hasRealFlightNumber(flight)
-                ? `${flight.origin.iata} → ${flight.destination.iata}`
-                : `${flight.origin.city} to ${flight.destination.city}`}
+            <div className="text-[11.5px] font-medium text-white/60 mt-0.5 truncate">
+              {seatConfirmed ? `Seat ${flight.seat!.code}` : `Best: ${sideLetter === 'L' ? 'Left' : 'Right'}`} · {interestCount} {interestCount === 1 ? 'sight' : 'sights'}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="text-right">
-            <div className="text-[15px] font-bold text-white tabular-nums leading-none">
-              {sideLetter}
-            </div>
-            <div className="text-[10px] font-medium text-white/60 mt-0.5 leading-none">
-              {sideSubLabel}
-            </div>
-          </div>
-
-          <div className="text-right">
-            <div className="text-[15px] font-bold text-white tabular-nums leading-none">
-              {interestCount}
-            </div>
-            <div className="text-[10px] font-medium text-white/60 mt-0.5 leading-none">
-              {interestCount === 1 ? 'Sight' : 'Sights'}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            aria-label="Back to My Flights"
-            className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-label="Back to My Flights"
+          className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
     );
   }
@@ -346,7 +323,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <button
               type="button"
               onClick={onLogPreviewFlight}
-              className="h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white text-black hover:bg-white/90 active:scale-95 transition whitespace-nowrap"
+              className="h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white/20 text-white border border-white/25 hover:bg-white/28 active:scale-95 transition whitespace-nowrap"
             >
               <Plus className="w-3 h-3 shrink-0" />
               <span>Log Flight</span>
@@ -367,7 +344,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             onClick={onOpenSeatPicker}
             className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 border active:scale-95 transition whitespace-nowrap ${
               seatConfirmed
-                ? 'bg-white text-black border-white'
+                ? 'bg-white/22 text-white border-white/30'
                 : 'bg-white/[0.08] text-white/85 border-white/14 hover:bg-white/[0.15]'
             }`}
           >
@@ -644,7 +621,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   title="Preview 3D terrain looking 90° out your window seat"
                   className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold flex items-center gap-1 border transition whitespace-nowrap ${
                     windowViewSide
-                      ? 'bg-white text-black border-white'
+                      ? 'bg-white/22 text-white border-white/30'
                       : 'bg-white/[0.07] text-white/80 border-white/[0.12] hover:bg-white/[0.14] hover:text-white'
                   }`}
                 >

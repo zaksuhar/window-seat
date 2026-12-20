@@ -77,30 +77,17 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenAddFlight();
-            }}
-            aria-label="Add or scan flight"
-            className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.12] hover:bg-white/[0.2] flex items-center justify-center text-white transition"
-          >
-            <Plus className="w-[18px] h-[18px]" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            aria-label="Close my flights"
-            className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
-          >
-            <X className="w-[18px] h-[18px]" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-label="Close my flights"
+          className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
     );
   }
@@ -124,7 +111,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
             type="button"
             onClick={onOpenAddFlight}
             aria-label="Add flight or check route"
-            className="min-h-[38px] px-3.5 rounded-full bg-white hover:bg-white/90 active:scale-95 text-black text-xs font-semibold flex items-center gap-1.5 transition"
+            className="min-h-[36px] px-3.5 rounded-full bg-white/18 hover:bg-white/26 border border-white/15 active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 transition"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Flight</span>
@@ -133,7 +120,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Back to active flight"
-            className="min-w-[38px] min-h-[38px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 text-white flex items-center justify-center transition"
+            className="min-w-[36px] min-h-[36px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 text-white flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -329,10 +316,10 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                             e.stopPropagation();
                             onQuickSelectSeat(flight);
                           }}
-                          className="min-h-[44px] px-3.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[#FACC15] text-xs font-semibold flex items-center gap-1.5 transition"
+                          className="min-h-[38px] px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/12 text-white/90 text-xs font-semibold flex items-center gap-1.5 transition"
                         >
-                          <Armchair className="w-4 h-4" />
-                          <span>Select Seat Before Takeoff</span>
+                          <Armchair className="w-3.5 h-3.5 text-white/75" />
+                          <span>Pick Seat</span>
                         </button>
                       )}
                     </div>

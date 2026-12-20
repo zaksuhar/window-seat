@@ -1056,7 +1056,7 @@ export default function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 440, damping: 32, mass: 0.8 }}
-            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 right-[66px] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[390px] z-50"
+            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 right-[66px] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[390px] lg:top-4 lg:left-auto lg:right-[76px] lg:translate-x-0 z-50"
           >
             <div
               onClick={() => {
@@ -1145,7 +1145,7 @@ export default function App() {
               onClick={openSearch}
               className={`min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 transition whitespace-nowrap ${
                 activeTab === 'search'
-                  ? 'bg-white text-black'
+                  ? 'bg-white/24 text-white ring-1 ring-white/20'
                   : 'bg-white/[0.1] hover:bg-white/[0.18] text-white'
               }`}
             >
@@ -1515,7 +1515,7 @@ export default function App() {
               exit={{ opacity: 0, y: 8, scale: 0.97 }}
               transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-              className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[72px] z-20 lg:w-72 ios-glass-pill rounded-3xl p-3.5 flex-col gap-2"
+              className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[320px] ios-glass-pill rounded-[24px] p-4 flex-col gap-2.5"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -1595,29 +1595,29 @@ export default function App() {
               }
             };
 
-            // When no stop is open yet on Desktop, show a sleek compact Tour Route cycler pill
+            // When no stop is open yet on Desktop, show a sleek compact Tour Route cycler pill at top-left right beside the sidebar
             if (activeStopIdx === -1) {
               if (!isWideScreen) return null;
               return (
                 <motion.div
                   key="desktop-route-cycler"
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 8 }}
-                  className="hidden lg:flex items-center gap-2 absolute bottom-5 right-[72px] z-20 ios-glass-pill rounded-full px-2.5 py-1.5"
+                  exit={{ opacity: 0, y: -6 }}
+                  className="hidden lg:flex items-center gap-2 absolute top-4 left-4 z-20 ios-glass-pill rounded-full px-3 py-2"
                 >
                   <button
                     type="button"
                     onClick={() => stepStop(-1)}
                     aria-label="Jump to arrival airport"
-                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
+                    className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => stepStop(1)}
-                    className="px-2 text-xs font-semibold text-white hover:text-white/80 transition whitespace-nowrap"
+                    className="px-2.5 text-xs font-semibold text-white hover:text-white/80 transition whitespace-nowrap"
                   >
                     {activeFlight.origin.iata} → {activeFlight.destination.iata} · {totalStops} Stops
                   </button>
@@ -1625,7 +1625,7 @@ export default function App() {
                     type="button"
                     onClick={() => stepStop(1)}
                     aria-label="Start route tour from departure airport"
-                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
+                    className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -1640,19 +1640,19 @@ export default function App() {
             return (
               <motion.div
                 key={selectedPoiId ?? 'stop'}
-                initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                initial={{ opacity: 0, y: isWideScreen ? -10 : 12, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 10, scale: 0.97 }}
+                exit={{ opacity: 0, y: isWideScreen ? -8 : 10, scale: 0.97 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 32 }}
                 style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-                className="flex absolute left-3 right-3 lg:left-auto lg:bottom-5 lg:right-[72px] z-20 lg:w-[400px] ios-glass-pill rounded-3xl p-4 lg:p-5 flex-col gap-2.5"
+                className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[420px] ios-glass-pill rounded-[26px] p-4 lg:p-5 flex-col gap-3.5"
               >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2.5">
                     <div
-                      className={`text-[11px] lg:text-xs font-semibold truncate ${
+                      className={`text-[11px] lg:text-xs font-semibold tracking-wide truncate ${
                         airportStop
-                          ? 'text-white/80'
+                          ? 'text-white/75'
                           : selectedPoi?.side === 'LEFT'
                           ? 'text-[#38BDF8]'
                           : selectedPoi?.side === 'RIGHT'
@@ -1675,24 +1675,24 @@ export default function App() {
                         : ''}
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <div className="flex items-center gap-0.5 bg-white/[0.08] rounded-full px-1 py-0.5 mr-0.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-0.5 bg-white/[0.09] border border-white/10 rounded-full px-1 py-0.5">
                         <button
                           type="button"
                           onClick={() => stepStop(-1)}
                           aria-label="Previous stop"
-                          className="w-7 h-7 lg:w-8 lg:h-8 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+                          className="w-7 h-7 lg:w-7.5 lg:h-7.5 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
-                        <span className="text-[11px] font-mono-tabular text-white/75 px-1">
+                        <span className="text-[11px] font-mono-tabular font-semibold text-white/80 px-1.5">
                           {activeStopIdx + 1}/{totalStops}
                         </span>
                         <button
                           type="button"
                           onClick={() => stepStop(1)}
                           aria-label="Next stop"
-                          className="w-7 h-7 lg:w-8 lg:h-8 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+                          className="w-7 h-7 lg:w-7.5 lg:h-7.5 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
                         >
                           <ChevronRight className="w-4 h-4" />
                         </button>
@@ -1705,7 +1705,7 @@ export default function App() {
                           rel="noopener noreferrer"
                           aria-label={`Open ${selectedPoi.name} in Google`}
                           title={`Learn more about ${selectedPoi.name}`}
-                          className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/75 hover:text-white transition"
+                          className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
@@ -1714,7 +1714,7 @@ export default function App() {
                         type="button"
                         onClick={() => setSelectedPoiId(null)}
                         aria-label="Close stop card"
-                        className="w-8 h-8 rounded-full hover:bg-white/12 flex items-center justify-center text-white/65 transition"
+                        className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1723,18 +1723,18 @@ export default function App() {
 
                   {airportStop ? (
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="px-2 py-0.5 rounded-full bg-white text-black text-xs font-bold shrink-0">
+                      <span className="px-2.5 py-0.5 rounded-full bg-white text-black text-xs font-bold shrink-0">
                         {airportStop.iata}
                       </span>
-                      <h3 className="text-[15px] lg:text-base font-bold text-white leading-snug truncate">
+                      <h3 className="text-[16px] lg:text-[17px] font-bold text-white tracking-tight leading-snug truncate">
                         {airportStop.name}
                       </h3>
                     </div>
                   ) : (
                     selectedPoi && (
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />
-                        <h3 className="text-[15px] lg:text-base font-bold text-white leading-snug line-clamp-2">
+                        <h3 className="text-[16px] lg:text-[17px] font-bold text-white tracking-tight leading-snug line-clamp-2">
                           {selectedPoi.name}
                         </h3>
                       </div>
@@ -1743,14 +1743,14 @@ export default function App() {
                 </div>
 
                 {airportStop ? (
-                  <p className="text-xs lg:text-[13px] text-white/75 leading-relaxed">
+                  <p className="text-xs lg:text-[13px] text-white/75 leading-relaxed pt-0.5">
                     {isOrigin
                       ? `Departing ${airportStop.city} (${airportStop.iata}). Tap › to step through every landmark along your flight corridor to ${activeFlight.destination.city}.`
                       : `Arriving in ${airportStop.city} (${airportStop.iata}) after ${activeFlight.distanceMiles.toLocaleString()} miles. Tap ‹ to revisit final approach landmarks.`}
                   </p>
                 ) : (
                   selectedPoi && (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3.5 pt-0.5">
                       <PoiThumbnail
                         src={getPoiThumbnailUrl(selectedPoi)}
                         alt={selectedPoi.name}
@@ -1773,12 +1773,12 @@ export default function App() {
                             : undefined
                         }
                       />
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="min-w-0 flex-1 space-y-1.5">
                         <p className="text-xs lg:text-[13px] text-white/85 leading-relaxed">
                           {selectedPoi.summary}
                         </p>
-                        <p className="text-[11px] text-white/55 leading-snug flex items-start gap-1">
-                          <Camera className="w-3 h-3 text-white/60 shrink-0 mt-0.5" />
+                        <p className="text-[11.5px] text-white/55 leading-snug flex items-start gap-1.5">
+                          <Camera className="w-3.5 h-3.5 text-white/55 shrink-0 mt-0.5" />
                           <span>{selectedPoi.photographyTip}</span>
                         </p>
                       </div>

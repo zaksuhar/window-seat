@@ -226,7 +226,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
               <button
                 type="button"
                 onClick={install}
-                className="min-h-[44px] px-4 rounded-full bg-white text-black text-xs font-semibold whitespace-nowrap shrink-0 transition"
+                className="min-h-[40px] px-4 rounded-full bg-white/20 hover:bg-white/28 border border-white/15 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition"
               >
                 Install
               </button>
@@ -234,7 +234,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(true)}
-                className="min-h-[44px] px-3.5 rounded-full bg-white/[0.12] hover:bg-white/[0.18] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition"
+                className="min-h-[40px] px-3.5 rounded-full bg-white/[0.12] hover:bg-white/[0.18] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition"
               >
                 Install on iOS
               </button>

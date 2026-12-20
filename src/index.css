@@ -82,7 +82,17 @@
     0 14px 36px rgba(0, 0, 0, 0.65);
 }
 
-/* Custom sleek dark scrollbar for sheets */
+/* Auto-hiding sleek dark scrollbar for sheets (hidden until actively scrolled/hovered) */
+.sheet-scroll {
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+}
+
+.sheet-scroll:hover {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
 .sheet-scroll::-webkit-scrollbar {
   width: 4px;
   height: 4px;
@@ -93,8 +103,20 @@
 }
 
 .sheet-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
+  background: transparent;
   border-radius: 9999px;
+  transition: background-color 200ms ease;
+}
+
+.sheet-scroll:hover::-webkit-scrollbar-thumb,
+.sheet-scroll:active::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+@media (pointer: coarse) {
+  .sheet-scroll::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .pb-safe {

@@ -336,7 +336,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 type="date"
                 value={departureDate}
                 onChange={(e) => setDepartureDate(e.target.value)}
-                className="block w-full min-w-0 box-border min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-white focus:outline-none focus:border-[#0A84FF]"
+                className="block w-full min-w-0 box-border min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-white focus:outline-none focus:border-white/35 [color-scheme:dark]"
               />
             </div>
           </div>
@@ -467,8 +467,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     onClick={() => setDepartureTime(slot.time)}
                     className={`min-h-[36px] px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
                       active
-                        ? 'bg-white text-black border-white'
-                        : 'bg-white/[0.06] text-white/70 border-white/10 hover:text-white'
+                        ? 'bg-white/22 text-white border-white/30'
+                        : 'bg-white/[0.06] text-white/65 border-white/10 hover:text-white hover:bg-white/[0.1]'
                     }`}
                   >
                     <Icon className="w-3 h-3 shrink-0" />
@@ -564,71 +564,31 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </div>
           </div>
 
-          {/* Optional Flight #, Seat & Date Accordion */}
+          {/* Optional Window Seat Accordion (Flight # & Date already above) */}
           <div className="pt-1">
             <button
               type="button"
               onClick={() => setShowOptional((v) => !v)}
               className="w-full flex items-center justify-between py-1.5 text-xs font-medium text-white/60 hover:text-white transition"
             >
-              <span>Flight #, seat &amp; date (optional)</span>
+              <span>Window seat number (optional)</span>
               <ChevronDown
                 className={`w-4 h-4 transition-transform ${showOptional ? 'rotate-180' : ''}`}
               />
             </button>
 
             {showOptional && (
-              <div className="mt-2 space-y-3 pt-2 border-t border-white/[0.08]">
-                <div className="grid grid-cols-2 gap-3 min-w-0">
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
-                      Flight # (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={flightNumber}
-                      onChange={(e) => setFlightNumber(e.target.value)}
-                      placeholder="e.g. DL 650"
-                      className="block w-full min-w-0 box-border min-h-[40px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF] font-mono-tabular uppercase"
-                    />
-                  </div>
-
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
-                      Window Seat (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={seatInput}
-                      onChange={(e) => setSeatInput(e.target.value)}
-                      placeholder="e.g. 14A"
-                      className="block w-full min-w-0 box-border min-h-[40px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF] font-mono-tabular uppercase"
-                    />
-                  </div>
-                </div>
-
-                <div className="min-w-0 max-w-full">
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-medium text-white/65">
-                      Date (Optional — defaults to today)
-                    </label>
-                    {departureDate && (
-                      <button
-                        type="button"
-                        onClick={() => setDepartureDate('')}
-                        className="text-[11px] text-[#0A84FF] hover:underline"
-                      >
-                        Any date
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    type="date"
-                    value={departureDate}
-                    onChange={(e) => setDepartureDate(e.target.value)}
-                    className="block w-full min-w-0 max-w-full box-border appearance-none min-h-[40px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white focus:outline-none focus:border-[#0A84FF] tabular-nums [color-scheme:dark]"
-                  />
-                </div>
+              <div className="mt-2 pt-2 border-t border-white/[0.08]">
+                <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
+                  Window Seat (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={seatInput}
+                  onChange={(e) => setSeatInput(e.target.value)}
+                  placeholder="e.g. 14A or 22F"
+                  className="block w-full min-w-0 box-border min-h-[40px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-white/35 font-mono-tabular uppercase"
+                />
               </div>
             )}
           </div>
