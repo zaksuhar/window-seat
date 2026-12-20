@@ -58,7 +58,7 @@ import { FlightDetailSheet, type DockDetent, type ExpandedPhotoState } from './c
 import { PoiCategoryIcon } from './components/PoiCategoryIcon';
 import { PoiThumbnail } from './components/PoiThumbnail';
 import { getPoiThumbnailUrl } from './data/poiImages';
-import { formatWhenToLook, getFlightCompactTitle, hasRealFlightNumber } from './utils/flightDisplay';
+import { getFlightCompactTitle, hasRealFlightNumber } from './utils/flightDisplay';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './utils/flightTrack';
 import { getPoiGoogleSearchUrl } from './utils/poiSearch';
 import {
@@ -94,6 +94,7 @@ import { WindowSeatLogo } from './components/WindowSeatLogo';
 import type { Camera3DMode, ExploreMapPoi } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
 import { OnboardingExperience } from './components/OnboardingExperience';
+import { lookupLiveFlightCallsign, parsePastedFlightText } from './utils/flightImport';
 
 const OfflineAndAlertsView = React.lazy(() =>
   import('./components/OfflineAndAlertsView').then((m) => ({ default: m.OfflineAndAlertsView }))
@@ -123,21 +124,28 @@ function pickUpcomingFlight(list: FlightRecord[]): FlightRecord | null {
   return sorted[0] ?? list[0];
 }
 
-const INITIAL_FLIGHTS_PARTITION = partitionUpcomingAndPastFlights(PRESET_FLIGHTS);
+function buildStarterFlights(): FlightRecord[] {
+  const nzStarter = buildRouteGuideFlight({
+    originQuery: 'AKL',
+    destinationQuery: 'ZQN',
+    departureTime: '10:30',
+  });
+  return [{ ...nzStarter, id: 'starter-akl-zqn', isRoutePreview: true }];
+}
+
+const INITIAL_STARTER_FLIGHTS: FlightRecord[] = buildStarterFlights();
 
 export default function App() {
   const isOnline = useOnlineStatus();
   const [isOfflineSimulated, setIsOfflineSimulated] = useState(false);
   const effectivelyOffline = !isOnline || isOfflineSimulated;
 
-  const [flights, setFlights] = useState<FlightRecord[]>(
-    () => INITIAL_FLIGHTS_PARTITION.upcoming
-  );
+  const [flights, setFlights] = useState<FlightRecord[]>(() => INITIAL_STARTER_FLIGHTS);
   const [passportHistory, setPassportHistory] = useState<PassportHistoryEntry[]>([]);
   const [viewedPastFlight, setViewedPastFlight] = useState<FlightRecord | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('flights');
   const [activeFlightId, setActiveFlightId] = useState<string | null>(
-    () => pickUpcomingFlight(INITIAL_FLIGHTS_PARTITION.upcoming)?.id ?? null
+    () => pickUpcomingFlight(INITIAL_STARTER_FLIGHTS)?.id ?? null
   );
   const [selectedPoiId, setSelectedPoiId] = useState<string | null>(null);
 
@@ -220,25 +228,20 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      if (INITIAL_FLIGHTS_PARTITION.passed.length > 0) {
-        const updated = await archiveFlightsToPassport(INITIAL_FLIGHTS_PARTITION.passed);
-        setPassportHistory(updated);
-      } else {
-        const existing = await loadPassportHistory();
-        // Backfill preset seats/POIs onto previously archived passport flights if missing
-        const presetById = new Map(PRESET_FLIGHTS.map((f) => [f.id, f]));
-        const hydrated = existing.map((entry) => {
-          const preset = presetById.get(entry.flightId);
-          if (preset && entry.flightSnapshot && !entry.flightSnapshot.seat && preset.seat) {
-            return {
-              ...entry,
-              flightSnapshot: { ...entry.flightSnapshot, seat: preset.seat, pois: preset.pois },
-            };
-          }
-          return entry;
-        });
-        setPassportHistory(hydrated);
-      }
+      const existing = await loadPassportHistory();
+      // Backfill preset seats/POIs onto previously archived passport flights if missing
+      const presetById = new Map(PRESET_FLIGHTS.map((f) => [f.id, f]));
+      const hydrated = existing.map((entry) => {
+        const preset = presetById.get(entry.flightId);
+        if (preset && entry.flightSnapshot && !entry.flightSnapshot.seat && preset.seat) {
+          return {
+            ...entry,
+            flightSnapshot: { ...entry.flightSnapshot, seat: preset.seat, pois: preset.pois },
+          };
+        }
+        return entry;
+      });
+      setPassportHistory(hydrated);
 
       const saved = await loadSavedFlights();
       hasHydratedSavedRef.current = true;
@@ -871,6 +874,38 @@ export default function App() {
     setDockDetent('half');
   };
 
+  const handleAddMultipleFlights = (newFlights: FlightRecord[]) => {
+    if (newFlights.length === 0) return;
+    userInteractedRef.current = true;
+    setViewedPastFlight(null);
+    const { upcoming, passed } = partitionUpcomingAndPastFlights(newFlights);
+    if (passed.length > 0) {
+      archiveFlightsToPassport(passed).then(setPassportHistory);
+    }
+    if (upcoming.length > 0) {
+      const incomingIds = new Set(upcoming.map((f) => f.id));
+      setFlights((prev) =>
+        sortUpcomingFlights([...upcoming, ...prev.filter((f) => !incomingIds.has(f.id))])
+      );
+      const first = pickUpcomingFlight(upcoming) ?? upcoming[0];
+      setActiveFlightId(first.id);
+      setSelectedPoiId(null);
+      setIsSimulating(false);
+      setFollowPlane(false);
+      setFlightProgressPct(0);
+      setActiveTab('detail');
+      setDockDetent('half');
+    } else if (passed[0]) {
+      setViewedPastFlight(passed[0]);
+      setSelectedPoiId(null);
+      setIsSimulating(false);
+      setFollowPlane(false);
+      setFlightProgressPct(100);
+      setActiveTab('detail');
+      setDockDetent('half');
+    }
+  };
+
   const handleDeleteFlight = (flightId: string) => {
     if (viewedPastFlight?.id === flightId) {
       setViewedPastFlight(null);
@@ -1421,6 +1456,7 @@ export default function App() {
                     onDisconnectGmail={handleDisconnectGmail}
                     onGmailTokenExpired={handleGmailTokenExpired}
                     onAddFlight={handleAddFlight}
+                    onAddFlights={handleAddMultipleFlights}
                     onExpandToHalf={() => setDockDetent('half')}
                     onClose={returnToActiveFlightPill}
                   />
@@ -1523,15 +1559,45 @@ export default function App() {
 
       {/* Interactive Offline Globe & Map */}
       <main className="order-1 lg:order-2 flex-1 h-full relative min-w-0">
-        {/* Dedicated Floating Top Map Search Bar (AirTraffic / FlightDeck Style) */}
+        {/* Dedicated Floating Top Map Search Bar (AirTraffic / FlightDeck Style + Paste-Anything Smart Box) */}
         {!isFullMobileSheet && !windowViewSide && activeTab === 'flights' && (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               const raw = mapQuickSearch.trim();
               if (!raw) {
                 openSearch();
                 return;
+              }
+              // 1. Smart Paste (confirmation email, text, seat, boarding pass payload, or route)
+              const pasted = parsePastedFlightText(raw);
+              if (pasted) {
+                const built = buildRouteGuideFlight({
+                  flightNumber: pasted.flightNumber,
+                  originQuery: pasted.origin.iata,
+                  destinationQuery: pasted.destination.iata,
+                  departureDate: pasted.departureDate,
+                  departureTime: pasted.departureTime,
+                  seatCode: pasted.seatCode,
+                  bookingCode: pasted.bookingCode,
+                });
+                setMapQuickSearch('');
+                handleAddFlight(built);
+                return;
+              }
+              // 2. Live Flight Number Lookup (e.g. "AS 1067", "NZ 615")
+              if (/^[A-Za-z]{2,3}\s?\d{1,4}$/.test(raw) && !effectivelyOffline) {
+                const liveMatch = await lookupLiveFlightCallsign(raw);
+                if (liveMatch) {
+                  const built = buildRouteGuideFlight({
+                    flightNumber: liveMatch.flightNumber,
+                    originQuery: liveMatch.origin.iata,
+                    destinationQuery: liveMatch.destination.iata,
+                  });
+                  setMapQuickSearch('');
+                  handleAddFlight(built);
+                  return;
+                }
               }
               let origin: AirportInfo | undefined;
               let dest: AirportInfo | undefined;
@@ -1572,7 +1638,7 @@ export default function App() {
                 type="text"
                 value={mapQuickSearch}
                 onChange={(e) => setMapQuickSearch(e.target.value)}
-                placeholder="Search route or airport (JFK LAX)"
+                placeholder="Paste flight, route (JFK LAX), or # (AS 1067)"
                 className="w-full h-[46px] pl-10 pr-8 bg-transparent text-[16px] sm:text-[13px] text-white placeholder:text-white/45 focus:outline-none"
               />
               {mapQuickSearch && (
@@ -1630,6 +1696,13 @@ export default function App() {
             setSelectedAirport(null);
             setSelectedExplorePoi(null);
             setSelectedPoiId(poi.id);
+            if (
+              (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') &&
+              (poi.side === 'LEFT' || poi.side === 'RIGHT')
+            ) {
+              setWindowViewSide(poi.side);
+              setFlightProgressPct(poi.progressPct);
+            }
           }}
           onSelectFlight={(f) => {
             setWindowViewSide(null);
@@ -2192,7 +2265,15 @@ export default function App() {
               else if (nextId === '__dest__') setFlightProgressPct(100);
               else {
                 const targetPoi = activeFlight.pois.find((p) => p.id === nextId);
-                if (targetPoi) setFlightProgressPct(targetPoi.progressPct);
+                if (targetPoi) {
+                  setFlightProgressPct(targetPoi.progressPct);
+                  if (
+                    (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') &&
+                    (targetPoi.side === 'LEFT' || targetPoi.side === 'RIGHT')
+                  ) {
+                    setWindowViewSide(targetPoi.side);
+                  }
+                }
               }
             };
 

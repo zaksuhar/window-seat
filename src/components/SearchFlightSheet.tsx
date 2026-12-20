@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   X,
@@ -16,6 +16,9 @@ import {
   Sun,
   Moon,
   Sunset,
+  Camera,
+  Upload,
+  Sparkles,
 } from 'lucide-react';
 import type { AirportInfo, FlightRecord } from '../types/flight';
 import { findAirport, searchAirports } from '../data/airports';
@@ -29,6 +32,14 @@ import {
 import type { DockDetent } from './FlightDetailSheet';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { scanGmailForFlights, type ExtractedGmailFlight } from '../utils/gmailScanner';
+import {
+  lookupLiveFlightCallsign,
+  parseCalendarIcs,
+  parseFlightyCsv,
+  parsePastedFlightText,
+  scanBoardingPassImage,
+  type ParsedFlightImport,
+} from '../utils/flightImport';
 
 interface SearchFlightSheetProps {
   dockDetent: DockDetent;
@@ -41,6 +52,7 @@ interface SearchFlightSheetProps {
   onDisconnectGmail: () => Promise<void>;
   onGmailTokenExpired: () => void;
   onAddFlight: (flight: FlightRecord) => void;
+  onAddFlights?: (flights: FlightRecord[]) => void;
   onExpandToHalf: () => void;
   onClose: () => void;
 }
@@ -91,6 +103,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   onDisconnectGmail,
   onGmailTokenExpired,
   onAddFlight,
+  onAddFlights,
   onExpandToHalf,
   onClose,
 }) => {
@@ -109,6 +122,18 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [liveCallsignMatch, setLiveCallsignMatch] = useState<ParsedFlightImport | null>(null);
+  const [loadingLiveCallsign, setLoadingLiveCallsign] = useState(false);
+
+  const [scanningBoardingPass, setScanningBoardingPass] = useState(false);
+  const [importingFile, setImportingFile] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const boardingPassInputRef = useRef<HTMLInputElement | null>(null);
+  const fileImportInputRef = useRef<HTMLInputElement | null>(null);
+
   const [scanningGmail, setScanningGmail] = useState(false);
   const [gmailError, setGmailError] = useState<string | null>(null);
   const [gmailResults, setGmailResults] = useState<ExtractedGmailFlight[] | null>(null);
@@ -118,10 +143,30 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const originSuggestions = useMemo(() => searchAirports(originQuery, 5), [originQuery]);
   const destSuggestions = useMemo(() => searchAirports(destinationQuery, 5), [destinationQuery]);
 
-  // Universal smart parser: supports "JFK LAX", "JFK to LHR", "AS 1067", "DL", or single cities/airports
+  // Universal smart parser: supports pasted confirmation emails/texts, IATA BCBP, "JFK LAX", "AS 1067", or cities/airports
   const universalResults = useMemo(() => {
     const raw = universalQuery.trim();
-    if (!raw) return { parsedRoute: null as { origin: AirportInfo; dest: AirportInfo } | null, flights: [] as typeof FLIGHT_NUMBER_CATALOG, airports: [] as AirportInfo[] };
+    if (!raw) {
+      return {
+        pastedFlight: null as ParsedFlightImport | null,
+        parsedRoute: null as { origin: AirportInfo; dest: AirportInfo } | null,
+        flights: [] as typeof FLIGHT_NUMBER_CATALOG,
+        airports: [] as AirportInfo[],
+      };
+    }
+
+    // 0. Smart Paste Detection (confirmation emails, texts, boarding pass payloads, multi-token itineraries)
+    const parsedPaste = parsePastedFlightText(raw);
+    const isRichPaste = Boolean(
+      parsedPaste &&
+        (parsedPaste.flightNumber ||
+          parsedPaste.seatCode ||
+          parsedPaste.departureDate ||
+          parsedPaste.departureTime ||
+          raw.length > 14 ||
+          raw.includes('\n'))
+    );
+    const pastedFlight = isRichPaste ? parsedPaste : null;
 
     // 1. Check for two-airport pair like "JFK LAX", "JFKLAX", "JFK-LHR", "JFK -> LHR", "New York to London"
     let parsedRoute: { origin: AirportInfo; dest: AirportInfo } | null = null;
@@ -155,10 +200,58 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     }).slice(0, 5);
 
     // 3. Match airports/cities
-    const matchedAirports = parsedRoute ? [] : searchAirports(raw, 4);
+    const matchedAirports = parsedRoute || pastedFlight ? [] : searchAirports(raw, 4);
 
-    return { parsedRoute, flights: matchedFlights, airports: matchedAirports };
+    return { pastedFlight, parsedRoute, flights: matchedFlights, airports: matchedAirports };
   }, [universalQuery]);
+
+  // Live keyless flight-number route autocomplete via adsb.lol for any airborne/recent flight #
+  useEffect(() => {
+    const raw = universalQuery.trim();
+    if (isOffline || !/^[A-Za-z]{2,3}\s?\d{1,4}$/.test(raw)) {
+      setLiveCallsignMatch(null);
+      setLoadingLiveCallsign(false);
+      return;
+    }
+    const qCompact = raw.replace(/\s+/g, '').toUpperCase();
+    const alreadyInCatalog = FLIGHT_NUMBER_CATALOG.some(
+      (item) => item.flightNo.replace(/\s+/g, '').toUpperCase() === qCompact
+    );
+    if (alreadyInCatalog) {
+      setLiveCallsignMatch(null);
+      setLoadingLiveCallsign(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingLiveCallsign(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await lookupLiveFlightCallsign(raw);
+        if (!cancelled) {
+          setLiveCallsignMatch(
+            res
+              ? {
+                  flightNumber: res.flightNumber,
+                  origin: res.origin,
+                  destination: res.destination,
+                  sourceLabel: 'Live Flight (adsb.lol)',
+                }
+              : null
+          );
+        }
+      } catch {
+        if (!cancelled) setLiveCallsignMatch(null);
+      } finally {
+        if (!cancelled) setLoadingLiveCallsign(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [universalQuery, isOffline]);
 
   const instantPreview = useMemo(() => {
     const o = findAirport(originQuery);
@@ -231,6 +324,122 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     }
 
     onAddFlight(flight);
+  };
+
+  const handleImportParsedFlight = async (parsed: ParsedFlightImport) => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      await createFlightFromParams({
+        flightNumber: parsed.flightNumber,
+        originQuery: parsed.origin.iata,
+        destinationQuery: parsed.destination.iata,
+        departureDate: parsed.departureDate,
+        departureTime: parsed.departureTime || departureTime,
+        seatCode: parsed.seatCode,
+        bookingCode: parsed.bookingCode,
+      });
+      setUniversalQuery('');
+      setShowUniversalAc(false);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to import parsed flight.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBoardingPassFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setScanningBoardingPass(true);
+    setImportFeedback(null);
+    try {
+      const { flight: parsed, error } = await scanBoardingPassImage(file);
+      if (!parsed) {
+        setImportFeedback({
+          type: 'error',
+          text:
+            error ||
+            'No barcode detected. Try a closer boarding pass screenshot, or paste your confirmation text into the search box above.',
+        });
+        return;
+      }
+      await createFlightFromParams({
+        flightNumber: parsed.flightNumber,
+        originQuery: parsed.origin.iata,
+        destinationQuery: parsed.destination.iata,
+        departureDate: parsed.departureDate,
+        departureTime: parsed.departureTime,
+        seatCode: parsed.seatCode,
+        bookingCode: parsed.bookingCode,
+      });
+      setImportFeedback({
+        type: 'success',
+        text: `Scanned ${parsed.flightNumber || `${parsed.origin.iata} → ${parsed.destination.iata}`}${
+          parsed.seatCode ? ` · Seat ${parsed.seatCode}` : ''
+        }`,
+      });
+    } catch (err: unknown) {
+      setImportFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not scan boarding pass image.',
+      });
+    } finally {
+      setScanningBoardingPass(false);
+    }
+  };
+
+  const handleCsvOrIcsFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingFile(true);
+    setImportFeedback(null);
+    try {
+      const text = await file.text();
+      const isIcs =
+        file.name.toLowerCase().endsWith('.ics') || text.includes('BEGIN:VCALENDAR');
+      const parsedList = isIcs ? parseCalendarIcs(text) : parseFlightyCsv(text);
+      if (parsedList.length === 0) {
+        setImportFeedback({
+          type: 'error',
+          text: isIcs
+            ? 'No flight events with airport codes found in that .ics calendar file.'
+            : 'No flights found in that CSV. Export directly from Flighty or include From/To airport columns.',
+        });
+        return;
+      }
+      const builtFlights = parsedList.slice(0, 60).map((item) =>
+        buildRouteGuideFlight({
+          flightNumber: item.flightNumber,
+          originQuery: item.origin.iata,
+          destinationQuery: item.destination.iata,
+          departureDate: item.departureDate,
+          departureTime: item.departureTime,
+          seatCode: item.seatCode,
+          bookingCode: item.bookingCode,
+        })
+      );
+      if (onAddFlights) {
+        onAddFlights(builtFlights);
+      } else if (builtFlights[0]) {
+        onAddFlight(builtFlights[0]);
+      }
+      setImportFeedback({
+        type: 'success',
+        text: `Imported ${builtFlights.length} flight${builtFlights.length === 1 ? '' : 's'} from ${
+          isIcs ? 'Calendar (.ics)' : 'Flighty CSV'
+        }.`,
+      });
+    } catch (err: unknown) {
+      setImportFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not read that CSV or calendar file.',
+      });
+    } finally {
+      setImportingFile(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -392,7 +601,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   setShowUniversalAc(true);
                   setErrorMsg(null);
                 }}
-                placeholder="Search route, flight #, or city (e.g. JFK LAX, AS 1067)"
+                placeholder="Paste itinerary, route (JFK LAX), or flight # (AS 1067)"
                 autoComplete="off"
                 className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-9 rounded-xl bg-white/[0.08] border border-white/14 text-[16px] sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
@@ -409,11 +618,84 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </div>
 
             {showUniversalAc &&
-              (universalResults.parsedRoute ||
+              (universalResults.pastedFlight ||
+                liveCallsignMatch ||
+                loadingLiveCallsign ||
+                universalResults.parsedRoute ||
                 universalResults.flights.length > 0 ||
                 universalResults.airports.length > 0) && (
                 <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-2xl bg-[#15171D] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.07]">
-                  {universalResults.parsedRoute && (
+                  {universalResults.pastedFlight && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleImportParsedFlight(universalResults.pastedFlight!);
+                      }}
+                      className="w-full px-3.5 py-3 text-left bg-[#0A84FF]/12 hover:bg-[#0A84FF]/22 flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#38BDF8] flex items-center gap-1">
+                          <Sparkles className="w-3 h-3 shrink-0" />
+                          <span>Smart Paste Detected · Tap to Open</span>
+                        </div>
+                        <div className="text-xs font-bold text-white mt-0.5 flex flex-wrap items-center gap-1.5">
+                          {universalResults.pastedFlight.flightNumber && (
+                            <span className="font-mono-tabular">
+                              {universalResults.pastedFlight.flightNumber}
+                            </span>
+                          )}
+                          <span>
+                            {universalResults.pastedFlight.origin.iata} →{' '}
+                            {universalResults.pastedFlight.destination.iata}
+                          </span>
+                          {universalResults.pastedFlight.seatCode && (
+                            <span className="text-[#30D158] font-mono-tabular">
+                              Seat {universalResults.pastedFlight.seatCode}
+                            </span>
+                          )}
+                          {universalResults.pastedFlight.departureDate && (
+                            <span className="text-white/55 font-normal">
+                              · {universalResults.pastedFlight.departureDate}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                    </button>
+                  )}
+
+                  {loadingLiveCallsign && !liveCallsignMatch && (
+                    <div className="px-3.5 py-2.5 flex items-center gap-2 text-xs text-white/60">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#38BDF8]" />
+                      <span>Checking live flight schedule for {universalQuery.trim().toUpperCase()}...</span>
+                    </div>
+                  )}
+
+                  {liveCallsignMatch && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleImportParsedFlight(liveCallsignMatch);
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#30D158]">
+                          Live Flight Match · adsb.lol
+                        </div>
+                        <div className="text-xs font-bold font-mono-tabular text-white mt-0.5">
+                          {liveCallsignMatch.flightNumber}
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular text-xs font-bold text-[#38BDF8] bg-white/10 px-2.5 py-1 rounded-full shrink-0">
+                        {liveCallsignMatch.origin.iata} → {liveCallsignMatch.destination.iata}
+                      </span>
+                    </button>
+                  )}
+
+                  {universalResults.parsedRoute && !universalResults.pastedFlight && (
                     <button
                       type="button"
                       onMouseDown={(e) => {
@@ -796,7 +1078,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
           })()}
         </form>
 
-        {/* SECONDARY: Import Booked Flights from Gmail (Placed neatly below primary search) */}
+        {/* SECONDARY: Fast Flight Importers (Gmail, Boarding Pass Barcode Scanner, Flighty CSV & Calendar .ics) */}
         <section className="ios-glass-card rounded-[22px] p-4 space-y-3 min-w-0 max-w-full overflow-hidden">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
@@ -804,11 +1086,11 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 <Mail className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-sm font-bold text-white">Have a Booked Flight? Sync from Gmail</h2>
+                <h2 className="text-sm font-bold text-white">Have a Booked Flight? Fast Import</h2>
                 <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
                   {gmailToken && gmailUser?.email
                     ? `Signed in as ${gmailUser.email}`
-                    : 'Optional: pull upcoming flight confirmations straight from your inbox.'}
+                    : 'Sync Gmail, scan a boarding pass, or import Flighty CSV & Calendar (.ics).'}
                 </p>
               </div>
             </div>
@@ -828,6 +1110,22 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               </button>
             )}
           </div>
+
+          {/* Hidden native inputs for Boarding Pass Camera/Screenshot & Flighty CSV / Calendar .ics */}
+          <input
+            ref={boardingPassInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleBoardingPassFile}
+            className="hidden"
+          />
+          <input
+            ref={fileImportInputRef}
+            type="file"
+            accept=".csv,.ics,text/csv,text/calendar"
+            onChange={handleCsvOrIcsFile}
+            className="hidden"
+          />
 
           {!gmailToken ? (
             <GoogleSignInButton
@@ -854,6 +1152,53 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 </>
               )}
             </button>
+          )}
+
+          {/* Companion Zero-Login Importers: Boarding Pass Scanner + Flighty CSV / Calendar .ics */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => boardingPassInputRef.current?.click()}
+              disabled={scanningBoardingPass}
+              className="min-h-[40px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            >
+              {scanningBoardingPass ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Camera className="w-3.5 h-3.5 text-white/80 shrink-0" />
+              )}
+              <span className="whitespace-nowrap">Scan Boarding Pass</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileImportInputRef.current?.click()}
+              disabled={importingFile}
+              className="min-h-[40px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            >
+              {importingFile ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Upload className="w-3.5 h-3.5 text-white/80 shrink-0" />
+              )}
+              <span className="whitespace-nowrap">CSV / Calendar</span>
+            </button>
+          </div>
+
+          {importFeedback && (
+            <div
+              className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${
+                importFeedback.type === 'success'
+                  ? 'bg-[#30D158]/12 border-[#30D158]/30 text-[#86EFAC]'
+                  : 'bg-red-500/15 border-red-500/30 text-red-200'
+              }`}
+            >
+              {importFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#30D158] shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              )}
+              <span>{importFeedback.text}</span>
+            </div>
           )}
 
           {(gmailAuthError || gmailError) && (

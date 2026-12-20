@@ -274,35 +274,38 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
           </div>
 
           <div className="space-y-3.5 pt-3 border-t border-white/[0.07]">
-            {/* Consolidated POI Alert Scope: All POIs vs My Window Side Only */}
-            <div className="space-y-2 py-0.5">
-              <div className="text-xs text-slate-200 font-medium">
-                Landmark POI alerts
-              </div>
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-white/[0.05] border border-white/[0.08]">
-                <button
-                  type="button"
-                  onClick={() => onUpdateNotifSettings({ ...notifSettings, onlyMySide: false })}
-                  className={`py-2 px-2.5 rounded-xl text-[11.5px] font-semibold transition ${
-                    !notifSettings.onlyMySide
-                      ? 'bg-white text-black shadow-sm'
-                      : 'text-white/65 hover:text-white'
-                  }`}
-                >
-                  All POIs
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateNotifSettings({ ...notifSettings, onlyMySide: true })}
-                  className={`py-2 px-2.5 rounded-xl text-[11.5px] font-semibold transition ${
-                    notifSettings.onlyMySide
-                      ? 'bg-white text-black shadow-sm'
-                      : 'text-white/65 hover:text-white'
-                  }`}
-                >
-                  My Window Side
-                </button>
-              </div>
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-xs text-slate-200">
+                Alert for all scenic POIs along route
+              </span>
+              <IOSToggle
+                checked={notifSettings.enabled && !notifSettings.onlyMySide}
+                onChange={(v) =>
+                  onUpdateNotifSettings({
+                    ...notifSettings,
+                    enabled: v ? true : notifSettings.onlyMySide,
+                    onlyMySide: v ? false : true,
+                  })
+                }
+                label="Alert for all scenic POIs along route"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-xs text-slate-200">
+                Alert for POIs only on my window side
+              </span>
+              <IOSToggle
+                checked={notifSettings.enabled && notifSettings.onlyMySide}
+                onChange={(v) =>
+                  onUpdateNotifSettings({
+                    ...notifSettings,
+                    enabled: v ? true : !notifSettings.onlyMySide,
+                    onlyMySide: v,
+                  })
+                }
+                label="Alert for POIs only on my window side"
+              />
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1">

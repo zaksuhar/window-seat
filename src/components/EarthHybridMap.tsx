@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Map as MapLibreMap,
   Marker,
-  MercatorCoordinate,
   LngLatBounds,
   setMaxParallelImageRequests,
   type GeoJSONSource,
@@ -619,18 +618,46 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       // Pixel-lock Airport Code Pills onto the exact same map.project() screen coordinates as route endpoints
       const curZoom = map.getZoom();
+      const mapBounds = map.getBounds();
+      const mapEl = map.getContainer();
+      const viewW = mapEl.clientWidth || 1200;
+      const viewH = mapEl.clientHeight || 800;
       for (const item of airportDomItemsRef.current) {
         const { apt, el, isPrimary } = item;
-        if (!isPrimary && curZoom < 5.5) {
+        if (!isPrimary && curZoom < 6.0) {
           el.style.display = 'none';
           continue;
         }
-        if (is3DGlobe && !isPointVisibleOnGlobe(apt.lon, apt.lat, mapCenter.lng, mapCenter.lat)) {
+        // Strict zoom-aware spherical angular radius prevents far-side / Date-Line airports (HND/NRT/ICN)
+        // from projecting over Hawaii or other regions when tilted in 3D globe mode!
+        if (is3DGlobe) {
+          const phi1 = mapCenter.lat * DEG;
+          const phi2 = apt.lat * DEG;
+          const dLam = (apt.lon - mapCenter.lng) * DEG;
+          const cosC =
+            Math.sin(phi1) * Math.sin(phi2) +
+            Math.cos(phi1) * Math.cos(phi2) * Math.cos(dLam);
+          const maxAngleDeg = isPrimary
+            ? 85
+            : Math.min(72, 260 / Math.pow(2, Math.max(0, curZoom - 1)) + 10);
+          if (cosC < Math.cos(maxAngleDeg * DEG)) {
+            el.style.display = 'none';
+            continue;
+          }
+        }
+        if (!isPrimary && !mapBounds.contains([apt.lon, apt.lat])) {
           el.style.display = 'none';
           continue;
         }
         const pt = map.project([apt.lon, apt.lat]);
-        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
+        if (
+          !Number.isFinite(pt.x) ||
+          !Number.isFinite(pt.y) ||
+          pt.x < -36 ||
+          pt.x > viewW + 36 ||
+          pt.y < -36 ||
+          pt.y > viewH + 36
+        ) {
           el.style.display = 'none';
           continue;
         }
@@ -1451,7 +1478,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
 
     if (planeSvgRef.current) {
-      planeSvgRef.current.style.opacity = '1';
+      // Hide the 2D aircraft marker in Cockpit mode so you look straight out the windshield cleanly
+      planeSvgRef.current.style.opacity = windowViewSide === 'COCKPIT' ? '0' : '1';
     }
     if (planeSunDotRef.current) {
       planeSunDotRef.current.setAttribute('opacity', '0');
@@ -1468,7 +1496,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       planeCallsignRef.current.textContent = labelText;
     }
     redrawSvgRoutes();
-  }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct, planeLabelMode, redrawSvgRoutes]);
+  }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct, planeLabelMode, windowViewSide, redrawSvgRoutes]);
 
   // Manage Origin / Destination Airport Code Pills (screen-locked directly to exact SVG route endpoints)
   useEffect(() => {
@@ -2055,37 +2083,38 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       ? (heading + 90) % 360
       : heading;
 
+    const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
     const targetCenter: [number, number] =
       windowViewSide === 'COCKPIT'
-        ? offsetPoint(0.01, heading) // directly behind the plane looking forward down the track
+        ? offsetPoint(0.032, heading) // look straight ahead out the cockpit down the flight path
         : windowViewSide === 'CHASE'
-        ? offsetPoint(0.014, (heading + 180) % 360) // tight chase behind aircraft
+        ? offsetPoint(0.012, heading) // classic 3D tail-chase behind the plane
         : sidePoi
-        ? [sidePoi.lon, sidePoi.lat] // crisp zoomed-in 3D render right onto the POI's terrain
+        ? [sidePoi.lon, sidePoi.lat] // crisp zoomed-in 3D terrain vista of the same-side POI
         : windowViewSide === 'LEFT'
-        ? offsetPoint(0.024, (heading - 90 + 360) % 360)
-        : offsetPoint(0.024, (heading + 90) % 360);
+        ? offsetPoint(0.055, (heading - 90 + 360) % 360)
+        : offsetPoint(0.055, (heading + 90) % 360);
 
-    // Keep pitch strictly <= 66° so MapLibre 3D globe + mountain terrain never clips the near-plane!
+    // Globe-native oblique 3D camera geometry (works 100% cleanly on Globe + Mobile + Desktop with zero top-down glitches!)
     const targetPitch =
       windowViewSide === 'COCKPIT'
         ? 66
         : windowViewSide === 'CHASE'
         ? 60
-        : 62;
+        : 64;
     const targetZoom =
       windowViewSide === 'COCKPIT'
-        ? 13.0
+        ? isTerminalPhase
+          ? 12.2
+          : 11.4
         : windowViewSide === 'CHASE'
-        ? 12.4
-        : 12.6;
+        ? 11.4
+        : sidePoi
+        ? 12.3
+        : 11.7;
 
     // Suppress unused variable warning for hdgRad
     void hdgRad;
-
-    const liveAltFt = estimateFlightAltitude(activeFlight, flightProgressPct).altitudeFt;
-    // Scaled true-3D camera elevation (meters): low enough to see crisp 3D terrain & skylines, high enough for wide vistas
-    const camAltMeters = Math.max(750, Math.min(5400, liveAltFt * 0.22));
 
     const modeOrPoiChanged =
       prevWindowModeRef.current !== windowViewSide ||
@@ -2093,71 +2122,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     prevWindowModeRef.current = windowViewSide;
     prevWindowPoiRef.current = sidePoi?.id ?? null;
 
-    // OSIRIS-style true 3D FreeCamera positioning for Cockpit, Chase, and Realistic Left/Right Window views (no window frame!)
-    let appliedFreeCam = false;
-    if (modeRef.current === '3d' && !terrainUnavailableRef.current) {
-      try {
-        const camera = map.getFreeCameraOptions();
-        let camLngLat: [number, number] = pos;
-        let lookTarget: [number, number] = offsetPoint(0.11, heading);
-        let altM = camAltMeters;
-
-        if (windowViewSide === 'COCKPIT') {
-          camLngLat = offsetPoint(0.003, heading);
-          lookTarget = offsetPoint(0.075, heading);
-          altM = Math.max(1200, camAltMeters * 0.9);
-        } else if (windowViewSide === 'CHASE') {
-          camLngLat = offsetPoint(0.022, (heading + 180) % 360);
-          lookTarget = offsetPoint(0.055, heading);
-          altM = Math.max(1500, camAltMeters * 1.15);
-        } else if (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') {
-          // Pure passenger-window 3D perspective: camera at aircraft altitude looking 90° out the side & gently down
-          const sideBearing =
-            windowViewSide === 'LEFT' ? (heading - 90 + 360) % 360 : (heading + 90) % 360;
-          camLngLat = pos;
-          lookTarget = sidePoi ? [sidePoi.lon, sidePoi.lat] : offsetPoint(0.055, sideBearing);
-          altM = Math.max(1800, camAltMeters * 1.0);
-        }
-
-        // Guard FreeCamera pitch strictly <= ~60° (atan2(dist, alt) <= 60°) so MapLibre's 3D globe
-        // horizon plane NEVER slices a black clipping band across the terrain or ocean!
-        const dLatM = (lookTarget[1] - camLngLat[1]) * 111320;
-        const dLonM =
-          (lookTarget[0] - camLngLat[0]) *
-          111320 *
-          Math.max(0.25, Math.cos((camLngLat[1] * Math.PI) / 180));
-        const groundDistM = Math.hypot(dLatM, dLonM);
-        altM = Math.max(altM, groundDistM / 1.72);
-
-        camera.position = MercatorCoordinate.fromLngLat(camLngLat, altM);
-        camera.lookAtPoint(lookTarget);
-        isProgrammaticMoveRef.current = true;
-        map.setFreeCameraOptions(camera);
-        appliedFreeCam = true;
-      } catch {
-        appliedFreeCam = false;
-      }
-    }
-
-    if (!appliedFreeCam) {
-      isProgrammaticMoveRef.current = true;
-      if (modeOrPoiChanged) {
-        map.easeTo({
-          center: targetCenter,
-          zoom: targetZoom,
-          pitch: targetPitch,
-          bearing: lookBearing,
-          duration: 460,
-          essential: true,
-        });
-      } else {
-        map.jumpTo({
-          center: targetCenter,
-          zoom: targetZoom,
-          pitch: targetPitch,
-          bearing: lookBearing,
-        });
-      }
+    isProgrammaticMoveRef.current = true;
+    if (modeOrPoiChanged) {
+      map.easeTo({
+        center: targetCenter,
+        zoom: targetZoom,
+        pitch: targetPitch,
+        bearing: lookBearing,
+        duration: 520,
+        essential: true,
+      });
+    } else {
+      map.jumpTo({
+        center: targetCenter,
+        zoom: targetZoom,
+        pitch: targetPitch,
+        bearing: lookBearing,
+      });
     }
   }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId]);
 

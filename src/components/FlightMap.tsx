@@ -158,12 +158,29 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [focusPlaneNonce, setFocusPlaneNonce] = useState<number>(0);
   const [zoomRequest, setZoomRequest] = useState<{ delta: number; nonce: number } | null>(null);
   const [showMapMenu, setShowMapMenu] = useState<boolean>(false);
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(false);
+  // Default-collapse the right map rail on mobile/tablet so the map opens clean and uncluttered
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => !isSideBySide);
+  const [isOnUserLocation, setIsOnUserLocation] = useState<boolean>(false);
   const [userLocationRequest, setUserLocationRequest] = useState<{
     lat: number;
     lon: number;
     nonce: number;
   } | null>(null);
+
+  useEffect(() => {
+    setRailCollapsed(!isSideBySide);
+  }, [isSideBySide]);
+
+  useEffect(() => {
+    if (activeFlight?.id) {
+      setIsOnUserLocation(false);
+    }
+  }, [activeFlight?.id]);
+
+  const handleUserPanMap = useCallback(() => {
+    setIsOnUserLocation(false);
+    onUserPanMap();
+  }, [onUserPanMap]);
 
   // Trigger fit-to-route when floating Recenter pill is clicked
   const prevRecenterRef = useRef(recenterNonce);
@@ -474,6 +491,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   );
 
   const handleShowFullPath = useCallback(() => {
+    setIsOnUserLocation(false);
     if (flights.length === 0) {
       onShowHint?.('No Flights Added Yet', 'Tap + Add Flight to check a route and see its path.');
       return;
@@ -501,6 +519,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const { latitude, longitude } = pos.coords;
+          setIsOnUserLocation(true);
           setUserLocationRequest({ lat: latitude, lon: longitude, nonce: Date.now() });
           if (!useMapLibreGlobe) {
             animateCameraTo({
@@ -517,6 +536,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
       );
       return;
     }
+    setIsOnUserLocation(false);
     followActiveRef.current = true;
     onFocusPlane();
     setFocusPlaneNonce((n) => n + 1);
@@ -960,7 +980,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         lastMidY: (pts[0].y + pts[1].y) / 2,
       };
       dragRef.current.dragging = false;
-      if (followPlane) onUserPanMap();
+      if (followPlane || isOnUserLocation) handleUserPanMap();
       return;
     }
 
@@ -1027,7 +1047,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     const dy = e.clientY - dragRef.current.startY;
     if (Math.hypot(dx, dy) > 4) {
       dragRef.current.moved = true;
-      if (followPlane) onUserPanMap();
+      if (followPlane || isOnUserLocation) handleUserPanMap();
     }
     const latSens = 0.25 / Math.max(0.7, cameraRef.current.zoom);
     if (mode === '3d') {
@@ -1140,7 +1160,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               focusPlaneNonce={focusPlaneNonce}
               zoomRequest={zoomRequest}
               isSideBySide={isSideBySide}
-              onUserPanMap={onUserPanMap}
+              onUserPanMap={handleUserPanMap}
               onSelectPoi={onSelectPoi}
               onSelectFlight={onSelectFlight}
               onSelectAirport={onSelectAirport}
@@ -1423,33 +1443,54 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
                   <div className="w-5 h-px bg-white/15 my-0.5" />
 
-                  {/* 4. Tracking <-> Route (shows CURRENT active mode) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      if (followPlane) {
-                        handleShowFullPath();
-                      } else {
-                        handleZoomInOnFlight();
-                      }
-                    }}
-                    aria-label={followPlane ? 'Tracking aircraft (tap to fit route)' : 'Viewing route (tap to follow plane)'}
-                    title={followPlane ? 'Following Plane · Tap to Fit Route' : 'Route View · Tap to Follow Plane'}
-                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                      followPlane
-                        ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/75 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <MorphIcon stateKey={followPlane ? 'nav' : 'route'}>
-                      {followPlane ? (
-                        <Navigation className="w-[15px] h-[15px]" />
-                      ) : (
-                        <Route className="w-[15px] h-[15px]" />
-                      )}
-                    </MorphIcon>
-                  </button>
+                  {/* 4. Location / Follow Plane <-> Flight Path (switches to Location icon when on user location or following flight) */}
+                  {(() => {
+                    const isLockedOnTarget = followPlane || isOnUserLocation;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMapMenu(false);
+                          if (isLockedOnTarget) {
+                            handleShowFullPath();
+                          } else {
+                            handleZoomInOnFlight();
+                          }
+                        }}
+                        aria-label={
+                          isLockedOnTarget
+                            ? isOnUserLocation && !activeFlight
+                              ? 'Centered on your location (tap for route overview)'
+                              : 'Tracking aircraft (tap to fit flight path)'
+                            : activeFlight
+                            ? 'Viewing flight path (tap to follow plane)'
+                            : 'Tap to center on your location'
+                        }
+                        title={
+                          isLockedOnTarget
+                            ? isOnUserLocation && !activeFlight
+                              ? 'Your Location · Tap for Route Overview'
+                              : 'Following Plane · Tap to Fit Flight Path'
+                            : activeFlight
+                            ? 'Flight Path · Tap to Follow Plane'
+                            : 'Tap for My Location'
+                        }
+                        className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
+                          isLockedOnTarget
+                            ? 'bg-white/24 text-white ring-1 ring-white/20'
+                            : 'text-white/75 hover:text-white hover:bg-white/10'
+                        }`}
+                      >
+                        <MorphIcon stateKey={isLockedOnTarget ? 'nav' : 'route'}>
+                          {isLockedOnTarget ? (
+                            <Navigation className="w-[15px] h-[15px]" />
+                          ) : (
+                            <Route className="w-[15px] h-[15px]" />
+                          )}
+                        </MorphIcon>
+                      </button>
+                    );
+                  })()}
 
                   {/* 5. Satellite <-> Dark (shows CURRENT active map style) */}
                   <button
