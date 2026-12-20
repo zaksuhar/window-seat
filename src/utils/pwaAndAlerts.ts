@@ -116,14 +116,22 @@ export async function dispatchScenicPushNotification(
   recentPoiNotifMap.set(dedupeKey, now);
   lastGlobalNotifAt = now;
 
-  const sideText =
-    poi.side === 'BOTH'
-      ? 'Visible from both sides'
-      : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}${flight.seat ? ` (${flight.seat.code})` : ''}`;
+  const dirArrow = poi.side === 'LEFT' ? '←' : poi.side === 'RIGHT' ? '→' : '↔';
+  const shortPoiName =
+    poi.name.length > 28
+      ? poi.name.split(/\s+[&–—(]\s*/)[0].trim().slice(0, 28)
+      : poi.name;
 
-  const timingText = leadMinutes > 0 ? `in ${leadMinutes} min` : 'outside your window now';
-  const title = `${flight.flightNumber} · ${poi.name}`;
-  const body = `${sideText} — ${poi.name} ${timingText}. ${poi.photographyTip}`;
+  const sidePhrase =
+    poi.side === 'BOTH'
+      ? 'Visible both sides'
+      : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}${flight.seat ? ` (${flight.seat.code})` : ''}`;
+  const timingPhrase = leadMinutes > 0 ? `in ${leadMinutes} min` : 'outside now';
+  const flightTag = flight.flightNumber ? ` · ${flight.flightNumber}` : '';
+
+  const title = `${dirArrow} ${shortPoiName}`;
+  const cleanTip = poi.photographyTip.trim().replace(/\.?$/, '.');
+  const body = `${sidePhrase} ${timingPhrase}${flightTag}. ${cleanTip}`;
 
   const base = import.meta.env.BASE_URL || '/';
   const iconUrl = `${base}pwa-192x192.png`;

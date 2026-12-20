@@ -521,17 +521,22 @@ export default function App() {
   };
 
   const triggerPoiAlert = async (flight: FlightRecord, poi: ScenicPOI, leadMinutes = 0) => {
+    const dirArrow = poi.side === 'LEFT' ? '←' : poi.side === 'RIGHT' ? '→' : '↔';
+    const shortName =
+      poi.name.length > 28
+        ? poi.name.split(/\s+[&–—(]\s*/)[0].trim().slice(0, 28)
+        : poi.name;
     const sideLabel =
       poi.side === 'BOTH'
         ? 'Both Windows'
-        : poi.side === 'LEFT'
-        ? `Look Left${flight.seat?.side === 'LEFT' ? ` (${flight.seat.code})` : ''}`
-        : `Look Right${flight.seat?.side === 'RIGHT' ? ` (${flight.seat.code})` : ''}`;
+        : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}${
+            flight.seat?.side === poi.side ? ` (${flight.seat.code})` : ''
+          }`;
 
     setScenicToast({
       id: `${flight.id}-${poi.id}-${Date.now()}`,
-      title: `${flight.flightNumber} · ${poi.name}`,
-      subtitle: `${sideLabel} — ${poi.photographyTip}`,
+      title: `${dirArrow} ${shortName}`,
+      subtitle: `${sideLabel}${leadMinutes > 0 ? ` in ${leadMinutes}m` : ' now'}. ${poi.photographyTip}`,
       side: poi.side,
       poiId: poi.id,
     });
