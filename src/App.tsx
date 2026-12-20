@@ -1394,10 +1394,6 @@ export default function App() {
                     onSendTestNotification={handleSendTestNotification}
                     isOfflineSimulated={isOfflineSimulated}
                     onToggleOfflineSimulation={() => setIsOfflineSimulated((s) => !s)}
-                    weatherCloudImpactEnabled={weatherOverride === 'auto'}
-                    onToggleWeatherCloudImpact={() =>
-                      setWeatherOverride((prev) => (prev === 'auto' ? 'clear' : 'auto'))
-                    }
                     isOnline={isOnline}
                     gmailUser={gmailUser}
                     gmailToken={gmailToken}
@@ -1672,6 +1668,10 @@ export default function App() {
           windowViewSide={windowViewSide}
           recenterNonce={recenterNonce}
           onSelectNearbyPlane={handleSelectNearbyPlane}
+          weatherCloudImpactEnabled={weatherOverride === 'auto'}
+          onToggleWeatherCloudImpact={() =>
+            setWeatherOverride((prev) => (prev === 'auto' ? 'clear' : 'auto'))
+          }
           onToggleOfflineCache={() => {
             const target = activeFlight ?? flights[0];
             if (target) {

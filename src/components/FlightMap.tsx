@@ -23,6 +23,7 @@ import {
   ChevronDown,
   Wifi,
   WifiOff,
+  CloudSun,
 } from 'lucide-react';
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
 import type { Camera3DMode, ExploreMapPoi } from './EarthHybridMap';
@@ -99,6 +100,8 @@ interface FlightMapProps {
   recenterNonce?: number;
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
   onToggleOfflineCache?: () => void;
+  weatherCloudImpactEnabled?: boolean;
+  onToggleWeatherCloudImpact?: () => void;
 }
 
 interface ScreenPoint {
@@ -141,6 +144,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   recenterNonce = 0,
   onSelectNearbyPlane,
   onToggleOfflineCache,
+  weatherCloudImpactEnabled = false,
+  onToggleWeatherCloudImpact,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1290,14 +1295,39 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   </>
                 )}
 
+                {/* Live Cloud Cover Filter Toggle (OFF by default — tucked cleanly inside vertical rail menu) */}
+                {onToggleWeatherCloudImpact && (
+                  <button
+                    type="button"
+                    onClick={onToggleWeatherCloudImpact}
+                    className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 transition ${
+                      weatherCloudImpactEnabled
+                        ? 'bg-white/15 border-white/25 text-white'
+                        : 'bg-white/[0.05] border-white/[0.08] text-white/80 hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 font-semibold text-[11px]">
+                      <CloudSun className="w-3.5 h-3.5 text-white/80 shrink-0" />
+                      <span>Cloud Cover Filter</span>
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider ${
+                        weatherCloudImpactEnabled
+                          ? 'bg-[#30D158]/25 text-[#86EFAC]'
+                          : 'bg-white/10 text-white/55'
+                      }`}
+                    >
+                      {weatherCloudImpactEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                )}
+
                 {/* Always-visible clean Data Providers list */}
-                <div className={isMobileExpanded ? 'pt-2 border-t border-white/10' : ''}>
-                  {isMobileExpanded && (
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-white/75 mb-1.5">
-                      <Info className="w-3.5 h-3.5" />
-                      <span>Data Providers</span>
-                    </div>
-                  )}
+                <div className="pt-2 border-t border-white/10">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-white/75 mb-1.5">
+                    <Info className="w-3.5 h-3.5" />
+                    <span>Data Providers</span>
+                  </div>
                   <div className="text-[10.5px] leading-relaxed text-white/65 space-y-1">
                     <div><span className="text-white/90 font-medium">Map:</span> Esri World Imagery &amp; Dark Gray</div>
                     <div><span className="text-white/90 font-medium">3D Terrain:</span> AWS Terrarium DEM</div>

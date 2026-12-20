@@ -1019,7 +1019,24 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 flight.durationMinutes > 0
                   ? Math.max(3.5, ((poi.visibilityWindowMin || 6) / flight.durationMinutes) * 55)
                   : 5;
-              const isInProgress = Math.abs(flightProgressPct - poi.progressPct) <= windowHalfPct;
+              const isUnderway = flightProgressPct > 0.5;
+              const isInProgress =
+                isUnderway && Math.abs(flightProgressPct - poi.progressPct) <= windowHalfPct;
+              const isPassed =
+                isUnderway && flightProgressPct > poi.progressPct + windowHalfPct;
+              const deltaMin = Math.round(poi.etaMinutes - elapsedMin);
+              const fmtRelMin = (minsAbs: number) => {
+                const m = Math.max(1, Math.abs(minsAbs));
+                if (m < 60) return `${m}m`;
+                return `${Math.floor(m / 60)}h ${m % 60}m`;
+              };
+              const timingLabel = !isUnderway
+                ? `+${poi.etaMinutes}m`
+                : isInProgress
+                ? 'Now'
+                : isPassed
+                ? `${fmtRelMin(deltaMin)} ago`
+                : `In ${fmtRelMin(deltaMin)}`;
               const poiAlt = estimateFlightAltitude(flight, poi.progressPct);
               const thumbSrc = getPoiThumbnailUrl(poi);
               const vis = poiVisibilityById[poi.id];
@@ -1046,9 +1063,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   }}
                   className={`relative rounded-[20px] p-3.5 transition cursor-pointer ios-glass-card ${
                     isInProgress
-                      ? '!border-[#30D158]/50 !bg-[#30D158]/[0.07] shadow-[0_0_24px_rgba(48,209,88,0.12)]'
+                      ? '!border-[#30D158]/50 !bg-[#30D158]/[0.09] shadow-[0_0_24px_rgba(48,209,88,0.14)]'
                       : isSelected
                       ? '!bg-white/[0.14] !border-white/30'
+                      : isPassed
+                      ? 'opacity-55 hover:opacity-90'
                       : vis?.isHighlightedNight
                       ? '!border-[#FACC15]/45 hover:bg-white/[0.09]'
                       : isDimmedCard
@@ -1057,13 +1076,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   }`}
                 >
                   {isInProgress ? (
-                    <span className="absolute -left-[20px] top-[18px] w-4 h-4 flex items-center justify-center">
-                      <span className="absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-65 animate-ping" />
-                      <span className="relative inline-flex rounded-full w-3 h-3 bg-[#30D158] shadow-[0_0_10px_#30D158] ring-4 ring-[#161619]" />
+                    <span className="absolute -left-[22px] top-[16px] w-5 h-5 rounded-full bg-white text-black shadow-[0_0_14px_rgba(48,209,88,0.65)] ring-4 ring-[#161619] flex items-center justify-center">
+                      <Plane className="w-3 h-3 fill-current" />
                     </span>
                   ) : (
                     <span
-                      className={`absolute -left-[18px] top-5 w-3 h-3 rounded-full ring-4 ring-[#161619] ${dotColor}`}
+                      className={`absolute -left-[18px] top-5 w-3 h-3 rounded-full ring-4 ring-[#161619] ${
+                        isPassed ? 'bg-white/30' : dotColor
+                      }`}
                     />
                   )}
 
@@ -1086,8 +1106,12 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                             : 'Right Window'}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono-tabular">
-                          +{poi.etaMinutes}m
+                        <span
+                          className={`font-mono-tabular ${
+                            isInProgress ? 'text-[#30D158] font-bold' : ''
+                          }`}
+                        >
+                          {timingLabel}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono-tabular text-white/70">
@@ -1096,7 +1120,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                         {isInProgress && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] text-[10px] font-bold">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#30D158] animate-pulse" />
-                            Now
+                            In progress
                           </span>
                         )}
                       </div>

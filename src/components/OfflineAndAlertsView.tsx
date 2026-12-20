@@ -11,7 +11,6 @@ import {
   X,
   Mail,
   Settings,
-  CloudSun,
 } from 'lucide-react';
 import type { NotificationSettings } from '../types/flight';
 import type { OfflineMapPack } from '../utils/offlineStorage';
@@ -30,8 +29,6 @@ interface OfflineAndAlertsViewProps {
   onSendTestNotification: () => Promise<void>;
   isOfflineSimulated: boolean;
   onToggleOfflineSimulation: () => void;
-  weatherCloudImpactEnabled: boolean;
-  onToggleWeatherCloudImpact: () => void;
   isOnline: boolean;
   gmailUser: User | null;
   gmailToken: string | null;
@@ -77,8 +74,6 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
   onSendTestNotification,
   isOfflineSimulated,
   onToggleOfflineSimulation,
-  weatherCloudImpactEnabled,
-  onToggleWeatherCloudImpact,
   isOnline,
   gmailUser,
   gmailToken,
@@ -169,28 +164,6 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
       </div>
 
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll p-4 space-y-4">
-        {/* Live Weather & Cloud Cover Impact Toggle (OFF by default so scenic POIs stay bright) */}
-        <section className="ios-glass-card rounded-[22px] p-4 flex items-center justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-white/[0.08] text-white flex items-center justify-center shrink-0">
-              <CloudSun className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-sm font-bold text-white">Live Cloud Cover Filter</h2>
-              <p className="text-xs text-white/55 mt-0.5 leading-snug">
-                {weatherCloudImpactEnabled
-                  ? 'Dim sights when live cloud decks exceed 82% overhead.'
-                  : 'Off by default — show every scenic sight brightly regardless of live cloud cover.'}
-              </p>
-            </div>
-          </div>
-          <IOSToggle
-            checked={weatherCloudImpactEnabled}
-            onChange={() => onToggleWeatherCloudImpact()}
-            label="Toggle live cloud cover filter"
-          />
-        </section>
-
         {/* Gmail Itinerary Sync */}
         <section className="ios-glass-card rounded-[22px] p-4 space-y-3">
           <div className="flex items-start gap-3">
@@ -301,25 +274,51 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
           </div>
 
           <div className="space-y-3.5 pt-3 border-t border-white/[0.07]">
-            <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Only alert for my confirmed window side
-              </span>
-              <IOSToggle
-                checked={notifSettings.onlyMySide}
-                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, onlyMySide: v })}
-                label="Only alert for my confirmed window side"
-              />
+            {/* Consolidated POI Alert Scope: All POIs vs My Window Side Only */}
+            <div className="space-y-2 py-0.5">
+              <div className="text-xs text-slate-200 font-medium">
+                Landmark POI alerts
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-white/[0.05] border border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => onUpdateNotifSettings({ ...notifSettings, onlyMySide: false })}
+                  className={`py-2 px-2.5 rounded-xl text-[11.5px] font-semibold transition ${
+                    !notifSettings.onlyMySide
+                      ? 'bg-white text-black shadow-sm'
+                      : 'text-white/65 hover:text-white'
+                  }`}
+                >
+                  All POIs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateNotifSettings({ ...notifSettings, onlyMySide: true })}
+                  className={`py-2 px-2.5 rounded-xl text-[11.5px] font-semibold transition ${
+                    notifSettings.onlyMySide
+                      ? 'bg-white text-black shadow-sm'
+                      : 'text-white/65 hover:text-white'
+                  }`}
+                >
+                  My Window Side
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1">
               <span className="text-xs text-slate-200">
-                High-latitude Aurora &amp; twilight window alerts
+                Sunrise, sunset &amp; aurora natural phenomena alerts
               </span>
               <IOSToggle
-                checked={notifSettings.auroraAlerts}
-                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, auroraAlerts: v })}
-                label="High-latitude Aurora alerts"
+                checked={notifSettings.auroraAlerts || (notifSettings.goldenHourAlert ?? true)}
+                onChange={(v) =>
+                  onUpdateNotifSettings({
+                    ...notifSettings,
+                    auroraAlerts: v,
+                    goldenHourAlert: v,
+                  })
+                }
+                label="Sunrise, sunset and aurora natural phenomena alerts"
               />
             </div>
 
@@ -336,45 +335,12 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
 
             <div className="flex items-center justify-between gap-3 py-1">
               <span className="text-xs text-slate-200">
-                T-2h offline map cache reminder before boarding
+                T-30min offline map cache reminder before boarding
               </span>
               <IOSToggle
                 checked={notifSettings.offlineCacheReminder ?? true}
                 onChange={(v) => onUpdateNotifSettings({ ...notifSettings, offlineCacheReminder: v })}
-                label="Offline map cache reminder"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Wheels-up takeoff sync &amp; first sight ETA
-              </span>
-              <IOSToggle
-                checked={notifSettings.takeoffSyncAlert ?? true}
-                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, takeoffSyncAlert: v })}
-                label="Takeoff sync alert"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Golden Hour &amp; sunset alert (5 min prior)
-              </span>
-              <IOSToggle
-                checked={notifSettings.goldenHourAlert ?? true}
-                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, goldenHourAlert: v })}
-                label="Golden Hour alert"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Final approach city skyline &amp; coast alert
-              </span>
-              <IOSToggle
-                checked={notifSettings.finalApproachAlert ?? true}
-                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, finalApproachAlert: v })}
-                label="Final approach skyline alert"
+                label="T-30min offline map cache reminder before boarding"
               />
             </div>
 
