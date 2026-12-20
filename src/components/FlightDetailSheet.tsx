@@ -204,8 +204,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const altEstimate = estimateFlightAltitude(flight, flightProgressPct);
   const flightConditions = summarizeFlightWeather(flight, routeWeather, flightProgressPct);
 
-  const phaseBadgeClass = 'bg-white/[0.08] text-white/85 border-white/15';
-  const lightingBadgeClass = 'bg-white/[0.06] text-white/75 border-white/12';
+  // Color-match phase pill directly to the FlightDeck altitude-gradient flight trail
+  const phaseBadgeClass =
+    altEstimate.phase === 'Ground' || altEstimate.altitudeFt < 1500
+      ? 'bg-[#FACC15]/15 text-[#FDE047] border-[#FACC15]/35'
+      : altEstimate.phase === 'Cruise'
+      ? 'bg-[#6366F1]/20 text-[#A5B4FC] border-[#6366F1]/40'
+      : altEstimate.altitudeFt >= 18000
+      ? 'bg-[#22D3EE]/15 text-[#67E8F9] border-[#22D3EE]/35'
+      : 'bg-[#4ADE80]/15 text-[#86EFAC] border-[#4ADE80]/35';
+  const lightingBadgeClass =
+    'bg-white/[0.06] text-white/80 border-white/12 hover:bg-white/[0.14] hover:text-white cursor-pointer active:scale-95 transition';
 
   // DOCK STATE 1: Minimal Optimal Mobile Pill with Dedicated Best Side & Sights Columns on Far Right
   if (dockDetent === 'pill') {
@@ -596,8 +605,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <span className={`px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold shrink-0 ${phaseBadgeClass}`}>
                 {altEstimate.phase}
               </span>
-              <span className="text-white font-semibold tabular-nums">{altEstimate.formattedFt}</span>
-              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold shrink-0 ${lightingBadgeClass}`}>
+              <button
+                type="button"
+                onClick={() =>
+                  weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+                title="Jump to Sun & Sky Details and Flight Conditions"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold shrink-0 ${lightingBadgeClass}`}
+              >
                 {flightConditions.lighting === 'night' ? (
                   <Moon className="w-2.5 h-2.5" />
                 ) : flightConditions.lighting === 'twilight' ? (
@@ -606,10 +621,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <Sun className="w-2.5 h-2.5" />
                 )}
                 {flightConditions.lightingLabel}
-              </span>
+              </button>
             </div>
-            <span className="truncate shrink-0">
-              +{elapsedMin}m · {flight.distanceMiles.toLocaleString()} mi
+            <span className="truncate shrink-0 tabular-nums">
+              +{elapsedMin}m · <span className="text-white/85 font-semibold">{altEstimate.formattedFt}</span> · {flight.distanceMiles.toLocaleString()} mi
             </span>
           </div>
 
