@@ -2523,14 +2523,14 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setExpandedPhoto(null)}
-            className="fixed inset-0 z-[70] bg-black/90 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8"
+            className="fixed inset-0 z-[70] bg-black/68 backdrop-blur-md flex items-center justify-center p-4 sm:p-8"
           >
             <motion.div
               initial={{ scale: 0.94, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.94, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="relative max-w-2xl w-full rounded-3xl overflow-hidden bg-[#12141A] border border-white/15 shadow-2xl"
+              className="relative max-w-2xl w-full rounded-3xl overflow-hidden bg-[#12141A]/82 backdrop-blur-2xl border border-white/18 shadow-2xl"
             >
               <button
                 type="button"

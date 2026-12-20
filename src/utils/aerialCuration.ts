@@ -19,7 +19,7 @@ const STREET_ADDRESS_RX =
   /\b\d+\s+(North|South|East|West)?\s*[A-Z][a-z]+\s+(Street|Avenue|Road|Boulevard|Lane|Drive|Way)\b/;
 
 export const BAD_AERIAL_IMAGE_RX =
-  /(\.svg(\?|$)|map|chart|outline|topo|usgs|diagram|sketch|locator|flag_of_|seal_of_|coat_of_arms|logo|emblem|icon|commons-logo|plan_of_|blueprint|coat-of-arms)/i;
+  /(\.svg(\?|$)|\.tif(\?|$)|\.gif(\?|$)|map|chart|outline|topo|usgs|diagram|sketch|locator|flag_of_|seal_of_|coat_of_arms|logo|emblem|icon|commons-logo|plan_of_|blueprint|coat-of-arms|habs|haer|historic|monochrome|grayscale|greyscale|black_and_white|b&w|sepia|contour|survey|relief_map)/i;
 
 export interface AerialExploreScore {
   cleanTitle: string;

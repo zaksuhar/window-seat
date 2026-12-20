@@ -923,7 +923,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         zoom: activeFlight ? (followPlane ? 9.5 : 5.2) : isSideBySide ? 2.1 : 1.45,
         pitch: modeRef.current === '3d' ? (activeFlight ? 44 : 14) : 0,
         bearing: 0,
-        maxPitch: 68,
+        maxPitch: 78,
         minZoom: 1.5,
         maxZoom: 17.5,
         fadeDuration: 80,
@@ -2075,43 +2075,47 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           null
         : null;
 
-    const lookBearing = sidePoi
-      ? computeBearingDeg(pos, [sidePoi.lon, sidePoi.lat])
-      : windowViewSide === 'LEFT'
-      ? (heading - 90 + 360) % 360
-      : windowViewSide === 'RIGHT'
-      ? (heading + 90) % 360
-      : heading;
+    const sideBearing =
+      windowViewSide === 'LEFT'
+        ? (heading - 90 + 360) % 360
+        : (heading + 90) % 360;
+
+    const lookBearing =
+      windowViewSide === 'COCKPIT' || windowViewSide === 'CHASE'
+        ? heading
+        : sidePoi
+        ? computeBearingDeg(pos, [sidePoi.lon, sidePoi.lat])
+        : sideBearing;
 
     const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
     const targetCenter: [number, number] =
       windowViewSide === 'COCKPIT'
-        ? offsetPoint(0.032, heading) // look straight ahead out the cockpit down the flight path
+        ? offsetPoint(0.115, heading) // look far ahead out the front cockpit windshield toward the horizon
         : windowViewSide === 'CHASE'
-        ? offsetPoint(0.012, heading) // classic 3D tail-chase behind the plane
+        ? offsetPoint(0.038, heading) // InboundAir-style 3D tail-chase behind the plane
         : sidePoi
-        ? [sidePoi.lon, sidePoi.lat] // crisp zoomed-in 3D terrain vista of the same-side POI
-        : windowViewSide === 'LEFT'
-        ? offsetPoint(0.055, (heading - 90 + 360) % 360)
-        : offsetPoint(0.055, (heading + 90) % 360);
+        ? [sidePoi.lon, sidePoi.lat] // crisp zoomed-in 3D horizon vista of the same-side POI
+        : offsetPoint(0.095, sideBearing); // sweeping 90° horizon vista straight out the Left or Right window
 
-    // Globe-native oblique 3D camera geometry (works 100% cleanly on Globe + Mobile + Desktop with zero top-down glitches!)
+    // Globe-native high-oblique 3D camera geometry (forward windshield for Cockpit, 90° horizon sweep for Left/Right!)
     const targetPitch =
       windowViewSide === 'COCKPIT'
-        ? 66
+        ? 76
         : windowViewSide === 'CHASE'
-        ? 60
-        : 64;
+        ? 66
+        : 72;
     const targetZoom =
       windowViewSide === 'COCKPIT'
         ? isTerminalPhase
-          ? 12.2
-          : 11.4
+          ? 12.6
+          : 11.8
         : windowViewSide === 'CHASE'
-        ? 11.4
+        ? isTerminalPhase
+          ? 12.2
+          : 11.5
         : sidePoi
-        ? 12.3
-        : 11.7;
+        ? 12.8
+        : 11.8;
 
     // Suppress unused variable warning for hdgRad
     void hdgRad;

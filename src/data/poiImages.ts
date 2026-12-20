@@ -50,7 +50,7 @@ function buildSatelliteAerialTileUrl(lat: number, lon: number, zoom = 11): strin
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
 }
 
-const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v2_';
+const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v3_';
 const memoryPhotoCache = new Map<string, string | null>();
 const BAD_PHOTO_RX = BAD_AERIAL_IMAGE_RX;
 

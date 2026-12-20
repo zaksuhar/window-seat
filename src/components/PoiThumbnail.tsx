@@ -39,6 +39,45 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
     }
   }, [src, alt]);
 
+  // Reject black-and-white / monochrome archival photos and white-background line-art maps automatically
+  const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (!resolvedSrc || resolvedSrc === src) return;
+    try {
+      const sample = document.createElement('canvas');
+      sample.width = 16;
+      sample.height = 16;
+      const ctx = sample.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, 16, 16);
+      const { data } = ctx.getImageData(0, 0, 16, 16);
+      let chromaSum = 0;
+      let nearWhiteCount = 0;
+      const total = data.length / 4;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        chromaSum += max - min;
+        if (r > 232 && g > 232 && b > 232) nearWhiteCount++;
+      }
+      const avgChroma = chromaSum / total;
+      const whiteRatio = nearWhiteCount / total;
+      // Reject B&W / grayscale photos (avgChroma < 11) and white-background maps/diagrams (whiteRatio > 0.7)
+      if (avgChroma < 11 || whiteRatio > 0.7) {
+        if (src) {
+          setResolvedSrc(src);
+        } else {
+          setFailed(true);
+        }
+      }
+    } catch {
+      // If cross-origin pixel read is unavailable, keep the image as-is
+    }
+  };
+
   // Clean frosted category-icon tile fallback when offline or if image fails
   if (!resolvedSrc || failed) {
     return (
@@ -68,9 +107,11 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
           alt={alt}
           width={68}
           height={68}
+          crossOrigin="anonymous"
           loading="lazy"
           decoding="async"
           fetchPriority="low"
+          onLoad={handleImageLoad}
           onError={() => {
             // If Wikipedia photo fails to load, gracefully fall back to the satellite tile before icon
             if (src && resolvedSrc !== src) {
@@ -91,9 +132,11 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
       alt={alt}
       width={68}
       height={68}
+      crossOrigin="anonymous"
       loading="lazy"
       decoding="async"
       fetchPriority="low"
+      onLoad={handleImageLoad}
       onError={() => {
         if (src && resolvedSrc !== src) {
           setResolvedSrc(src);

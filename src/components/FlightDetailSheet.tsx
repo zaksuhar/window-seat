@@ -602,7 +602,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {leftRating.toFixed(1)}
                 </span>
               </div>
-              <p className="text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
+              <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
                 {flight.aiOverview.leftSideSummary}
               </p>
               {(() => {
@@ -667,7 +667,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {rightRating.toFixed(1)}
                 </span>
               </div>
-              <p className="text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
+              <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
                 {flight.aiOverview.rightSideSummary}
               </p>
               {(() => {
@@ -1385,10 +1385,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {/* Block 3: AVIATION INFORMATION (3 equal-size boxes, ZERO "..." truncation) */}
+          {/* Block 3: FLIGHT INFORMATION (3 equal-size boxes, ZERO "..." truncation) */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
-              Aviation Information
+              Flight Information
             </h3>
             <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
               <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">

@@ -1277,8 +1277,20 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (isOffline || webglFailed) {
-                            setMode('2d');
+                          if (isOffline) {
+                            setShowMapMenu(false);
+                            onShowHint?.(
+                              'Offline Dark Map Active',
+                              'Satellite imagery needs Wi-Fi. Turn off Airplane Mode in Settings for 3D Satellite.'
+                            );
+                            return;
+                          }
+                          if (webglFailed) {
+                            setShowMapMenu(false);
+                            onShowHint?.(
+                              'Dark Vector Map Active',
+                              '3D Satellite imagery requires WebGL support in this browser.'
+                            );
                             return;
                           }
                           setSatelliteEnabled((s) => !s);
@@ -1500,8 +1512,18 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     type="button"
                     onClick={() => {
                       setShowMapMenu(false);
-                      if (isOffline || webglFailed) {
-                        setMode('2d');
+                      if (isOffline) {
+                        onShowHint?.(
+                          'Offline Dark Map Active',
+                          'Satellite imagery needs Wi-Fi. Turn off Airplane Mode in Settings for 3D Satellite.'
+                        );
+                        return;
+                      }
+                      if (webglFailed) {
+                        onShowHint?.(
+                          'Dark Vector Map Active',
+                          '3D Satellite imagery requires WebGL support in this browser.'
+                        );
                         return;
                       }
                       setSatelliteEnabled((s) => !s);
