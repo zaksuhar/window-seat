@@ -156,6 +156,11 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [qualityMode, setQualityMode] = useState<'eco' | 'auto' | 'high'>('auto');
   const [showNearbyPlanes, setShowNearbyPlanes] = useState<boolean>(false);
   const [nearbyPlanes, setNearbyPlanes] = useState<NearbyAircraft[]>([]);
+  const [userLocationRequest, setUserLocationRequest] = useState<{
+    lat: number;
+    lon: number;
+    nonce: number;
+  } | null>(null);
 
   // Trigger fit-to-route when floating Recenter pill is clicked
   const prevRecenterRef = useRef(recenterNonce);
@@ -511,12 +516,29 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   }, [flights.length, activeFlight, onShowHint, onUserPanMap, onShowFullPath, useMapLibreGlobe, fitGlobeRoute]);
 
   const handleZoomInOnFlight = useCallback(() => {
-    if (flights.length === 0) {
-      onShowHint?.('No Flights Added Yet', 'Tap + Add Flight to track a flight on the map.');
-      return;
-    }
+    // When no flight is selected, locate the user's real-time GPS position!
     if (!activeFlight) {
-      onShowHint?.('Select a Flight First', 'Tap a flight in My Flights to center on the plane.');
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        onShowHint?.('Location Unavailable', 'Enable location services in your browser to center on your position.');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          setUserLocationRequest({ lat: latitude, lon: longitude, nonce: Date.now() });
+          if (!useMapLibreGlobe) {
+            animateCameraTo({
+              rot: [-longitude, -latitude, 0],
+              c2d: [longitude, latitude],
+              zoom: Math.max(cameraRef.current.targetZoom, mode === '3d' ? 8 : 10),
+            });
+          }
+        },
+        () => {
+          onShowHint?.('Location Permission Needed', 'Allow location access to center the map on your current position.');
+        },
+        { enableHighAccuracy: false, timeout: 6000, maximumAge: 60_000 }
+      );
       return;
     }
     followActiveRef.current = true;
@@ -1156,6 +1178,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               qualityMode={qualityMode}
               nearbyPlanes={showNearbyPlanes ? nearbyPlanes : []}
               onSelectNearbyPlane={onSelectNearbyPlane}
+              userLocationRequest={userLocationRequest}
             />
           </Suspense>
         </MapErrorBoundary>

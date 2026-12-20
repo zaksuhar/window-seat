@@ -54,7 +54,11 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
       { title: 'Flightradar24 · AS1129 History', url: 'https://www.flightradar24.com/data/flights/as1129' },
       { title: 'Google · OGG to ITO Best Side', url: 'https://www.google.com/search?q=OGG+to+ITO+best+side+of+plane+flight+path' },
     ],
-    seat: null,
+    seat: {
+      code: '14F',
+      side: 'RIGHT',
+      confirmedBeforeTakeoff: true,
+    },
     waypoints: [
       { lat: 20.8986, lon: -156.4305, label: 'OGG' },
       { lat: 20.98, lon: -156.34, label: 'Climb' },

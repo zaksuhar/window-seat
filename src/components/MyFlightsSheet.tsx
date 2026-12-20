@@ -5,7 +5,6 @@ import {
   ArrowDownRight,
   ChevronRight,
   Armchair,
-  WifiOff,
   X,
   History,
   Trash2,
@@ -248,12 +247,6 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                             ? getFlightPrimaryTitle(flight)
                             : 'Route Preview'}
                         </span>
-                        {flight.offlinePackDownloaded && (
-                          <WifiOff
-                            className="w-3 h-3 text-[#30D158]/80 shrink-0"
-                            aria-label="Offline cached"
-                          />
-                        )}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className="text-xs text-[#8E8E93] tabular-nums">

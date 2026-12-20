@@ -59,6 +59,7 @@ export interface EarthHybridMapProps {
   qualityMode?: 'eco' | 'auto' | 'high';
   nearbyPlanes?: NearbyAircraft[];
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
+  userLocationRequest?: { lat: number; lon: number; nonce: number } | null;
 }
 
 const EMPTY_FC: GeoJSON.FeatureCollection = {
@@ -411,6 +412,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   qualityMode = 'auto',
   nearbyPlanes = [],
   onSelectNearbyPlane,
+  userLocationRequest = null,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -596,6 +598,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
   const airportMarkersRef = useRef<Marker[]>([]);
   const nearbyPlaneMarkersRef = useRef<Marker[]>([]);
+  const userLocationMarkerRef = useRef<Marker | null>(null);
   const onSelectNearbyPlaneRef = useRef(onSelectNearbyPlane);
   onSelectNearbyPlaneRef.current = onSelectNearbyPlane;
   const poiMarkersRef = useRef<Map<string, PoiMarkerRecord>>(new Map());
@@ -1049,45 +1052,116 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 32 32');
+      svg.setAttribute('viewBox', '0 0 40 40');
       svg.setAttribute(
         'class',
-        'w-8 h-8 transition-transform duration-75'
+        'w-10 h-10 transition-transform duration-75'
       );
 
-      // Realistic offset ground drop-shadow for 3D floating elevation depth
+      const defs = document.createElementNS(svgNS, 'defs');
+      const bodyGrad = document.createElementNS(svgNS, 'linearGradient');
+      bodyGrad.setAttribute('id', 'ws-plane3d-body');
+      bodyGrad.setAttribute('x1', '0');
+      bodyGrad.setAttribute('y1', '0');
+      bodyGrad.setAttribute('x2', '1');
+      bodyGrad.setAttribute('y2', '0');
+      const s1 = document.createElementNS(svgNS, 'stop');
+      s1.setAttribute('offset', '0%');
+      s1.setAttribute('stop-color', '#CBD5E1');
+      const s2 = document.createElementNS(svgNS, 'stop');
+      s2.setAttribute('offset', '45%');
+      s2.setAttribute('stop-color', '#FFFFFF');
+      const s3 = document.createElementNS(svgNS, 'stop');
+      s3.setAttribute('offset', '100%');
+      s3.setAttribute('stop-color', '#94A3B8');
+      bodyGrad.appendChild(s1);
+      bodyGrad.appendChild(s2);
+      bodyGrad.appendChild(s3);
+      defs.appendChild(bodyGrad);
+      svg.appendChild(defs);
+
+      // Soft 3D elevation ground shadow
       const shadow = document.createElementNS(svgNS, 'path');
       shadow.setAttribute(
         'd',
-        'M16 4 L18.4 12.2 L27 16.2 L27 18.5 L18.2 16 L17.4 22.6 L20.5 25.2 L20.5 26.8 L16 25.5 L11.5 26.8 L11.5 25.2 L14.6 22.6 L13.8 16 L5 18.5 L5 16.2 L13.6 12.2 Z'
+        'M20 4 L22.6 13.5 L34 19 L34 22 L22.5 19 L21.7 27.8 L26 31 L26 33 L20 31.2 L14 33 L14 31 L18.3 27.8 L17.5 19 L6 22 L6 19 L17.4 13.5 Z'
       );
-      shadow.setAttribute('fill', 'rgba(0,0,0,0.55)');
-      shadow.setAttribute('transform', 'translate(1.5, 2.2)');
+      shadow.setAttribute('fill', 'rgba(0,0,0,0.48)');
+      shadow.setAttribute('transform', 'translate(2.4, 3.2)');
       svg.appendChild(shadow);
 
-      // 3D-shaded aircraft fuselage & swept wings
-      const path = document.createElementNS(svgNS, 'path');
-      path.setAttribute(
+      // Swept shaded wings + twin engine pods
+      const wings = document.createElementNS(svgNS, 'path');
+      wings.setAttribute('d', 'M20 13.5 L35 19.5 L35 22 L20 18.8 L5 22 L5 19.5 Z');
+      wings.setAttribute('fill', '#E2E8F0');
+      wings.setAttribute('stroke', 'rgba(15,23,42,0.45)');
+      wings.setAttribute('stroke-width', '0.6');
+      svg.appendChild(wings);
+
+      const engL = document.createElementNS(svgNS, 'rect');
+      engL.setAttribute('x', '13.2');
+      engL.setAttribute('y', '16.2');
+      engL.setAttribute('width', '2.1');
+      engL.setAttribute('height', '4.4');
+      engL.setAttribute('rx', '1');
+      engL.setAttribute('fill', '#64748B');
+      svg.appendChild(engL);
+
+      const engR = document.createElementNS(svgNS, 'rect');
+      engR.setAttribute('x', '24.7');
+      engR.setAttribute('y', '16.2');
+      engR.setAttribute('width', '2.1');
+      engR.setAttribute('height', '4.4');
+      engR.setAttribute('rx', '1');
+      engR.setAttribute('fill', '#64748B');
+      svg.appendChild(engR);
+
+      // Tail stabilizer
+      const tail = document.createElementNS(svgNS, 'path');
+      tail.setAttribute('d', 'M20 27.2 L26.2 31.2 L26.2 33.2 L20 31.4 L13.8 33.2 L13.8 31.2 Z');
+      tail.setAttribute('fill', '#CBD5E1');
+      svg.appendChild(tail);
+
+      // 3D metallic cylindrical fuselage
+      const fuselage = document.createElementNS(svgNS, 'path');
+      fuselage.setAttribute(
         'd',
-        'M16 3 L18.4 11.2 L27 15.2 L27 17.5 L18.2 15 L17.4 21.6 L20.5 24.2 L20.5 25.8 L16 24.5 L11.5 25.8 L11.5 24.2 L14.6 21.6 L13.8 15 L5 17.5 L5 15.2 L13.6 11.2 Z'
+        'M20 3.5 C21.8 5 22.3 9.5 22.3 15 L21.7 28.5 L20 32.5 L18.3 28.5 L17.7 15 C17.7 9.5 18.2 5 20 3.5 Z'
       );
-      path.setAttribute('fill', '#F8FAFC');
-      path.setAttribute('stroke', 'rgba(15,23,42,0.55)');
-      path.setAttribute('stroke-width', '0.6');
-      svg.appendChild(path);
+      fuselage.setAttribute('fill', 'url(#ws-plane3d-body)');
+      fuselage.setAttribute('stroke', 'rgba(15,23,42,0.5)');
+      fuselage.setAttribute('stroke-width', '0.55');
+      svg.appendChild(fuselage);
+
+      // Cockpit windshield glass
+      const glass = document.createElementNS(svgNS, 'path');
+      glass.setAttribute('d', 'M18.6 7.4 Q20 6.2 21.4 7.4 L21 8.4 Q20 7.6 19 8.4 Z');
+      glass.setAttribute('fill', '#0F172A');
+      svg.appendChild(glass);
+
+      // Vertical tail fin spine
+      const fin = document.createElementNS(svgNS, 'line');
+      fin.setAttribute('x1', '20');
+      fin.setAttribute('y1', '26.5');
+      fin.setAttribute('x2', '20');
+      fin.setAttribute('y2', '33');
+      fin.setAttribute('stroke', '#38BDF8');
+      fin.setAttribute('stroke-width', '1.4');
+      fin.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(fin);
 
       // Port (red) & Starboard (green) wingtip nav lights
       const portLight = document.createElementNS(svgNS, 'circle');
       portLight.setAttribute('cx', '5.3');
-      portLight.setAttribute('cy', '16.4');
-      portLight.setAttribute('r', '1.1');
+      portLight.setAttribute('cy', '20.6');
+      portLight.setAttribute('r', '1.2');
       portLight.setAttribute('fill', '#EF4444');
       svg.appendChild(portLight);
 
       const stbdLight = document.createElementNS(svgNS, 'circle');
-      stbdLight.setAttribute('cx', '26.7');
-      stbdLight.setAttribute('cy', '16.4');
-      stbdLight.setAttribute('r', '1.1');
+      stbdLight.setAttribute('cx', '34.7');
+      stbdLight.setAttribute('cy', '20.6');
+      stbdLight.setAttribute('r', '1.2');
       stbdLight.setAttribute('fill', '#22C55E');
       svg.appendChild(stbdLight);
 
@@ -1137,6 +1211,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     if (planeSvgRef.current) {
       planeSvgRef.current.style.transform = `rotate(${relativeRot}deg)`;
+      // In Cockpit view, hide the aircraft icon so you look purely out the front windshield
+      planeSvgRef.current.style.opacity = windowViewSide === 'COCKPIT' ? '0' : '1';
     }
     if (planeSunDotRef.current) {
       const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
@@ -1622,25 +1698,25 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     const targetCenter: [number, number] =
       windowViewSide === 'COCKPIT'
-        ? offsetPoint(0.06, heading) // sweeping pilot's-eye view forward over the horizon
+        ? offsetPoint(0.035, heading) // true pilot's-eye front windshield view
         : windowViewSide === 'CHASE'
-        ? offsetPoint(0.025, (heading + 180) % 360) // trailing behind the aircraft
+        ? offsetPoint(0.012, (heading + 180) % 360) // tight InboundAir-style chase behind the mini 3D plane
         : windowViewSide === 'LEFT'
-        ? offsetPoint(0.08, (heading - 90 + 360) % 360) // sweeping view out port window toward islands/mountains
-        : offsetPoint(0.08, (heading + 90) % 360); // sweeping view out starboard window toward islands/mountains
+        ? offsetPoint(0.032, (heading - 90 + 360) % 360) // zoomed-in port window terrain vista
+        : offsetPoint(0.032, (heading + 90) % 360); // zoomed-in starboard window terrain vista
 
     const targetPitch =
       windowViewSide === 'COCKPIT'
-        ? 80
+        ? 84
         : windowViewSide === 'CHASE'
-        ? 64
-        : 74;
+        ? 66
+        : 76;
     const targetZoom =
       windowViewSide === 'COCKPIT'
-        ? 11.2
+        ? 12.6
         : windowViewSide === 'CHASE'
-        ? 11.0
-        : 10.8;
+        ? 12.4
+        : 12.2;
 
     // Suppress unused variable warning for hdgRad
     void hdgRad;
@@ -1709,7 +1785,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
   }, [mapReady, styleRevision, nearbyPlanes]);
 
-  // Continuous smooth 60fps follow during scrubber playback when followPlane is active
+  // Continuous smooth 60fps follow during playback — zooms in closer on Climb & Approach!
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !activeFlight || !followPlane) return;
@@ -1720,14 +1796,54 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const cur = map.getCenter();
     const dLng = pos[0] - cur.lng;
     const dLat = pos[1] - cur.lat;
+
+    // Automatically zoom in closer during Takeoff/Climb (< 16%) and Final Approach (> 84%)
+    const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
+    const targetZoom = isTerminalPhase ? 10.8 : 9.1;
+    const curZoom = map.getZoom();
+    const nextZoom = curZoom + (targetZoom - curZoom) * 0.06;
+
     if (Math.abs(dLng) > 120) {
-      map.jumpTo({ center: pos });
+      map.jumpTo({ center: pos, zoom: nextZoom });
     } else {
       map.jumpTo({
         center: [cur.lng + dLng * 0.28, cur.lat + dLat * 0.28],
+        zoom: nextZoom,
       });
     }
   }, [mapReady, activeFlight, tracksById, followPlane, flightProgressPct]);
+
+  // Fly to user's real-time GPS location when triangle Navigation button is tapped with no flight selected
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !userLocationRequest) return;
+    const { lat, lon } = userLocationRequest;
+
+    if (!userLocationMarkerRef.current) {
+      const dot = document.createElement('div');
+      dot.className = 'relative w-4 h-4 flex items-center justify-center pointer-events-none';
+      const pulse = document.createElement('span');
+      pulse.className = 'absolute inline-flex h-full w-full rounded-full bg-[#0A84FF] opacity-60 animate-ping';
+      const core = document.createElement('span');
+      core.className = 'relative inline-flex rounded-full w-3 h-3 bg-[#0A84FF] border-2 border-white shadow-lg';
+      dot.appendChild(pulse);
+      dot.appendChild(core);
+      userLocationMarkerRef.current = new Marker({ element: dot, anchor: 'center' })
+        .setLngLat([lon, lat])
+        .addTo(map);
+    } else {
+      userLocationMarkerRef.current.setLngLat([lon, lat]);
+    }
+
+    isProgrammaticMoveRef.current = true;
+    map.flyTo({
+      center: [lon, lat],
+      zoom: 11.5,
+      pitch: modeRef.current === '3d' ? 45 : 0,
+      duration: 900,
+      essential: true,
+    });
+  }, [mapReady, userLocationRequest]);
 
   // Respond to + / - zoom rail buttons
   useEffect(() => {

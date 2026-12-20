@@ -7,7 +7,6 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowLeftRight,
-  ChevronDown,
   Mail,
   Plus,
   LogOut,
@@ -46,12 +45,14 @@ interface SearchFlightSheetProps {
 }
 
 const POPULAR_ROUTES = [
-  { label: 'LGA → MKE', origin: 'LGA', dest: 'MKE' },
+  // 2 most heavily flown global routes
+  { label: 'JFK → LAX', origin: 'JFK', dest: 'LAX' },
+  { label: 'JFK → LHR', origin: 'JFK', dest: 'LHR' },
+  // 4 ultra-scenic routes
+  { label: 'KOA → HNL', origin: 'KOA', dest: 'HNL' },
   { label: 'OGG → ITO', origin: 'OGG', dest: 'ITO' },
-  { label: 'HNL → JFK', origin: 'HNL', dest: 'JFK' },
-  { label: 'SFO → NRT', origin: 'SFO', dest: 'NRT' },
   { label: 'SEA → ANC', origin: 'SEA', dest: 'ANC' },
-  { label: 'JFK → ZRH', origin: 'JFK', dest: 'ZRH' },
+  { label: 'SFO → NRT', origin: 'SFO', dest: 'NRT' },
 ];
 
 const FLIGHT_NUMBER_CATALOG = [
@@ -94,14 +95,13 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
 }) => {
   const [originQuery, setOriginQuery] = useState('');
   const [destinationQuery, setDestinationQuery] = useState('');
+  const [universalQuery, setUniversalQuery] = useState('');
+  const [showUniversalAc, setShowUniversalAc] = useState(false);
   const [showOriginAc, setShowOriginAc] = useState(false);
   const [showDestAc, setShowDestAc] = useState(false);
-  const [showFlightNoAc, setShowFlightNoAc] = useState(false);
 
-  const [showOptional, setShowOptional] = useState(false);
   const [flightNumber, setFlightNumber] = useState('');
-  const [seatInput, setSeatInput] = useState('');
-  const [departureDate, setDepartureDate] = useState('');
+  const departureDate = '';
   const [departureTime, setDepartureTime] = useState('12:30');
   const [previewSunPref, setPreviewSunPref] = useState<'shade' | 'sun'>('shade');
 
@@ -116,19 +116,44 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
 
   const originSuggestions = useMemo(() => searchAirports(originQuery, 5), [originQuery]);
   const destSuggestions = useMemo(() => searchAirports(destinationQuery, 5), [destinationQuery]);
-  const flightNoSuggestions = useMemo(() => {
-    const q = flightNumber.replace(/\s+/g, '').toUpperCase();
-    if (!q) return FLIGHT_NUMBER_CATALOG.slice(0, 6);
-    return FLIGHT_NUMBER_CATALOG.filter((item) => {
+
+  // Universal smart parser: supports "JFK LAX", "JFK to LHR", "AS 1067", "DL", or single cities/airports
+  const universalResults = useMemo(() => {
+    const raw = universalQuery.trim();
+    if (!raw) return { parsedRoute: null as { origin: AirportInfo; dest: AirportInfo } | null, flights: [] as typeof FLIGHT_NUMBER_CATALOG, airports: [] as AirportInfo[] };
+
+    // 1. Check for two-airport pair like "JFK LAX", "JFK-LHR", "JFK -> LHR", "New York to London"
+    let parsedRoute: { origin: AirportInfo; dest: AirportInfo } | null = null;
+    const toSplit = raw.split(/\s*(?:->|→|-|to)\s*/i).filter(Boolean);
+    const spaceTokens = raw.split(/\s+/).filter(Boolean);
+    if (toSplit.length === 2) {
+      const o = findAirport(toSplit[0]);
+      const d = findAirport(toSplit[1]);
+      if (o && d && o.iata !== d.iata) parsedRoute = { origin: o, dest: d };
+    } else if (spaceTokens.length === 2) {
+      const o = findAirport(spaceTokens[0]);
+      const d = findAirport(spaceTokens[1]);
+      if (o && d && o.iata !== d.iata) parsedRoute = { origin: o, dest: d };
+    }
+
+    // 2. Match flight numbers & airlines
+    const qCompact = raw.replace(/\s+/g, '').toUpperCase();
+    const matchedFlights = FLIGHT_NUMBER_CATALOG.filter((item) => {
       const compact = item.flightNo.replace(/\s+/g, '').toUpperCase();
       return (
-        compact.includes(q) ||
-        item.airline.toUpperCase().includes(q) ||
-        item.origin.includes(q) ||
-        item.dest.includes(q)
+        compact.includes(qCompact) ||
+        item.airline.toUpperCase().includes(raw.toUpperCase()) ||
+        (parsedRoute
+          ? item.origin === parsedRoute.origin.iata && item.dest === parsedRoute.dest.iata
+          : item.origin === qCompact || item.dest === qCompact)
       );
-    }).slice(0, 6);
-  }, [flightNumber]);
+    }).slice(0, 5);
+
+    // 3. Match airports/cities
+    const matchedAirports = parsedRoute ? [] : searchAirports(raw, 4);
+
+    return { parsedRoute, flights: matchedFlights, airports: matchedAirports };
+  }, [universalQuery]);
 
   const instantPreview = useMemo(() => {
     const o = findAirport(originQuery);
@@ -222,7 +247,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
         destinationQuery,
         departureDate,
         departureTime,
-        seatCode: seatInput,
       });
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to build route guide.');
@@ -344,34 +368,78 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       </div>
 
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll p-4 space-y-4">
-        {/* PRIMARY: Flight # + Date above From -> To */}
+        {/* PRIMARY: Universal Smart Search + From -> To */}
         <form
           onSubmit={handleSubmit}
           className="ios-glass-card rounded-[22px] p-4 space-y-3.5 min-w-0 max-w-full overflow-visible"
         >
-          {/* Optional Flight Code & Date Row above Airports */}
-          <div className="grid grid-cols-2 gap-2.5 min-w-0">
-            <div className="min-w-0 relative">
-              <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
-                Flight # (optional)
-              </label>
+          {/* Universal Smart Search Box ("JFK LAX", "AS 1067", "New York to London", "Tokyo") */}
+          <div className="relative min-w-0">
+            <div className="relative flex items-center">
+              <Search className="w-4 h-4 text-white/45 absolute left-3.5 pointer-events-none" />
               <input
                 type="text"
-                value={flightNumber}
-                onFocus={() => setShowFlightNoAc(true)}
-                onBlur={() => window.setTimeout(() => setShowFlightNoAc(false), 140)}
+                value={universalQuery}
+                onFocus={() => setShowUniversalAc(true)}
+                onBlur={() => window.setTimeout(() => setShowUniversalAc(false), 160)}
                 onChange={(e) => {
-                  setFlightNumber(e.target.value.toUpperCase());
-                  setShowFlightNoAc(true);
+                  setUniversalQuery(e.target.value);
+                  setShowUniversalAc(true);
                   setErrorMsg(null);
                 }}
-                placeholder="e.g. AS 1067 or DL"
+                placeholder="Search route, flight #, or city (e.g. JFK LAX, AS 1067)"
                 autoComplete="off"
-                className="block w-full min-w-0 box-border min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-sm font-mono-tabular text-white placeholder:text-white/35 focus:outline-none focus:border-white/35"
+                className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-9 rounded-xl bg-white/[0.08] border border-white/14 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
-              {showFlightNoAc && flightNoSuggestions.length > 0 && (
-                <div className="absolute left-0 right-[-70%] sm:right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
-                  {flightNoSuggestions.map((item) => (
+              {universalQuery && (
+                <button
+                  type="button"
+                  onClick={() => setUniversalQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/55"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {showUniversalAc &&
+              (universalResults.parsedRoute ||
+                universalResults.flights.length > 0 ||
+                universalResults.airports.length > 0) && (
+                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-2xl bg-[#15171D] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.07]">
+                  {universalResults.parsedRoute && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        const { origin: o, dest: d } = universalResults.parsedRoute!;
+                        setOriginQuery(`${o.iata} · ${o.city}`);
+                        setDestinationQuery(`${d.iata} · ${d.city}`);
+                        setFlightNumber('');
+                        setUniversalQuery('');
+                        setShowUniversalAc(false);
+                        setErrorMsg(null);
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#30D158]">
+                          Instant Route Match
+                        </div>
+                        <div className="text-xs font-bold text-white truncate mt-0.5">
+                          {universalResults.parsedRoute.origin.city} →{' '}
+                          {universalResults.parsedRoute.dest.city}
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular text-xs font-bold text-white bg-white/15 px-2.5 py-1 rounded-full shrink-0">
+                        {universalResults.parsedRoute.origin.iata} →{' '}
+                        {universalResults.parsedRoute.dest.iata}
+                      </span>
+                    </button>
+                  )}
+
+                  {universalResults.flights.map((item) => (
                     <button
                       key={item.flightNo}
                       type="button"
@@ -381,10 +449,11 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                         setOriginQuery(item.origin);
                         setDestinationQuery(item.dest);
                         setDepartureTime(item.depTime);
-                        setShowFlightNoAc(false);
+                        setUniversalQuery('');
+                        setShowUniversalAc(false);
                         setErrorMsg(null);
                       }}
-                      className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-bold font-mono-tabular text-white truncate">
@@ -399,20 +468,36 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                       </span>
                     </button>
                   ))}
+
+                  {universalResults.airports.map((a) => (
+                    <button
+                      key={a.iata}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        if (!originQuery.trim()) {
+                          handleSelectAirport('origin', a);
+                        } else {
+                          handleSelectAirport('destination', a);
+                        }
+                        setUniversalQuery('');
+                        setShowUniversalAc(false);
+                      }}
+                      className="w-full px-3.5 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">
+                          {a.city}{' '}
+                          <span className="text-white/50 font-normal">· {a.name}</span>
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular text-[11px] font-bold text-white/75 shrink-0">
+                        {a.iata}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               )}
-            </div>
-            <div className="min-w-0">
-              <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
-                Date (optional)
-              </label>
-              <input
-                type="date"
-                value={departureDate}
-                onChange={(e) => setDepartureDate(e.target.value)}
-                className="block w-full min-w-0 box-border min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-white focus:outline-none focus:border-white/35 [color-scheme:dark]"
-              />
-            </div>
           </div>
 
           <div className="flex items-stretch gap-2 min-w-0">
@@ -636,35 +721,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 </button>
               ))}
             </div>
-          </div>
-
-          {/* Optional Window Seat Accordion (Flight # & Date already above) */}
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => setShowOptional((v) => !v)}
-              className="w-full flex items-center justify-between py-1.5 text-xs font-medium text-white/60 hover:text-white transition"
-            >
-              <span>Window seat number (optional)</span>
-              <ChevronDown
-                className={`w-4 h-4 transition-transform ${showOptional ? 'rotate-180' : ''}`}
-              />
-            </button>
-
-            {showOptional && (
-              <div className="mt-2 pt-2 border-t border-white/[0.08]">
-                <label className="block text-[11px] font-medium text-white/65 mb-1 truncate">
-                  Window Seat (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={seatInput}
-                  onChange={(e) => setSeatInput(e.target.value)}
-                  placeholder="e.g. 14A or 22F"
-                  className="block w-full min-w-0 box-border min-h-[40px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-white/35 font-mono-tabular uppercase"
-                />
-              </div>
-            )}
           </div>
 
           {errorMsg && (
