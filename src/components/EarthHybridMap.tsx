@@ -8,7 +8,8 @@ import {
   type StyleSpecification,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { FlightRecord, ScenicPOI } from '../types/flight';
+import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
+import { estimateFlightAltitude } from '../utils/altitude';
 import {
   buildFlightTrackCoords,
   computeBearingDeg,
@@ -16,6 +17,7 @@ import {
   shortestAngleDiff,
 } from '../utils/flightTrack';
 import { getMapCallsign } from '../utils/flightDisplay';
+import { buildNightTerminatorGeoJSON } from '../utils/solarTerminator';
 import { getAirlineBrandMeta } from './AirlineEmblem';
 import type { NearbyAircraft } from '../utils/liveTelemetry';
 import {
@@ -32,6 +34,8 @@ try {
   // ignore in non-browser contexts
 }
 
+export type Camera3DMode = 'LEFT' | 'RIGHT' | 'COCKPIT' | 'CHASE' | 'ORBIT' | null;
+
 export interface EarthHybridMapProps {
   flights: FlightRecord[];
   activeFlight: FlightRecord | null;
@@ -47,10 +51,11 @@ export interface EarthHybridMapProps {
   onUserPanMap: () => void;
   onSelectPoi: (poi: ScenicPOI) => void;
   onSelectFlight: (flight: FlightRecord) => void;
+  onSelectAirport?: (airport: AirportInfo) => void;
   onZoomChange?: (zoom: number) => void;
   onFallbackToFlat2D?: (reason: string) => void;
   poiVisibilityById?: Record<string, PoiVisibilityEvaluation>;
-  windowViewSide?: 'LEFT' | 'RIGHT' | null;
+  windowViewSide?: Camera3DMode;
   qualityMode?: 'eco' | 'auto' | 'high';
   nearbyPlanes?: NearbyAircraft[];
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
@@ -147,6 +152,10 @@ function buildHybridStyle(
         type: 'geojson',
         data: initialData?.flown ?? EMPTY_FC,
       },
+      'night-terminator': {
+        type: 'geojson',
+        data: buildNightTerminatorGeoJSON(),
+      },
     },
     terrain: is3D && initialSatellite ? { source: 'terrain-dem', exaggeration: 1.65 } : undefined,
     layers: [
@@ -218,6 +227,15 @@ function buildHybridStyle(
           'hillshade-shadow-color': 'rgba(0, 0, 0, 0.56)',
           'hillshade-highlight-color': 'rgba(255, 248, 228, 0.22)',
           'hillshade-accent-color': 'rgba(15, 23, 42, 0.3)',
+        },
+      },
+      {
+        id: 'night-terminator-layer',
+        type: 'fill',
+        source: 'night-terminator',
+        paint: {
+          'fill-color': '#030712',
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.42, 6, 0.22, 9, 0.06],
         },
       },
       {
@@ -334,6 +352,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onUserPanMap,
   onSelectPoi,
   onSelectFlight,
+  onSelectAirport,
   onZoomChange,
   onFallbackToFlat2D,
   poiVisibilityById,
@@ -372,6 +391,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onSelectPoiRef.current = onSelectPoi;
   const onSelectFlightRef = useRef(onSelectFlight);
   onSelectFlightRef.current = onSelectFlight;
+  const onSelectAirportRef = useRef(onSelectAirport);
+  onSelectAirportRef.current = onSelectAirport;
   const onZoomChangeRef = useRef(onZoomChange);
   onZoomChangeRef.current = onZoomChange;
   const onFallbackRef = useRef(onFallbackToFlat2D);
@@ -926,11 +947,36 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const heading = computeBearingDeg(planeCoord, planeNextCoord);
     const relativeRot = heading - map.getBearing();
     const callsign = getMapCallsign(activeFlight);
+    const liveAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
+    const callsignWithAlt = `${callsign} · ${liveAlt.formattedFt}`;
     const brandMeta = getAirlineBrandMeta(activeFlight.airlineCode, activeFlight.brandColor);
+
+    // Sync Day/Night globe shadow to the flight's crossing timestamp
+    const nightSrc = map.getSource('night-terminator') as GeoJSONSource | undefined;
+    if (nightSrc) {
+      const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
+      nightSrc.setData(buildNightTerminatorGeoJSON(new Date(ts)));
+    }
 
     if (!planeMarkerRef.current) {
       const wrapper = document.createElement('div');
-      wrapper.className = 'flex items-center pointer-events-none select-none';
+      wrapper.className = 'flex flex-col items-center pointer-events-none select-none';
+
+      // InboundAir-style tethered dark-glass callsign tag floating above the plane
+      const pill = document.createElement('div');
+      pill.className =
+        'px-2.5 py-1 rounded-lg bg-[#111318]/92 border border-white/20 text-white shadow-[0_6px_18px_rgba(0,0,0,0.75)] flex items-center gap-1.5 whitespace-nowrap backdrop-blur-md';
+      const dot = document.createElement('span');
+      dot.className = 'w-2 h-2 rounded-full shrink-0';
+      const label = document.createElement('span');
+      label.className = 'text-[10.5px] font-bold font-mono-tabular tracking-tight text-white';
+
+      pill.appendChild(dot);
+      pill.appendChild(label);
+
+      // Vertical hairline leader pin connecting tag to plane
+      const stem = document.createElement('div');
+      stem.className = 'w-px h-3 bg-white/75';
 
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -954,18 +1000,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       svg.appendChild(sunDot);
       planeSunDotRef.current = sunDot;
 
-      const pill = document.createElement('div');
-      pill.className =
-        'ml-1.5 px-2 py-0.5 rounded-full bg-white text-black shadow-lg flex items-center gap-1.5 whitespace-nowrap';
-      const dot = document.createElement('span');
-      dot.className = 'w-2.5 h-2.5 rounded-full shrink-0';
-      const label = document.createElement('span');
-      label.className = 'text-[10.5px] font-bold tracking-tight';
-
-      pill.appendChild(dot);
-      pill.appendChild(label);
-      wrapper.appendChild(svg);
       wrapper.appendChild(pill);
+      wrapper.appendChild(stem);
+      wrapper.appendChild(svg);
 
       planeSvgRef.current = svg;
       planeDotRef.current = dot;
@@ -973,13 +1010,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const marker = new Marker({
         element: wrapper,
-        anchor: 'left',
+        anchor: 'bottom',
         rotationAlignment: 'viewport',
         pitchAlignment: 'viewport',
       })
         .setLngLat(planeCoord)
         .addTo(map);
-      marker.setOffset([-14, 0]);
+      marker.setOffset([0, 14]);
       planeMarkerRef.current = marker;
     } else {
       planeMarkerRef.current.setLngLat(planeCoord);
@@ -1006,8 +1043,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (planeDotRef.current) {
       planeDotRef.current.style.backgroundColor = brandMeta.bg;
     }
-    if (planeCallsignRef.current && planeCallsignRef.current.textContent !== callsign) {
-      planeCallsignRef.current.textContent = callsign;
+    if (planeCallsignRef.current && planeCallsignRef.current.textContent !== callsignWithAlt) {
+      planeCallsignRef.current.textContent = callsignWithAlt;
     }
     redrawSvgRoutes();
   }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct, redrawSvgRoutes]);
@@ -1053,19 +1090,25 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       { apt: activeFlight.origin, isDest: false },
       { apt: activeFlight.destination, isDest: true },
     ].map(({ apt }) => {
-      const el = document.createElement('div');
-      el.className = 'flex items-center gap-1.5 pointer-events-none select-none';
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.setAttribute('aria-label', `Inspect ${apt.iata} (${apt.name}) live weather & METAR`);
+      el.className = 'flex items-center gap-1.5 cursor-pointer select-none group';
 
       const dot = document.createElement('span');
       dot.className = 'w-2.5 h-2.5 rounded-full bg-black border-2 border-white shadow-md shrink-0';
 
       const badge = document.createElement('span');
       badge.className =
-        'px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg leading-tight whitespace-nowrap';
+        'px-2 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold shadow-lg leading-tight whitespace-nowrap group-hover:scale-105 transition-transform';
       badge.textContent = apt.iata;
 
       el.appendChild(dot);
       el.appendChild(badge);
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        onSelectAirportRef.current?.(apt);
+      });
 
       return new Marker({ element: el, anchor: 'left' })
         .setLngLat([apt.lon, apt.lat])
@@ -1393,7 +1436,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
   }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, tracksById, flightProgressPct]);
 
-  // True "Look Out Your Window" 3D Camera Mode (70 deg pitch, bearing perpendicular +/-90 deg to flight heading)
+  // InboundAir-Style 5-Mode 3D Camera Suite (Left Window, Right Window, Cockpit, Chase, 360° Auto Orbit)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !activeFlight || !windowViewSide) return;
@@ -1401,13 +1444,58 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (coords.length < 2) return;
     const { pos, nextPos } = getPlanePosition(coords, flightProgressPct);
     const heading = computeBearingDeg(pos, nextPos);
-    const lookBearing = (heading + (windowViewSide === 'RIGHT' ? 90 : -90) + 360) % 360;
+
+    if (windowViewSide === 'ORBIT') {
+      let rafId = 0;
+      let lastTs = performance.now();
+      let bearing = map.getBearing();
+      isProgrammaticMoveRef.current = true;
+      map.easeTo({
+        center: pos,
+        zoom: Math.max(map.getZoom(), 10.6),
+        pitch: 58,
+        duration: 450,
+        essential: true,
+      });
+
+      const spin = (now: number) => {
+        const dt = Math.min(0.05, (now - lastTs) / 1000);
+        lastTs = now;
+        bearing = (bearing + dt * 15) % 360;
+        isProgrammaticMoveRef.current = true;
+        map.jumpTo({ center: pos, bearing, pitch: 58 });
+        rafId = requestAnimationFrame(spin);
+      };
+      rafId = requestAnimationFrame(spin);
+      return () => {
+        cancelAnimationFrame(rafId);
+      };
+    }
+
+    const lookBearing =
+      windowViewSide === 'LEFT'
+        ? (heading - 90 + 360) % 360
+        : windowViewSide === 'RIGHT'
+        ? (heading + 90) % 360
+        : heading;
+    const targetPitch =
+      windowViewSide === 'COCKPIT'
+        ? 76
+        : windowViewSide === 'CHASE'
+        ? 60
+        : 70;
+    const targetZoom =
+      windowViewSide === 'COCKPIT'
+        ? 11.6
+        : windowViewSide === 'CHASE'
+        ? 10.2
+        : 11.2;
 
     isProgrammaticMoveRef.current = true;
     map.easeTo({
       center: pos,
-      zoom: Math.max(map.getZoom(), 11.2),
-      pitch: 70,
+      zoom: Math.max(map.getZoom(), targetZoom),
+      pitch: targetPitch,
       bearing: lookBearing,
       duration: 520,
       essential: true,

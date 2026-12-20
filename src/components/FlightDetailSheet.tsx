@@ -46,6 +46,8 @@ import {
 } from '../utils/visibility';
 import type { AuroraForecast } from '../utils/liveTelemetry';
 import { AirlineEmblem } from './AirlineEmblem';
+import { CabinSunDial } from './CabinSunDial';
+import type { Camera3DMode } from './EarthHybridMap';
 import { PoiCategoryIcon } from './PoiCategoryIcon';
 import { PoiThumbnail } from './PoiThumbnail';
 
@@ -86,8 +88,8 @@ interface FlightDetailSheetProps {
   onAddAnotherFlight: () => void;
   onDeleteFlight: (flightId: string) => void;
   onClose: () => void;
-  windowViewSide?: 'LEFT' | 'RIGHT' | null;
-  onToggleWindowView?: (side: 'LEFT' | 'RIGHT' | null) => void;
+  windowViewSide?: Camera3DMode;
+  onToggleWindowView?: (mode: Camera3DMode) => void;
   onLogPreviewFlight?: () => void;
 }
 
@@ -592,16 +594,40 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
 
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step="any"
-              value={flightProgressPct}
-              onChange={(e) => onChangeProgress(Number(e.target.value))}
-              className="flex-1 min-w-0 w-full accent-white cursor-pointer"
-              aria-label="Flight path progress"
-            />
+            <div className="flex-1 min-w-0 flex flex-col gap-1">
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step="any"
+                value={flightProgressPct}
+                onChange={(e) => onChangeProgress(Number(e.target.value))}
+                className="w-full accent-white cursor-pointer"
+                aria-label="Flight path progress"
+              />
+              {/* BestSideOfPlane-inspired Scenic Zone Density Strip */}
+              <div
+                className="relative h-1 rounded-full bg-white/[0.08] overflow-hidden pointer-events-none"
+                aria-hidden="true"
+              >
+                {flight.pois.map((p) => (
+                  <span
+                    key={p.id}
+                    style={{
+                      left: `${Math.max(0, p.progressPct - 3.5)}%`,
+                      width: '7%',
+                    }}
+                    className={`absolute top-0 bottom-0 rounded-full ${
+                      p.side === 'LEFT'
+                        ? 'bg-[#38BDF8]/70'
+                        : p.side === 'RIGHT'
+                        ? 'bg-[#FF9F0A]/75'
+                        : 'bg-[#30D158]/80'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
 
             <button
               type="button"
@@ -690,7 +716,19 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   }`}
                 >
                   <Eye className="w-3 h-3 shrink-0" />
-                  <span>{windowViewSide ? `${windowViewSide === 'LEFT' ? 'L' : 'R'} Window` : '3D Window'}</span>
+                  <span>
+                    {windowViewSide === 'LEFT'
+                      ? 'L Window'
+                      : windowViewSide === 'RIGHT'
+                      ? 'R Window'
+                      : windowViewSide === 'COCKPIT'
+                      ? 'Cockpit'
+                      : windowViewSide === 'CHASE'
+                      ? 'Chase'
+                      : windowViewSide === 'ORBIT'
+                      ? '360° Orbit'
+                      : '3D View'}
+                  </span>
                 </button>
               )}
             </div>
@@ -996,6 +1034,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Top-Down Cabin Sun Compass Dial + Best Side to Sleep vs Views + Daylight/Twilight/Night Strip */}
+            <CabinSunDial
+              flight={flight}
+              sunGlare={sunGlare}
+              recommendedSide={recommendedSide}
+            />
           </div>
 
           {/* Block 2: FLIGHT CONDITIONS (3 matching boxes: Diagonal-Up Takeoff, Flat Cruise, Diagonal-Down Approach) */}

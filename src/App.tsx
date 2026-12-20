@@ -14,6 +14,7 @@ import {
 import { estimateFlightAltitude } from './utils/altitude';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
+  AirportInfo,
   FlightRecord,
   LightingOverride,
   NotificationSettings,
@@ -55,7 +56,7 @@ import { PoiCategoryIcon } from './components/PoiCategoryIcon';
 import { PoiThumbnail } from './components/PoiThumbnail';
 import { getPoiThumbnailUrl } from './data/poiImages';
 import { formatWhenToLook, getFlightCompactTitle, hasRealFlightNumber } from './utils/flightDisplay';
-import { buildFlightTrackCoords } from './utils/flightTrack';
+import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './utils/flightTrack';
 import { getPoiGoogleSearchUrl } from './utils/poiSearch';
 import {
   buildOfflineFallbackWeather,
@@ -66,9 +67,11 @@ import {
 } from './utils/visibility';
 import {
   buildFallbackAuroraForecast,
+  fetchAirportMetar,
   fetchLiveFlightTelemetry,
   fetchNoaaAuroraForecast,
   lookupNearbyAircraftRoute,
+  type AirportMetarReport,
   type AuroraForecast,
   type NearbyAircraft,
   type NearbyRouteInfo,
@@ -80,6 +83,8 @@ import {
   optimizeFlightOverviewLive,
 } from './utils/liveRouteIntelligence';
 import { WindowSeatLogo } from './components/WindowSeatLogo';
+import type { Camera3DMode } from './components/EarthHybridMap';
+import { QuickCheckModal } from './components/QuickCheckModal';
 
 const OfflineAndAlertsView = React.lazy(() =>
   import('./components/OfflineAndAlertsView').then((m) => ({ default: m.OfflineAndAlertsView }))
@@ -143,8 +148,12 @@ export default function App() {
 
   const [seatPickerFlightId, setSeatPickerFlightId] = useState<string | null>(null);
   const [expandedPhoto, setExpandedPhoto] = useState<ExpandedPhotoState | null>(null);
-  const [windowViewSide, setWindowViewSide] = useState<'LEFT' | 'RIGHT' | null>(null);
+  const [windowViewSide, setWindowViewSide] = useState<Camera3DMode>(null);
   const [selectedNearbyPlane, setSelectedNearbyPlane] = useState<NearbyAircraft | null>(null);
+  const [selectedAirport, setSelectedAirport] = useState<AirportInfo | null>(null);
+  const [airportMetar, setAirportMetar] = useState<AirportMetarReport | null>(null);
+  const [loadingMetar, setLoadingMetar] = useState<boolean>(false);
+  const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
   const [selectedNearbyRoute, setSelectedNearbyRoute] = useState<NearbyRouteInfo | null>(null);
   const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
@@ -844,6 +853,7 @@ export default function App() {
 
   const handleSelectNearbyPlane = (plane: NearbyAircraft) => {
     setSelectedPoiId(null);
+    setSelectedAirport(null);
     setSelectedNearbyPlane(plane);
     setSelectedNearbyRoute(null);
     setLoadingNearbyRoute(true);
@@ -854,6 +864,32 @@ export default function App() {
       .finally(() => {
         setLoadingNearbyRoute(false);
       });
+  };
+
+  const handleSelectAirport = (airport: AirportInfo) => {
+    setSelectedPoiId(null);
+    setSelectedNearbyPlane(null);
+    setSelectedAirport(airport);
+    setAirportMetar(null);
+    setLoadingMetar(true);
+    const fallbackCloud =
+      activeFlight?.origin.iata === airport.iata
+        ? activeRouteWeather.origin.cloudCoverPct
+        : activeRouteWeather.destination.cloudCoverPct;
+    const fallbackVis =
+      activeFlight?.origin.iata === airport.iata
+        ? activeRouteWeather.origin.visibilityMeters
+        : activeRouteWeather.destination.visibilityMeters;
+    fetchAirportMetar(
+      airport.iata,
+      airport.lat,
+      airport.lon,
+      fallbackCloud,
+      fallbackVis,
+      effectivelyOffline
+    )
+      .then((report) => setAirportMetar(report))
+      .finally(() => setLoadingMetar(false));
   };
 
   const handleOpenNearbyFlightPath = () => {
@@ -1141,14 +1177,19 @@ export default function App() {
             : 'ios-glass-sheet bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t'
         }`}
       >
-        {/* Desktop Brand Header with Plane-Window Mountain Logo + Primary Search CTA */}
+        {/* Desktop Brand Header with Clickable Plane-Window Logo (Quick Check & Guide) + Primary Search CTA */}
         <div className="hidden lg:flex items-center justify-between gap-2 px-5 py-3 border-b border-white/[0.08] overflow-hidden">
-          <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setShowQuickCheck(true)}
+            title="Quick Window Seat Check & Guide"
+            className="flex items-center gap-2 min-w-0 hover:opacity-85 active:scale-[0.98] transition cursor-pointer"
+          >
             <WindowSeatLogo className="w-6 h-6 text-white shrink-0" />
             <span className="font-display text-[15px] font-bold tracking-tight text-white truncate">
               Window Seat
             </span>
-          </div>
+          </button>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -1358,14 +1399,17 @@ export default function App() {
             setFollowPlane(false);
             setHasPannedAway(false);
             setSelectedNearbyPlane(null);
+            setSelectedAirport(null);
             setSelectedPoiId(poi.id);
           }}
           onSelectFlight={(f) => {
             setWindowViewSide(null);
             setHasPannedAway(false);
             setSelectedNearbyPlane(null);
+            setSelectedAirport(null);
             handleSelectFlight(f);
           }}
+          onSelectAirport={handleSelectAirport}
           onOpenMyFlights={openPassportFlights}
           onOpenSearch={openSearch}
           onOpenSettings={openSettings}
@@ -1422,32 +1466,84 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* PlaneTrack / InboundAir-Style 3D Window Cockpit HUD Strip + Subtle Horizon Reticle */}
+        {/* InboundAir-Style 3D Camera Suite HUD + Top Compass Heading Tape + Subtle Horizon Reticle */}
         <AnimatePresence>
           {windowViewSide && activeFlight && activeTab === 'detail' && !isFullMobileSheet && (() => {
             const hudAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
+            const coords = buildFlightTrackCoords(activeFlight);
+            const headingDeg =
+              coords.length >= 2
+                ? Math.round(
+                    computeBearingDeg(
+                      getPlanePosition(coords, flightProgressPct).pos,
+                      getPlanePosition(coords, flightProgressPct).nextPos
+                    )
+                  )
+                : 0;
+            const lookHeading =
+              windowViewSide === 'LEFT'
+                ? (headingDeg - 90 + 360) % 360
+                : windowViewSide === 'RIGHT'
+                ? (headingDeg + 90) % 360
+                : headingDeg;
+            const cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][
+              Math.round(lookHeading / 45) % 8
+            ];
             const nextSight =
               activeFlight.pois.find(
                 (p) =>
                   p.progressPct >= flightProgressPct &&
-                  (p.side === windowViewSide || p.side === 'BOTH')
+                  (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT'
+                    ? p.side === windowViewSide || p.side === 'BOTH'
+                    : true)
               ) ?? activeFlight.pois[0];
             const estKnots =
               hudAlt.phase === 'Cruise'
-                ? 455
+                ? Math.round((activeFlight.cruiseSpeedMph || 520) * 0.869)
                 : hudAlt.phase === 'Climb'
                 ? 295
                 : 215;
 
+            const cameraModes: Array<{ id: Exclude<Camera3DMode, null>; label: string }> = [
+              { id: 'LEFT', label: '← Left' },
+              { id: 'COCKPIT', label: 'Cockpit' },
+              { id: 'RIGHT', label: 'Right →' },
+              { id: 'CHASE', label: 'Chase' },
+              { id: 'ORBIT', label: '360° Orbit' },
+            ];
+
             return (
               <>
+                {/* Top Compass Heading Tape */}
+                <motion.div
+                  key="compass-heading-tape"
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  className="pointer-events-none absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-20 ios-glass-pill rounded-full px-4 py-1.5 flex items-center gap-2.5"
+                >
+                  <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
+                    {String(lookHeading).padStart(3, '0')}° {cardinal}
+                  </span>
+                  <span className="w-px h-3 bg-white/20" />
+                  <span className="text-[10.5px] font-semibold text-white/75 uppercase tracking-wider">
+                    {windowViewSide === 'ORBIT'
+                      ? '360° Auto Orbit'
+                      : windowViewSide === 'COCKPIT'
+                      ? 'Cockpit View'
+                      : windowViewSide === 'CHASE'
+                      ? 'Chase View'
+                      : `${windowViewSide === 'LEFT' ? 'Left' : 'Right'} Window`}
+                  </span>
+                </motion.div>
+
                 {/* Subtle Center Horizon Reticle */}
                 <div className="pointer-events-none fixed inset-0 flex items-center justify-center z-10">
-                  <div className="relative flex items-center justify-center opacity-55">
-                    <div className="w-10 h-10 rounded-full border border-white/40" />
+                  <div className="relative flex items-center justify-center opacity-50">
+                    <div className="w-10 h-10 rounded-full border border-white/35" />
                     <div className="absolute w-1.5 h-1.5 rounded-full bg-white" />
-                    <div className="absolute -left-5 w-4 h-px bg-white/35" />
-                    <div className="absolute -right-5 w-4 h-px bg-white/35" />
+                    <div className="absolute -left-5 w-4 h-px bg-white/30" />
+                    <div className="absolute -right-5 w-4 h-px bg-white/30" />
                   </div>
                 </div>
 
@@ -1457,39 +1553,36 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 10 }}
                   style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-                  className="absolute left-3 right-3 lg:left-5 lg:right-auto lg:bottom-5 z-20 lg:w-[420px] ios-glass-pill rounded-2xl p-3 space-y-2"
+                  className="absolute left-3 right-3 lg:left-4 lg:right-auto lg:bottom-5 z-20 lg:w-[440px] ios-glass-pill rounded-[24px] p-3.5 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-white/50">
-                        3D Window View
-                      </span>
-                      <span className="text-xs font-bold text-white truncate">
-                        {getFlightCompactTitle(activeFlight)} · Looking {windowViewSide === 'LEFT' ? 'Left (A)' : 'Right (F)'}
-                      </span>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {cameraModes.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setWindowViewSide(m.id)}
+                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${
+                            windowViewSide === m.id
+                              ? 'bg-white/24 text-white ring-1 ring-white/25'
+                              : 'bg-white/[0.06] text-white/65 hover:text-white hover:bg-white/[0.14]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setWindowViewSide((s) => (s === 'LEFT' ? 'RIGHT' : 'LEFT'))
-                        }
-                        className="px-2 py-0.5 rounded-full bg-white/12 hover:bg-white/20 text-[10.5px] font-semibold text-white transition"
-                      >
-                        Flip {windowViewSide === 'LEFT' ? 'Right' : 'Left'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setWindowViewSide(null)}
-                        aria-label="Exit 3D Window View"
-                        className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/70"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setWindowViewSide(null)}
+                      aria-label="Exit 3D Camera View"
+                      className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/15 flex items-center justify-center text-white/75 shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/10">
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10">
                     <div>
                       <div className="text-[9.5px] uppercase tracking-wider text-white/45">Altitude</div>
                       <div className="text-xs font-bold text-white font-mono-tabular">
@@ -1513,6 +1606,87 @@ export default function App() {
               </>
             );
           })()}
+        </AnimatePresence>
+
+        {/* Clickable Airport Code Live NOAA METAR Weather Card */}
+        <AnimatePresence>
+          {selectedAirport && !isFullMobileSheet && !windowViewSide && (
+            <motion.div
+              key={selectedAirport.iata}
+              initial={{ opacity: 0, y: isWideScreen ? -10 : 10, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: isWideScreen ? -8 : 8, scale: 0.97 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
+              className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[370px] ios-glass-pill rounded-[24px] p-4 flex-col gap-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full bg-white text-black text-xs font-bold">
+                      {selectedAirport.iata}
+                    </span>
+                    {airportMetar && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          airportMetar.flightCategory === 'VFR'
+                            ? 'bg-[#30D158]/20 text-[#86EFAC]'
+                            : airportMetar.flightCategory === 'MVFR'
+                            ? 'bg-[#38BDF8]/20 text-[#7DD3FC]'
+                            : 'bg-[#FF9F0A]/20 text-[#FDE68A]'
+                        }`}
+                      >
+                        {airportMetar.flightCategory}
+                      </span>
+                    )}
+                    <span className="text-[10.5px] font-mono-tabular text-white/45">
+                      {airportMetar?.icao ?? ''}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-white mt-1.5 truncate">
+                    {selectedAirport.name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedAirport(null);
+                    setAirportMetar(null);
+                  }}
+                  aria-label="Close airport weather card"
+                  className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/15 flex items-center justify-center text-white/70 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {loadingMetar ? (
+                <div className="text-xs text-white/55">Fetching live NOAA aviation weather…</div>
+              ) : airportMetar ? (
+                <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/10">
+                  <div>
+                    <div className="text-[9.5px] uppercase tracking-wider text-white/45">Ceiling</div>
+                    <div className="text-xs font-bold text-white truncate mt-0.5">
+                      {airportMetar.ceilingLabel}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[9.5px] uppercase tracking-wider text-white/45">Wind</div>
+                    <div className="text-xs font-bold text-white font-mono-tabular truncate mt-0.5">
+                      {airportMetar.windLabel}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[9.5px] uppercase tracking-wider text-white/45">Vis / Temp</div>
+                    <div className="text-xs font-bold text-white font-mono-tabular truncate mt-0.5">
+                      {airportMetar.visibilityMiles} mi
+                      {airportMetar.tempC !== null ? ` · ${airportMetar.tempC}°C` : ''}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </motion.div>
+          )}
         </AnimatePresence>
 
         {/* Nearby Live Plane Info Card (adsb.lol) */}
@@ -1578,7 +1752,7 @@ export default function App() {
 
         {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination, bigger on Desktop) */}
         <AnimatePresence>
-          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && !windowViewSide && !selectedNearbyPlane && (() => {
+          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && !windowViewSide && !selectedNearbyPlane && !selectedAirport && (() => {
             const stopIds: string[] = [
               '__origin__',
               ...activeFlight.pois.map((p) => p.id),
@@ -1861,6 +2035,14 @@ export default function App() {
           </Suspense>
         )}
       </AnimatePresence>
+
+      {/* Quick Window Seat Check & Learn More Guide Modal */}
+      {showQuickCheck && (
+        <QuickCheckModal
+          onSelectRoute={(flight) => handleAddFlight(flight)}
+          onClose={() => setShowQuickCheck(false)}
+        />
+      )}
     </div>
   );
 }

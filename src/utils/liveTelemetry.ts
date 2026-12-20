@@ -14,7 +14,20 @@ export interface LiveTelemetrySnapshot {
   groundSpeedMph: number;
   trackDeg: number;
   isAirborne: boolean;
-  source: 'adsb.lol' | 'local-sim';
+  source: 'adsb.lol' | 'airplanes.live' | 'flyitalyadsb' | 'local-sim';
+  fetchedAt: number;
+}
+
+export interface AirportMetarReport {
+  icao: string;
+  iata: string;
+  flightCategory: 'VFR' | 'MVFR' | 'IFR' | 'LIFR';
+  ceilingLabel: string;
+  windLabel: string;
+  visibilityMiles: number;
+  tempC: number | null;
+  rawOb?: string;
+  source: 'noaa-metar' | 'open-meteo-fallback';
   fetchedAt: number;
 }
 
@@ -34,9 +47,15 @@ function normalizeFlightCallsign(flightNumber: string): string {
   return flightNumber.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 }
 
+const ADSB_PROVIDERS = [
+  { name: 'adsb.lol' as const, baseUrl: 'https://api.adsb.lol/v2' },
+  { name: 'airplanes.live' as const, baseUrl: 'https://api.airplanes.live/v2' },
+  { name: 'flyitalyadsb' as const, baseUrl: 'https://api.flyitalyadsb.com/v2' },
+];
+
 /**
- * Queries the free, keyless adsb.lol v2 API for a flight's live ADS-B state.
- * Falls back cleanly to null when offline, rate-limited, or not currently airborne.
+ * Queries 3 free, keyless community ADS-B providers (adsb.lol -> airplanes.live -> FlyItalyADSB)
+ * for a flight's live ADS-B state. Falls back cleanly to null when offline or not currently airborne.
  */
 export async function fetchLiveFlightTelemetry(
   flightNumber: string,
@@ -46,58 +65,61 @@ export async function fetchLiveFlightTelemetry(
   const callsign = normalizeFlightCallsign(flightNumber);
   if (!callsign || callsign.length < 3) return null;
 
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 4500);
+  for (const provider of ADSB_PROVIDERS) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(
+        `${provider.baseUrl}/callsign/${encodeURIComponent(callsign)}`,
+        { signal: controller.signal }
+      );
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        ac?: Array<{
+          flight?: string;
+          lat?: number;
+          lon?: number;
+          alt_baro?: number | 'ground';
+          alt_geom?: number;
+          gs?: number;
+          track?: number;
+        }>;
+      };
 
-  try {
-    const res = await fetch(`https://api.adsb.lol/v2/callsign/${encodeURIComponent(callsign)}`, {
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      ac?: Array<{
-        flight?: string;
-        lat?: number;
-        lon?: number;
-        alt_baro?: number | 'ground';
-        alt_geom?: number;
-        gs?: number;
-        track?: number;
-      }>;
-    };
+      const ac = data.ac?.find(
+        (item) => typeof item.lat === 'number' && typeof item.lon === 'number'
+      );
+      if (!ac || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') {
+        continue;
+      }
 
-    const ac = data.ac?.find(
-      (item) => typeof item.lat === 'number' && typeof item.lon === 'number'
-    );
-    if (!ac || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') {
-      return null;
+      const rawAlt =
+        typeof ac.alt_baro === 'number'
+          ? ac.alt_baro
+          : typeof ac.alt_geom === 'number'
+          ? ac.alt_geom
+          : 0;
+      const isAirborne = ac.alt_baro !== 'ground' && rawAlt > 200;
+      const groundSpeedMph = typeof ac.gs === 'number' ? Math.round(ac.gs * 1.15078) : 0;
+
+      return {
+        callsign: (ac.flight || callsign).trim(),
+        lat: ac.lat,
+        lon: ac.lon,
+        altitudeFt: Math.max(0, Math.round(rawAlt)),
+        groundSpeedMph,
+        trackDeg: typeof ac.track === 'number' ? ac.track : 0,
+        isAirborne,
+        source: provider.name,
+        fetchedAt: Date.now(),
+      };
+    } catch {
+      // try next ADS-B provider
+    } finally {
+      window.clearTimeout(timeout);
     }
-
-    const rawAlt =
-      typeof ac.alt_baro === 'number'
-        ? ac.alt_baro
-        : typeof ac.alt_geom === 'number'
-        ? ac.alt_geom
-        : 0;
-    const isAirborne = ac.alt_baro !== 'ground' && rawAlt > 200;
-    const groundSpeedMph = typeof ac.gs === 'number' ? Math.round(ac.gs * 1.15078) : 0;
-
-    return {
-      callsign: (ac.flight || callsign).trim(),
-      lat: ac.lat,
-      lon: ac.lon,
-      altitudeFt: Math.max(0, Math.round(rawAlt)),
-      groundSpeedMph,
-      trackDeg: typeof ac.track === 'number' ? ac.track : 0,
-      isAirborne,
-      source: 'adsb.lol',
-      fetchedAt: Date.now(),
-    };
-  } catch {
-    return null;
-  } finally {
-    window.clearTimeout(timeout);
   }
+  return null;
 }
 
 export interface NearbyAircraft {
@@ -118,7 +140,8 @@ export interface NearbyRouteInfo {
 }
 
 /**
- * Fetches up to 24 live nearby airborne aircraft around a map coordinate via adsb.lol (keyless).
+ * Fetches up to 24 live nearby airborne aircraft around a map coordinate
+ * cascading across adsb.lol -> airplanes.live -> FlyItalyADSB (100% keyless).
  */
 export async function fetchNearbyLivePlanes(
   lat: number,
@@ -127,55 +150,238 @@ export async function fetchNearbyLivePlanes(
   isOffline = false
 ): Promise<NearbyAircraft[]> {
   if (isOffline) return [];
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 4500);
+  const dist = Math.min(250, Math.max(40, Math.round(radiusNm)));
+
+  for (const provider of ADSB_PROVIDERS) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(
+        `${provider.baseUrl}/lat/${lat.toFixed(3)}/lon/${lon.toFixed(3)}/dist/${dist}`,
+        { signal: controller.signal }
+      );
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        ac?: Array<{
+          hex?: string;
+          flight?: string;
+          lat?: number;
+          lon?: number;
+          alt_baro?: number | 'ground';
+          gs?: number;
+          track?: number;
+          t?: string;
+        }>;
+      };
+      const list = Array.isArray(data.ac) ? data.ac : [];
+      const results: NearbyAircraft[] = [];
+      for (const ac of list) {
+        if (results.length >= 24) break;
+        if (typeof ac.lat !== 'number' || typeof ac.lon !== 'number') continue;
+        if (ac.alt_baro === 'ground') continue;
+        const alt = typeof ac.alt_baro === 'number' ? Math.round(ac.alt_baro) : 0;
+        if (alt < 400) continue;
+        const callsign = (ac.flight || ac.hex || 'AIRCRAFT').trim().toUpperCase();
+        results.push({
+          hex: ac.hex || callsign,
+          callsign,
+          lat: ac.lat,
+          lon: ac.lon,
+          altitudeFt: alt,
+          groundSpeedKt: typeof ac.gs === 'number' ? Math.round(ac.gs) : 0,
+          trackDeg: typeof ac.track === 'number' ? ac.track : 0,
+          aircraftType: ac.t,
+        });
+      }
+      if (results.length > 0) return results;
+    } catch {
+      // try next provider
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+  return [];
+}
+
+const HAWAII_IATA = new Set(['HNL', 'OGG', 'KOA', 'ITO', 'LIH', 'MKK', 'LNY']);
+const ALASKA_IATA = new Set(['ANC', 'FAI', 'JNU', 'KTN', 'SIT', 'BET']);
+const SPECIAL_ICAO: Record<string, string> = {
+  LHR: 'EGLL',
+  LGW: 'EGKK',
+  CDG: 'LFPG',
+  AMS: 'EHAM',
+  FRA: 'EDDF',
+  ZRH: 'LSZH',
+  MAD: 'LEMD',
+  BCN: 'LEBL',
+  FCO: 'LIRF',
+  NRT: 'RJAA',
+  HND: 'RJTT',
+  ICN: 'RKSI',
+  SIN: 'WSSS',
+  SYD: 'YSSY',
+  AKL: 'NZAA',
+  DXB: 'OMDB',
+  YYZ: 'CYYZ',
+  YVR: 'CYVR',
+  YUL: 'CYUL',
+  MEX: 'MMMX',
+  CUN: 'MMUN',
+  KEF: 'BIKF',
+};
+
+export function iataToIcao(iata: string): string {
+  const code = iata.trim().toUpperCase();
+  if (code.length === 4) return code;
+  if (SPECIAL_ICAO[code]) return SPECIAL_ICAO[code];
+  if (HAWAII_IATA.has(code)) return `PH${code.slice(0, 2)}`;
+  if (ALASKA_IATA.has(code)) return `PA${code.slice(0, 2)}`;
+  return `K${code}`;
+}
+
+/**
+ * Fetches live NOAA Aviation Weather METAR for an airport (keyless) with Open-Meteo fallback.
+ */
+export async function fetchAirportMetar(
+  iata: string,
+  lat: number,
+  lon: number,
+  fallbackCloudPct = 30,
+  fallbackVisMeters = 16093,
+  isOffline = false
+): Promise<AirportMetarReport> {
+  const icao = iataToIcao(iata);
+  const fallbackVisMi = Math.max(1, Math.round(fallbackVisMeters / 1609));
+  const fallbackCat: AirportMetarReport['flightCategory'] =
+    fallbackVisMi >= 5 && fallbackCloudPct < 75
+      ? 'VFR'
+      : fallbackVisMi >= 3
+      ? 'MVFR'
+      : 'IFR';
+
+  const makeFallback = (): AirportMetarReport => ({
+    icao,
+    iata: iata.toUpperCase(),
+    flightCategory: fallbackCat,
+    ceilingLabel:
+      fallbackCloudPct <= 20
+        ? 'Clear (CLR)'
+        : fallbackCloudPct <= 55
+        ? `Scattered (${fallbackCloudPct}% clouds)`
+        : `Broken (${fallbackCloudPct}% clouds)`,
+    windLabel: 'Variable · Light',
+    visibilityMiles: fallbackVisMi,
+    tempC: null,
+    source: 'open-meteo-fallback',
+    fetchedAt: Date.now(),
+  });
+
+  if (isOffline) return makeFallback();
+
+  // 1. Try NOAA Aviation Weather METAR JSON
+  const ctrl = new AbortController();
+  const t = window.setTimeout(() => ctrl.abort(), 3500);
   try {
     const res = await fetch(
-      `https://api.adsb.lol/v2/lat/${lat.toFixed(3)}/lon/${lon.toFixed(3)}/dist/${Math.min(
-        250,
-        Math.max(40, Math.round(radiusNm))
-      )}`,
-      { signal: controller.signal }
+      `https://aviationweather.gov/api/data/metar?ids=${encodeURIComponent(icao)}&format=json`,
+      { signal: ctrl.signal }
     );
-    if (!res.ok) return [];
-    const data = (await res.json()) as {
-      ac?: Array<{
-        hex?: string;
-        flight?: string;
-        lat?: number;
-        lon?: number;
-        alt_baro?: number | 'ground';
-        gs?: number;
-        track?: number;
-        t?: string;
+    if (res.ok) {
+      const arr = (await res.json()) as Array<{
+        icaoId?: string;
+        fltCat?: string;
+        temp?: number;
+        wdir?: number | string;
+        wspd?: number;
+        wgst?: number;
+        visib?: number | string;
+        clouds?: Array<{ cover?: string; base?: number }>;
+        rawOb?: string;
       }>;
-    };
-    const list = Array.isArray(data.ac) ? data.ac : [];
-    const results: NearbyAircraft[] = [];
-    for (const ac of list) {
-      if (results.length >= 24) break;
-      if (typeof ac.lat !== 'number' || typeof ac.lon !== 'number') continue;
-      if (ac.alt_baro === 'ground') continue;
-      const alt = typeof ac.alt_baro === 'number' ? Math.round(ac.alt_baro) : 0;
-      if (alt < 400) continue;
-      const callsign = (ac.flight || ac.hex || 'AIRCRAFT').trim().toUpperCase();
-      results.push({
-        hex: ac.hex || callsign,
-        callsign,
-        lat: ac.lat,
-        lon: ac.lon,
-        altitudeFt: alt,
-        groundSpeedKt: typeof ac.gs === 'number' ? Math.round(ac.gs) : 0,
-        trackDeg: typeof ac.track === 'number' ? ac.track : 0,
-        aircraftType: ac.t,
-      });
+      const m = Array.isArray(arr) ? arr[0] : undefined;
+      if (m) {
+        const catRaw = (m.fltCat || '').toUpperCase();
+        const flightCategory: AirportMetarReport['flightCategory'] =
+          catRaw === 'VFR' || catRaw === 'MVFR' || catRaw === 'IFR' || catRaw === 'LIFR'
+            ? catRaw
+            : fallbackCat;
+        const firstCloud = m.clouds?.find((c) => c.cover && c.cover !== 'CLR' && c.cover !== 'SKC');
+        const ceilingLabel = firstCloud
+          ? `${firstCloud.cover} ${firstCloud.base ? `${firstCloud.base.toLocaleString()} ft` : ''}`.trim()
+          : 'Clear (CLR)';
+        const windLabel =
+          typeof m.wspd === 'number' && m.wspd > 0
+            ? `${typeof m.wdir === 'number' ? `${String(m.wdir).padStart(3, '0')}°` : m.wdir || 'VRB'} at ${m.wspd}${m.wgst ? `G${m.wgst}` : ''} kt`
+            : 'Calm';
+        const visNum =
+          typeof m.visib === 'number'
+            ? m.visib
+            : typeof m.visib === 'string'
+            ? parseFloat(m.visib.replace('+', '')) || fallbackVisMi
+            : fallbackVisMi;
+        return {
+          icao: m.icaoId || icao,
+          iata: iata.toUpperCase(),
+          flightCategory,
+          ceilingLabel,
+          windLabel,
+          visibilityMiles: Math.round(visNum),
+          tempC: typeof m.temp === 'number' ? Math.round(m.temp) : null,
+          rawOb: m.rawOb,
+          source: 'noaa-metar',
+          fetchedAt: Date.now(),
+        };
+      }
     }
-    return results;
   } catch {
-    return [];
+    // CORS or network fallback to Open-Meteo current wind + temp
   } finally {
-    window.clearTimeout(timeout);
+    window.clearTimeout(t);
   }
+
+  // 2. Keyless Open-Meteo live wind/temp/cloud fallback (always CORS-open!)
+  const ctrl2 = new AbortController();
+  const t2 = window.setTimeout(() => ctrl2.abort(), 3500);
+  try {
+    const res = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m&wind_speed_unit=kn`,
+      { signal: ctrl2.signal }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        current?: {
+          temperature_2m?: number;
+          cloud_cover?: number;
+          wind_speed_10m?: number;
+          wind_direction_10m?: number;
+        };
+      };
+      const cur = json.current;
+      if (cur) {
+        const cld = Math.round(cur.cloud_cover ?? fallbackCloudPct);
+        const wspd = Math.round(cur.wind_speed_10m ?? 0);
+        const wdir = Math.round(cur.wind_direction_10m ?? 0);
+        return {
+          icao,
+          iata: iata.toUpperCase(),
+          flightCategory: cld < 75 && fallbackVisMi >= 5 ? 'VFR' : 'MVFR',
+          ceilingLabel:
+            cld <= 20 ? 'Clear (CLR)' : cld <= 55 ? `Scattered (${cld}%)` : `Broken (${cld}%)`,
+          windLabel: wspd > 0 ? `${String(wdir).padStart(3, '0')}° at ${wspd} kt` : 'Calm',
+          visibilityMiles: fallbackVisMi,
+          tempC: typeof cur.temperature_2m === 'number' ? Math.round(cur.temperature_2m) : null,
+          source: 'open-meteo-fallback',
+          fetchedAt: Date.now(),
+        };
+      }
+    }
+  } catch {
+    // ignore
+  } finally {
+    window.clearTimeout(t2);
+  }
+
+  return makeFallback();
 }
 
 /**
