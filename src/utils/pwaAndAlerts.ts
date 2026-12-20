@@ -90,10 +90,14 @@ export async function requestScenicNotificationPermission(): Promise<Notificatio
   }
 }
 
+const recentPoiNotifMap = new Map<string, number>();
+let lastGlobalNotifAt = 0;
+
 export async function dispatchScenicPushNotification(
   flight: FlightRecord,
   poi: ScenicPOI,
-  leadMinutes: number
+  leadMinutes: number,
+  forceManual = false
 ): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
@@ -101,6 +105,16 @@ export async function dispatchScenicPushNotification(
   if (Notification.permission !== 'granted') {
     return false;
   }
+
+  const now = Date.now();
+  const dedupeKey = `${flight.id}:${poi.id}`;
+  if (!forceManual) {
+    const prevPoiAt = recentPoiNotifMap.get(dedupeKey) ?? 0;
+    if (now - prevPoiAt < 10 * 60 * 1000) return false;
+    if (now - lastGlobalNotifAt < 12 * 1000) return false;
+  }
+  recentPoiNotifMap.set(dedupeKey, now);
+  lastGlobalNotifAt = now;
 
   const sideText =
     poi.side === 'BOTH'

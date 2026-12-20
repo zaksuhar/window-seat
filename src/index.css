@@ -106,14 +106,16 @@
 }
 
 .ios-spring-dock {
+  will-change: height, border-radius, bottom, transform;
   transition-property: height, border-radius, bottom, left, right, transform, opacity;
-  transition-duration: 380ms;
-  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  transition-duration: 320ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ios-spring-ctrl {
+  will-change: bottom, transform, opacity;
   transition-property: bottom, transform, opacity;
-  transition-duration: 380ms;
-  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 

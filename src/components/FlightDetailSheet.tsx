@@ -354,7 +354,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Back to My Flights"
-              className="hidden lg:flex w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-95 items-center justify-center text-white transition"
+              title="Close flight"
+              className="flex w-8 h-8 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 items-center justify-center text-white transition"
             >
               <X className="w-4 h-4" />
             </button>
@@ -401,8 +402,104 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
       {/* Scrollable Body: Flight -> Offline & Seat -> Overview (L/R) -> Timeline -> Sun/Solar/Aurora */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3.5">
-        {/* 2. Flight Playback & Scrubber Card */}
+        {/* 2. Flight Playback, Altitude-Profile POI Sparkline & Scrubber Card */}
         <div className="ios-glass-card rounded-[22px] p-3.5 space-y-2.5">
+          {/* Google Finance / PlaneTrack-inspired Altitude Profile with Interactive Glowing POI Dots */}
+          {(() => {
+            const maxAlt = Math.max(12000, flight.cruiseAltitudeFt || 35000);
+            const curvePts: string[] = [];
+            const samples = 36;
+            for (let i = 0; i <= samples; i++) {
+              const p = (i / samples) * 100;
+              const est = estimateFlightAltitude(flight, p);
+              const x = 6 + (p / 100) * 288;
+              const y = 34 - (Math.min(maxAlt, est.altitudeFt) / maxAlt) * 26;
+              curvePts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+            }
+            const linePath = `M ${curvePts.join(' L ')}`;
+            const areaPath = `${linePath} L 294,36 L 6,36 Z`;
+            const curX = 6 + (flightProgressPct / 100) * 288;
+            const curY = 34 - (Math.min(maxAlt, altEstimate.altitudeFt) / maxAlt) * 26;
+
+            return (
+              <div className="relative w-full h-10 select-none">
+                <svg
+                  viewBox="0 0 300 40"
+                  preserveAspectRatio="none"
+                  className="w-full h-full overflow-visible"
+                >
+                  <defs>
+                    <linearGradient id="wsSparkStroke" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stopColor="#FACC15" />
+                      <stop offset="16%" stopColor="#4ADE80" />
+                      <stop offset="34%" stopColor="#22D3EE" />
+                      <stop offset="50%" stopColor="#818CF8" />
+                      <stop offset="68%" stopColor="#22D3EE" />
+                      <stop offset="86%" stopColor="#4ADE80" />
+                      <stop offset="100%" stopColor="#FACC15" />
+                    </linearGradient>
+                    <linearGradient id="wsSparkFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="rgba(255,255,255,0.14)" />
+                      <stop offset="100%" stopColor="rgba(255,255,255,0)" />
+                    </linearGradient>
+                  </defs>
+                  <path d={areaPath} fill="url(#wsSparkFill)" />
+                  <path
+                    d={linePath}
+                    fill="none"
+                    stroke="url(#wsSparkStroke)"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity="0.88"
+                  />
+                  {/* Glowing POI Dots directly on the altitude curve (tap to jump to sight) */}
+                  {flight.pois.map((poi) => {
+                    const pAlt = estimateFlightAltitude(flight, poi.progressPct);
+                    const px = 6 + (poi.progressPct / 100) * 288;
+                    const py = 34 - (Math.min(maxAlt, pAlt.altitudeFt) / maxAlt) * 26;
+                    const isSel = selectedPoiId === poi.id;
+                    const dotColor =
+                      poi.side === 'LEFT'
+                        ? '#38BDF8'
+                        : poi.side === 'RIGHT'
+                        ? '#FF9F0A'
+                        : '#4ADE80';
+                    return (
+                      <g
+                        key={poi.id}
+                        onClick={() => {
+                          onChangeProgress(poi.progressPct);
+                          onSelectPoi(poi);
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <circle
+                          cx={px}
+                          cy={py}
+                          r={isSel ? 7 : 5}
+                          fill={dotColor}
+                          opacity={isSel ? 0.35 : 0.22}
+                        />
+                        <circle
+                          cx={px}
+                          cy={py}
+                          r={isSel ? 3.2 : 2.3}
+                          fill={dotColor}
+                          stroke="#0D0F14"
+                          strokeWidth="0.9"
+                        />
+                        <title>{`${poi.name} (+${poi.etaMinutes}m · ${poi.side})`}</title>
+                      </g>
+                    );
+                  })}
+                  {/* Current Aircraft Progress Marker */}
+                  <circle cx={curX} cy={curY} r="3.2" fill="#FFFFFF" stroke="#0B0D12" strokeWidth="1.2" />
+                </svg>
+              </div>
+            );
+          })()}
+
           <div className="flex items-center gap-2">
             <button
               type="button"

@@ -51,6 +51,7 @@ export interface EarthHybridMapProps {
   onFallbackToFlat2D?: (reason: string) => void;
   poiVisibilityById?: Record<string, PoiVisibilityEvaluation>;
   windowViewSide?: 'LEFT' | 'RIGHT' | null;
+  qualityMode?: 'eco' | 'auto' | 'high';
   nearbyPlanes?: NearbyAircraft[];
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
 }
@@ -337,6 +338,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onFallbackToFlat2D,
   poiVisibilityById,
   windowViewSide = null,
+  qualityMode = 'auto',
   nearbyPlanes = [],
   onSelectNearbyPlane,
 }) => {
@@ -1307,6 +1309,86 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       essential: true,
     });
   }, [mapReady, activeFlight, selectedPoiId]);
+
+  // InboundAir-style Atmospheric 3D Sky + Horizon Fog + Zoom-Adaptive Terrain Performance
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    const applySkyAndTerrain = () => {
+      const z = map.getZoom();
+      const enableTerrain =
+        mode === '3d' &&
+        satelliteEnabled &&
+        !terrainUnavailableRef.current &&
+        qualityMode !== 'eco' &&
+        (z >= 5.2 || Boolean(windowViewSide));
+
+      try {
+        if (enableTerrain) {
+          const exag = qualityMode === 'high' ? 1.75 : 1.5;
+          map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
+        } else {
+          map.setTerrain(null);
+        }
+      } catch {
+        // ignore if style mid-load
+      }
+
+      // Dynamic atmospheric sky dome reacting to solar elevation (Daylight / Golden Hour / Night)
+      try {
+        let skyColor = '#070B14';
+        let horizonColor = '#162338';
+        let fogColor = '#0B1220';
+
+        if (satelliteEnabled && mode === '3d') {
+          let sunElev = 32;
+          if (activeFlight) {
+            const coords = tracksById[activeFlight.id] ?? [];
+            if (coords.length >= 2) {
+              const { pos } = getPlanePosition(coords, flightProgressPct);
+              const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
+              sunElev = computeSunElevationDeg(pos[1], pos[0], ts);
+            }
+          }
+          if (sunElev >= 10) {
+            // Crisp daylight sky & misty horizon like InboundAir
+            skyColor = '#3B6EA5';
+            horizonColor = '#B8CDE0';
+            fogColor = '#8FAAC4';
+          } else if (sunElev >= -6) {
+            // Warm golden-hour / twilight horizon like InboundAir Oahu approach
+            skyColor = '#1E2542';
+            horizonColor = '#E6A87C';
+            fogColor = '#9D7B74';
+          } else {
+            // Deep starlit night sky
+            skyColor = '#050814';
+            horizonColor = '#121C30';
+            fogColor = '#0A101E';
+          }
+        }
+
+        (map as unknown as { setSky?: (sky: Record<string, unknown>) => void }).setSky?.({
+          'sky-color': skyColor,
+          'sky-horizon-blend': 0.55,
+          'horizon-color': horizonColor,
+          'horizon-fog-blend': 0.72,
+          'fog-color': fogColor,
+          'fog-ground-blend': satelliteEnabled && mode === '3d' ? 0.55 : 0.2,
+          'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.85, 9, 0.45],
+        });
+      } catch {
+        // graceful fallback if setSky unsupported
+      }
+    };
+
+    applySkyAndTerrain();
+    map.on('zoomend', applySkyAndTerrain);
+    return () => {
+      map.off('zoomend', applySkyAndTerrain);
+    };
+  }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, tracksById, flightProgressPct]);
 
   // True "Look Out Your Window" 3D Camera Mode (70 deg pitch, bearing perpendicular +/-90 deg to flight heading)
   useEffect(() => {

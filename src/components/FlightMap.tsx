@@ -90,6 +90,7 @@ interface FlightMapProps {
   onZoomSpeedFactorChange?: (factor: number) => void;
   poiVisibilityById?: Record<string, PoiVisibilityEvaluation>;
   windowViewSide?: 'LEFT' | 'RIGHT' | null;
+  recenterNonce?: number;
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
 }
 
@@ -127,6 +128,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   onZoomSpeedFactorChange,
   poiVisibilityById,
   windowViewSide = null,
+  recenterNonce = 0,
   onSelectNearbyPlane,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -142,8 +144,18 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [showMapMenu, setShowMapMenu] = useState<boolean>(false);
   const [showMapInfo, setShowMapInfo] = useState<boolean>(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(false);
+  const [qualityMode, setQualityMode] = useState<'eco' | 'auto' | 'high'>('auto');
   const [showNearbyPlanes, setShowNearbyPlanes] = useState<boolean>(false);
   const [nearbyPlanes, setNearbyPlanes] = useState<NearbyAircraft[]>([]);
+
+  // Trigger fit-to-route when floating Recenter pill is clicked
+  const prevRecenterRef = useRef(recenterNonce);
+  useEffect(() => {
+    if (recenterNonce !== prevRecenterRef.current) {
+      prevRecenterRef.current = recenterNonce;
+      setFitRouteNonce((n) => n + 1);
+    }
+  }, [recenterNonce]);
 
   // Automatically switch to 3D Satellite when entering "Look Out Your Window" mode
   useEffect(() => {
@@ -1131,6 +1143,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               }}
               poiVisibilityById={poiVisibilityById}
               windowViewSide={windowViewSide}
+              qualityMode={qualityMode}
               nearbyPlanes={showNearbyPlanes ? nearbyPlanes : []}
               onSelectNearbyPlane={onSelectNearbyPlane}
             />
@@ -1154,8 +1167,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
           - Pill & Desktop: full sleek rail with popular toggles + +/- zoom + Layers (Nearby Live Planes & Data Providers) */}
       {(() => {
         const isMobileExpanded = !isSideBySide && (mobileDockDetent === 'full' || hideFloatingControls);
-        const isMobileHalf = !isSideBySide && !isMobileExpanded && mobileDockDetent === 'half';
-        const isCollapsedRail = isMobileExpanded || (isMobileHalf && railCollapsed);
+        const isCollapsedRail = isMobileExpanded || railCollapsed;
 
         return (
           <div className="absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
@@ -1274,6 +1286,29 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     </div>
                   </>
                 )}
+
+                {/* InboundAir-style 3D Quality Selector (Eco / Auto / High) */}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                    3D Quality
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-white/[0.05] border border-white/[0.08]">
+                    {(['eco', 'auto', 'high'] as const).map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => setQualityMode(q)}
+                        className={`py-1 rounded-lg text-[10.5px] font-semibold capitalize transition ${
+                          qualityMode === q
+                            ? 'bg-white/20 text-white'
+                            : 'text-white/55 hover:text-white'
+                        }`}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 {/* Optional Nearby Live Planes (adsb.lol, OFF by default) */}
                 <button
@@ -1514,21 +1549,19 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     <Minus className="w-[15px] h-[15px]" />
                   </button>
 
-                  {/* Half-screen mobile collapse toggle */}
-                  {isMobileHalf && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMapMenu(false);
-                        setRailCollapsed(true);
-                      }}
-                      aria-label="Collapse map controls"
-                      title="Collapse controls"
-                      className="w-[38px] h-[30px] rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition"
-                    >
-                      <ChevronUp className="w-[15px] h-[15px]" />
-                    </button>
-                  )}
+                  {/* Collapsible toggle on Mobile, Tablet & Desktop */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMapMenu(false);
+                      setRailCollapsed(true);
+                    }}
+                    aria-label="Collapse map controls"
+                    title="Collapse controls"
+                    className="w-[38px] h-[30px] rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition"
+                  >
+                    <ChevronUp className="w-[15px] h-[15px]" />
+                  </button>
                 </>
               )}
             </div>

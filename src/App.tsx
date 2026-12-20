@@ -11,7 +11,9 @@ import {
   PanelLeftClose,
   ChevronLeft,
   ChevronRight,
+  Compass,
 } from 'lucide-react';
+import { estimateFlightAltitude } from './utils/altitude';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
   FlightRecord,
@@ -148,6 +150,8 @@ export default function App() {
   const [selectedNearbyPlane, setSelectedNearbyPlane] = useState<NearbyAircraft | null>(null);
   const [selectedNearbyRoute, setSelectedNearbyRoute] = useState<NearbyRouteInfo | null>(null);
   const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
+  const [hasPannedAway, setHasPannedAway] = useState(false);
+  const [recenterNonce, setRecenterNonce] = useState(0);
 
   // Gmail Workspace Auth (token kept strictly in memory)
   const [gmailUser, setGmailUser] = useState<User | null>(null);
@@ -189,7 +193,8 @@ export default function App() {
     active: boolean;
     startY: number;
     startVh: number;
-  }>({ active: false, startY: 0, startVh: 10 });
+    startTime: number;
+  }>({ active: false, startY: 0, startVh: 10, startTime: 0 });
 
   useEffect(() => {
     (async () => {
@@ -975,8 +980,8 @@ export default function App() {
     }
   };
 
-  // 3 dock detents on mobile & tablet: pill (76px) <-> bottom third (36dvh) <-> full screen (86dvh)
-  const detentToVh = (d: DockDetent) => (d === 'full' ? 86 : d === 'half' ? 36 : 10);
+  // 3 dock detents on mobile & tablet: pill (68px) <-> bottom third (38dvh) <-> full screen (86dvh)
+  const detentToVh = (d: DockDetent) => (d === 'full' ? 86 : d === 'half' ? 38 : 10);
 
   const handleSheetDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
@@ -985,6 +990,7 @@ export default function App() {
       active: true,
       startY: e.clientY,
       startVh: currentVh,
+      startTime: performance.now(),
     };
   };
 
@@ -992,21 +998,30 @@ export default function App() {
     if (!sheetDragRef.current.active) return;
     const dy = sheetDragRef.current.startY - e.clientY;
     const deltaVh = (dy / window.innerHeight) * 100;
-    const nextVh = Math.max(9, Math.min(88, sheetDragRef.current.startVh + deltaVh));
+    const nextVh = Math.max(9, Math.min(89, sheetDragRef.current.startVh + deltaVh));
     setDragHeightVh(nextVh);
   };
 
   const handleSheetDragEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!sheetDragRef.current.active) return;
     sheetDragRef.current.active = false;
-    const dy = Math.abs(sheetDragRef.current.startY - e.clientY);
+    const rawDy = sheetDragRef.current.startY - e.clientY; // positive = dragged up
+    const absDy = Math.abs(rawDy);
+    const dtMs = Math.max(16, performance.now() - sheetDragRef.current.startTime);
+    const velocity = rawDy / dtMs; // px/ms (> 0.35 = quick flick up, < -0.35 = quick flick down)
     const finalVh = dragHeightVh ?? detentToVh(dockDetent);
 
-    if (dy < 6) {
+    if (absDy < 8) {
       setDockDetent((prev) =>
         prev === 'pill' ? 'half' : prev === 'half' ? 'full' : 'pill'
       );
-    } else if (finalVh >= 65) {
+    } else if (velocity > 0.32) {
+      // Quick upward flick: step up smoothly one stage
+      setDockDetent((prev) => (prev === 'pill' ? 'half' : 'full'));
+    } else if (velocity < -0.32) {
+      // Quick downward flick: step down smoothly one stage
+      setDockDetent((prev) => (prev === 'full' ? 'half' : 'pill'));
+    } else if (finalVh >= 62) {
       setDockDetent('full');
     } else if (finalVh >= 22) {
       setDockDetent('half');
@@ -1164,7 +1179,7 @@ export default function App() {
             onPointerMove={handleSheetDragMove}
             onPointerUp={handleSheetDragEnd}
             onPointerCancel={handleSheetDragEnd}
-            className="lg:hidden w-full flex flex-col items-center justify-center cursor-grab active:cursor-grabbing touch-none shrink-0 py-2.5"
+            className="lg:hidden w-full flex flex-col items-center justify-center cursor-grab active:cursor-grabbing touch-none shrink-0 py-3"
           >
             <span className="w-10 h-1 rounded-full bg-white/30" />
           </div>
@@ -1335,14 +1350,17 @@ export default function App() {
           onUserPanMap={() => {
             setFollowPlane(false);
             setWindowViewSide(null);
+            setHasPannedAway(true);
           }}
           onSelectPoi={(poi) => {
             setFollowPlane(false);
+            setHasPannedAway(false);
             setSelectedNearbyPlane(null);
             setSelectedPoiId(poi.id);
           }}
           onSelectFlight={(f) => {
             setWindowViewSide(null);
+            setHasPannedAway(false);
             setSelectedNearbyPlane(null);
             handleSelectFlight(f);
           }}
@@ -1362,8 +1380,125 @@ export default function App() {
           }}
           poiVisibilityById={poiVisibilityById}
           windowViewSide={windowViewSide}
+          recenterNonce={recenterNonce}
           onSelectNearbyPlane={handleSelectNearbyPlane}
         />
+
+        {/* Floating Apple-Maps-Style Recenter Pill (appears when user pans away) */}
+        <AnimatePresence>
+          {hasPannedAway && !isFullMobileSheet && !windowViewSide && (
+            <motion.button
+              key="recenter-pill"
+              type="button"
+              initial={{ opacity: 0, y: 10, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.94 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => {
+                setHasPannedAway(false);
+                setRecenterNonce((n) => n + 1);
+              }}
+              style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
+              className="absolute left-3.5 lg:bottom-5 z-20 ios-glass-pill rounded-full px-3.5 py-2 flex items-center gap-1.5 text-xs font-semibold text-white hover:bg-white/15 active:scale-95 transition"
+            >
+              <Compass className="w-3.5 h-3.5 text-white/85" />
+              <span>Recenter</span>
+            </motion.button>
+          )}
+        </AnimatePresence>
+
+        {/* PlaneTrack / InboundAir-Style 3D Window Cockpit HUD Strip + Subtle Horizon Reticle */}
+        <AnimatePresence>
+          {windowViewSide && activeFlight && activeTab === 'detail' && !isFullMobileSheet && (() => {
+            const hudAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
+            const nextSight =
+              activeFlight.pois.find(
+                (p) =>
+                  p.progressPct >= flightProgressPct &&
+                  (p.side === windowViewSide || p.side === 'BOTH')
+              ) ?? activeFlight.pois[0];
+            const estKnots =
+              hudAlt.phase === 'Cruise'
+                ? 455
+                : hudAlt.phase === 'Climb'
+                ? 295
+                : 215;
+
+            return (
+              <>
+                {/* Subtle Center Horizon Reticle */}
+                <div className="pointer-events-none fixed inset-0 flex items-center justify-center z-10">
+                  <div className="relative flex items-center justify-center opacity-55">
+                    <div className="w-10 h-10 rounded-full border border-white/40" />
+                    <div className="absolute w-1.5 h-1.5 rounded-full bg-white" />
+                    <div className="absolute -left-5 w-4 h-px bg-white/35" />
+                    <div className="absolute -right-5 w-4 h-px bg-white/35" />
+                  </div>
+                </div>
+
+                <motion.div
+                  key="window-cockpit-hud"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
+                  className="absolute left-3 right-3 lg:left-5 lg:right-auto lg:bottom-5 z-20 lg:w-[420px] ios-glass-pill rounded-2xl p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-white/50">
+                        3D Window View
+                      </span>
+                      <span className="text-xs font-bold text-white truncate">
+                        {getFlightCompactTitle(activeFlight)} · Looking {windowViewSide === 'LEFT' ? 'Left (A)' : 'Right (F)'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWindowViewSide((s) => (s === 'LEFT' ? 'RIGHT' : 'LEFT'))
+                        }
+                        className="px-2 py-0.5 rounded-full bg-white/12 hover:bg-white/20 text-[10.5px] font-semibold text-white transition"
+                      >
+                        Flip {windowViewSide === 'LEFT' ? 'Right' : 'Left'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWindowViewSide(null)}
+                        aria-label="Exit 3D Window View"
+                        className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/70"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/10">
+                    <div>
+                      <div className="text-[9.5px] uppercase tracking-wider text-white/45">Altitude</div>
+                      <div className="text-xs font-bold text-white font-mono-tabular">
+                        {hudAlt.formattedFt}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[9.5px] uppercase tracking-wider text-white/45">Ground Spd</div>
+                      <div className="text-xs font-bold text-white font-mono-tabular">
+                        {estKnots} kt
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[9.5px] uppercase tracking-wider text-white/45">Next Sight</div>
+                      <div className="text-xs font-semibold text-white truncate">
+                        {nextSight ? nextSight.name : 'Open Horizon'}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              </>
+            );
+          })()}
+        </AnimatePresence>
 
         {/* Nearby Live Plane Info Card (adsb.lol) */}
         <AnimatePresence>
