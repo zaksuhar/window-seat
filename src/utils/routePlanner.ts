@@ -326,13 +326,22 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
   },
   // Showcase Route Landmarks: Norway (BOO -> SVJ), New Zealand (AKL -> ZQN), Hawaii (HNL -> LIH)
   {
-    name: 'Saltstraumen Maelstrom & Bodø Coast',
+    name: 'Saltfjorden & Bodø Harbor',
     category: 'Coastline',
-    lat: 67.228,
-    lon: 14.618,
+    lat: 67.288,
+    lon: 14.32,
+    litAtNight: true,
+    summary: 'Deep blue Arctic fjord waters and Bodø’s harbor breakwater unfold immediately on the initial climb-out bank.',
+    photographyTip: 'Look down-left immediately after wheels-up over Saltfjorden.',
+  },
+  {
+    name: 'Saltstraumen & Børvasstindan Range',
+    category: 'Mountain',
+    lat: 67.205,
+    lon: 14.68,
     litAtNight: false,
-    summary: 'Just south of Bodø climb-out, the world’s strongest tidal current swirls bright turquoise eddies through a narrow Arctic strait.',
-    photographyTip: 'Look down-right right after liftoff for swirling tidal rings beneath the Saltstraumen bridge.',
+    summary: 'Sharp snow-dusted alpine ridges rise inland from Saltstraumen’s swirling tidal maelstrom on the mainland side.',
+    photographyTip: 'Right windows catch the jagged Børvasstindan peaks right after takeoff.',
   },
   {
     name: 'Landegode Island & Lighthouse',
@@ -340,8 +349,17 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lat: 67.425,
     lon: 14.375,
     litAtNight: false,
-    summary: 'A dramatic pyramid-shaped Arctic island and crimson lighthouse guard the entrance to the Vestfjorden crossing.',
-    photographyTip: 'Sits directly beside the Dash-8 climb track before crossing open Arctic water.',
+    summary: 'A dramatic craggy Arctic pyramid island and lighthouse rise straight out of Vestfjorden north of Bodø.',
+    photographyTip: 'Left window frames Landegode cleanly as the Dash-8 heads over open water.',
+  },
+  {
+    name: 'Steigen Coast & Hamarøyskaftet Peak',
+    category: 'Mountain',
+    lat: 67.92,
+    lon: 15.32,
+    litAtNight: false,
+    summary: 'Rugged mainland fjords and the pointed granite spire of Hamarøyskaftet line the eastern horizon across Vestfjorden.',
+    photographyTip: 'Clear Arctic days reveal Hamarøyskaftet’s unmistakable granite horn on the right.',
   },
   {
     name: 'Reine & Hamnøy Fishing Villages',
@@ -349,44 +367,53 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lat: 67.932,
     lon: 13.089,
     litAtNight: true,
-    summary: 'Iconic red rorbuer fishing cabins perch on rocky islets beneath sheer granite spires along the southern Lofoten archipelago.',
+    summary: 'Iconic red rorbuer fishing cabins perch on rocky islets beneath sheer granite spires along southern Lofoten.',
     photographyTip: 'Scan left across Vestfjorden for the jagged silhouette of Olstinden and Reinebringen.',
   },
   {
-    name: 'Henningsvær Fishing Village & Pitch',
-    category: 'Coastline',
+    name: 'Henningsvær Village & Lofoten Wall',
+    category: 'Mountain',
     lat: 68.153,
     lon: 14.203,
     litAtNight: true,
-    summary: 'Known as the Venice of Lofoten, Henningsvær’s emerald soccer pitch and fishing harbors sit on tiny granite islets linked by bridges.',
-    photographyTip: 'Look left as you near the Lofoten coast — the bright green pitch pops against dark Arctic water.',
+    summary: 'Sheer 3,000-ft granite spires of the Lofoten Wall rise vertically above Henningsvær’s island fishing harbor and soccer pitch.',
+    photographyTip: 'Sit on the Left window for uninterrupted views of the jagged Arctic sea wall.',
   },
   {
-    name: 'Lofoten Wall Granite Peaks',
+    name: 'Vågakallen Peak & Kabelvåg',
     category: 'Mountain',
-    lat: 68.185,
-    lon: 14.34,
-    litAtNight: false,
-    summary: 'Sheer 3,000-foot granite spires of the Lofoten Wall rise vertically straight out of the Arctic Vestfjorden.',
-    photographyTip: 'Sit on the Left window for uninterrupted views of the jagged alpine sea wall.',
+    lat: 68.215,
+    lon: 14.43,
+    litAtNight: true,
+    summary: 'The towering King of Lofoten peak rises directly above Kabelvåg’s wooden cathedral and sheltered fjord coves.',
+    photographyTip: 'Stay ready below 3,000 ft on the Left as Vågakallen fills the window.',
   },
   {
-    name: 'Vågakallen Peak & Svolværgeita',
-    category: 'Mountain',
+    name: 'Svolvær Harbor & Svolværgeita',
+    category: 'Coastline',
     lat: 68.248,
     lon: 14.565,
     litAtNight: true,
-    summary: 'Final approach into Svolvær sweeps directly past Vågakallen peak, the twin-horned Svolvær Goat pinnacle, and harbor fishing villages.',
-    photographyTip: 'Stay ready below 3,000 ft — the low-altitude harbor turn frames vertical cliffs right outside.',
+    summary: 'Tight fishing harbors, red rorbuer cabins, and the twin-horned Svolvær Goat pinnacle frame final descent into Helle.',
+    photographyTip: 'Final approach skims past granite walls and turquoise channels seconds before touchdown.',
   },
   {
-    name: 'Manukau Harbour & Auckland Cones',
+    name: 'Manukau Harbour & Rangitoto Island',
     category: 'Coastline',
     lat: -37.04,
     lon: 174.66,
     litAtNight: true,
-    summary: 'Departing Auckland traces Manukau Harbour’s turquoise sandbars, volcanic cones, and Tasman surf beaches.',
-    photographyTip: 'Look out immediately after wheels-up before entering South Island cruise.',
+    summary: 'Departing Auckland reveals Manukau Harbour’s turquoise tidal flats, volcanic cones, and downtown’s Sky Tower.',
+    photographyTip: 'Look out immediately after liftoff before climbing south along the coast.',
+  },
+  {
+    name: 'Waikato River Mouth & Black-Sand Coast',
+    category: 'Waterway',
+    lat: -37.38,
+    lon: 174.71,
+    litAtNight: false,
+    summary: 'Winding river bends carve into dramatic iron-rich black-sand Tasman surf beaches along the North Island west coast.',
+    photographyTip: 'Left window tracks the striking contrast between river silt and dark sand.',
   },
   {
     name: 'Mount Taranaki Volcanic Cone',
@@ -394,17 +421,44 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lat: -39.2968,
     lon: 174.0634,
     litAtNight: false,
-    summary: 'New Zealand’s symmetrical snow-dusted volcanic cone rises dramatically out of a lush circular rainforest ring.',
-    photographyTip: 'Look left out the A window as you track south down the North Island coast.',
+    summary: 'New Zealand’s textbook symmetrical snow-dusted volcanic cone rises dramatically out of a circular green rainforest ring.',
+    photographyTip: 'Look left out the A window as you track south down the North Island.',
   },
   {
-    name: 'Marlborough Sounds & Cook Strait',
+    name: 'Tongariro Volcanic Plateau',
+    category: 'Volcano',
+    lat: -39.28,
+    lon: 175.56,
+    litAtNight: false,
+    summary: 'Mounts Ruapehu, Ngauruhoe, and Tongariro form a dramatic snow-capped volcanic trio inland across the central plateau.',
+    photographyTip: 'On clear crossings, all three volcanic cones align cleanly out the Left window.',
+  },
+  {
+    name: 'Cook Strait & Marlborough Sounds',
     category: 'Coastline',
     lat: -41.15,
     lon: 174.05,
     litAtNight: false,
-    summary: 'Sunken emerald fjord fingers and turquoise coves mark your crossing from the North Island to the South Island.',
-    photographyTip: 'Crisp branching sea-valleys make this one of New Zealand’s most photogenic cruise stretches.',
+    summary: 'Drowned emerald fjord valleys and bright turquoise islands mark the crossing from the North to the South Island.',
+    photographyTip: 'Branching sea-valleys make this one of New Zealand’s most photogenic cruise stretches.',
+  },
+  {
+    name: 'Farewell Spit & Golden Bay',
+    category: 'Coastline',
+    lat: -40.54,
+    lon: 172.92,
+    litAtNight: false,
+    summary: 'A 20-mile curving golden sandbar hooks gracefully into the Tasman Sea at the northwestern tip of the South Island.',
+    photographyTip: 'Right window (F) frames the entire sweeping sand arc on western tracks.',
+  },
+  {
+    name: 'Lake Tekapo & Lake Pukaki',
+    category: 'Waterway',
+    lat: -44.08,
+    lon: 170.21,
+    litAtNight: false,
+    summary: 'Intense milky-turquoise glacial lakes fed by alpine rock flour glow brilliantly along the Southern Alps foothills.',
+    photographyTip: 'Left window (A) catches the surreal electric-cyan water against dry golden tussock.',
   },
   {
     name: 'Aoraki / Mount Cook & Tasman Glacier',
@@ -412,8 +466,8 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lat: -43.595,
     lon: 170.142,
     litAtNight: false,
-    summary: 'New Zealand’s highest peak (12,218 ft) towers over the 17-mile Tasman Glacier and electric-blue glacial lakes.',
-    photographyTip: 'Front-lit afternoon sun makes Lake Pukaki and alpine snowfields glow bright cyan.',
+    summary: 'New Zealand’s highest peak (12,218 ft) towers over the 17-mile Tasman Glacier and braided alpine rivers.',
+    photographyTip: 'Front-lit afternoon sun makes snowfields and glacial ice ridges pop sharply.',
   },
   {
     name: 'Franz Josef & Fox Glaciers',
@@ -421,17 +475,17 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lat: -43.465,
     lon: 170.185,
     litAtNight: false,
-    summary: 'Steep white ice rivers plunge straight from the Southern Alps into emerald West Coast rainforest.',
-    photographyTip: 'Look down-angle along the Southern Alps crest for bright blue crevasse fields.',
+    summary: 'Twin rivers of blue glacial ice descend steeply from the Southern Alps straight toward emerald West Coast rainforest.',
+    photographyTip: 'Right window looks directly down the steep glacial icefalls toward the Tasman Sea.',
   },
   {
-    name: 'Milford Sound & Mitre Peak',
+    name: 'Milford Sound & Mount Aspiring',
     category: 'Glacier',
-    lat: -44.641,
-    lon: 167.897,
+    lat: -44.52,
+    lon: 168.45,
     litAtNight: false,
-    summary: 'Towering Mitre Peak and sheer glacier-carved Fiordland cliffs slice deep into the Tasman Sea off the western horizon.',
-    photographyTip: 'On clear descents toward Queenstown, scan right across Fiordland’s jagged snow peaks.',
+    summary: 'Sharp Matterhorn-like Mount Aspiring and sheer Fiordland walls slice toward Milford Sound off the western horizon.',
+    photographyTip: 'Right window catches Aspiring and glacial lakes Wānaka and Hāwea during descent.',
   },
   {
     name: 'The Remarkables & Lake Wakatipu',
@@ -439,17 +493,26 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lat: -45.055,
     lon: 168.81,
     litAtNight: false,
-    summary: 'Queenstown’s famous approach weaves through narrow alpine valleys past bright turquoise Lake Wakatipu and jagged Remarkables ridges.',
+    summary: 'Queenstown’s famous approach weaves through narrow alpine canyons past turquoise Lake Wakatipu and jagged Remarkables peaks.',
     photographyTip: 'Keep your camera out for the final 10 minutes — ridges rise right beside the wingtips.',
   },
   {
-    name: 'Pearl Harbor & Waiʻanae Coast',
+    name: 'Pearl Harbor & Ko Olina Lagoons',
     category: 'Coastline',
-    lat: 21.385,
-    lon: -158.14,
+    lat: 21.355,
+    lon: -158.02,
     litAtNight: true,
-    summary: 'Climbing west out of Honolulu sweeps past Pearl Harbor’s channels and Oʻahu’s emerald volcanic Waiʻanae ridges.',
-    photographyTip: 'Look left immediately after takeoff for turquoise reef shelves meeting volcanic cliffs.',
+    summary: 'Departing Honolulu frames Pearl Harbor’s historic channels, Ford Island, and Ko Olina’s man-made turquoise coves.',
+    photographyTip: 'Look left immediately after takeoff for the USS Arizona Memorial and reef shelves.',
+  },
+  {
+    name: 'Waiʻanae Range & Mākaha Coast',
+    category: 'Mountain',
+    lat: 21.485,
+    lon: -158.18,
+    litAtNight: false,
+    summary: 'Steep fluted green volcanic ridges rise dramatically behind white-sand beaches along Oʻahu’s leeward coast.',
+    photographyTip: 'Morning light illuminates the emerald valleys and cobalt Pacific surf lines.',
   },
   {
     name: 'Kaʻena Point & North Shore Reefs',
@@ -457,25 +520,34 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lat: 21.575,
     lon: -158.28,
     litAtNight: false,
-    summary: 'Oʻahu’s rugged western tip sends white Pacific swells crashing across remote lava benches and bright turquoise reefs.',
-    photographyTip: 'Look right across the tip of Oʻahu before crossing the open Kauaʻi Channel.',
+    summary: 'Oʻahu’s rugged westernmost tip sends north and south Pacific swells colliding across remote lava benches.',
+    photographyTip: 'Marks the scenic exit from Oʻahu before crossing the deep Kauaʻi Channel.',
+  },
+  {
+    name: 'Poʻipū & Kīpū Kai South Shore',
+    category: 'Coastline',
+    lat: 21.885,
+    lon: -159.43,
+    litAtNight: false,
+    summary: 'Sun-drenched golden coves, secluded Kīpū Kai beaches, and rugged sea cliffs trace Kauaʻi’s southern coastline.',
+    photographyTip: 'Right windows catch Poʻipū’s reefs on southern approaches into Līhuʻe.',
   },
   {
     name: 'Hāʻupu Range & Nāwiliwili Harbor',
     category: 'Coastline',
-    lat: 21.925,
-    lon: -159.395,
+    lat: 21.935,
+    lon: -159.37,
     litAtNight: true,
-    summary: 'Approaching Līhuʻe lines up Kauaʻi’s lush Hāʻupu ridge, emerald coastal cliffs, and Nāwiliwili Harbor.',
-    photographyTip: 'Left window (A) gives the clearest final-approach frame of Kauaʻi’s green ridges.',
+    summary: 'Jagged emerald peaks of the Hāʻupu range frame Kalapakī Beach, Nāwiliwili breakwater, and cruise harbor on final.',
+    photographyTip: 'Left window (A) gives the clearest final-approach frame of Kauaʻi’s green cliffs.',
   },
   {
-    name: 'Wailua Falls & Mount Waiʻaleʻale',
+    name: 'Mount Waiʻaleʻale & Wailua Falls',
     category: 'Mountain',
     lat: 22.055,
     lon: -159.455,
     litAtNight: false,
-    summary: 'Kauaʻi’s waterfall-streaked volcanic interior rises dramatically inland behind Līhuʻe with emerald fluted valleys.',
+    summary: 'Clouds hug Kauaʻi’s emerald central volcanic crater and waterfall-streaked valleys inland behind Līhuʻe.',
     photographyTip: 'Look slightly forward on final descent into LIH for misty ribbons of waterfalls.',
   },
 ];
@@ -894,15 +966,34 @@ export function buildRouteGuideFlight(params: {
       ? Number(Math.min(9.2, 7.8 + rightCount * 0.4).toFixed(1))
       : Number(Math.max(6.4, 6.9 + rightCount * 0.25).toFixed(1));
 
+  const shortNames = (list: ScenicPOI[]) =>
+    list
+      .map((p) => p.name.split(/\s*[&–—,]\s*/)[0].trim())
+      .filter(Boolean)
+      .slice(0, 3);
+  const joinNice = (arr: string[]) =>
+    arr.length <= 1
+      ? arr[0] || ''
+      : arr.length === 2
+      ? `${arr[0]} and ${arr[1]}`
+      : `${arr.slice(0, -1).join(', ')}, and ${arr[arr.length - 1]}`;
+
+  const leftTop = shortNames(pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH'));
+  const rightTop = shortNames(pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH'));
+
   const leftSideSummary =
-    recommendedSide === 'LEFT'
-      ? `${leftCount} scenic ${leftCount === 1 ? 'sight' : 'sights'} · ${eastbound && northernHemisphere ? 'Cooler shaded side.' : 'Stronger climb & cruise views.'}`
-      : `${leftCount} ${leftCount === 1 ? 'sight' : 'sights'} · ${eastbound ? 'Calm horizon views.' : 'Takeoff & landing views.'}`;
+    leftTop.length > 0
+      ? `Left windows (A) sweep past ${joinNice(leftTop)} ${
+          eastbound && northernHemisphere ? 'in cooler shaded light.' : 'along climb, cruise, and approach.'
+        }`
+      : `Left windows (A) open wide horizon views departing ${o.city} toward ${d.city}.`;
 
   const rightSideSummary =
-    recommendedSide === 'RIGHT'
-      ? `${rightCount} scenic ${rightCount === 1 ? 'sight' : 'sights'} · ${westbound && northernHemisphere ? 'Cooler shaded side.' : 'Stronger cruise & approach views.'}`
-      : `${rightCount} ${rightCount === 1 ? 'sight' : 'sights'} · ${westbound ? 'Calm horizon views.' : 'Takeoff & landing views.'}`;
+    rightTop.length > 0
+      ? `Right windows (F) frame ${joinNice(rightTop)} ${
+          westbound && northernHemisphere ? 'in cooler shaded light.' : 'along cruise and final descent.'
+        }`
+      : `Right windows (F) open wide coastal horizons arriving into ${d.city}.`;
 
   // Clean spherical great-circle flight path (never zig-zag sideways onto off-wing POIs)
   const waypoints = [

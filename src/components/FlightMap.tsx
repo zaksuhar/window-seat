@@ -80,6 +80,7 @@ interface FlightMapProps {
   isOffline?: boolean;
   controlsBottomOffset?: string;
   hideFloatingControls?: boolean;
+  hasOpenMapCard?: boolean;
   mobileDockDetent?: 'pill' | 'half' | 'full';
   onFocusPlane: () => void;
   onShowFullPath?: () => void;
@@ -121,6 +122,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   isOffline = false,
   controlsBottomOffset = '16px',
   hideFloatingControls = false,
+  hasOpenMapCard = false,
   mobileDockDetent = 'half',
   onFocusPlane,
   onShowFullPath,
@@ -1201,7 +1203,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
           - Pill & Desktop: full sleek rail with popular toggles + +/- zoom + Layers (Nearby Live Planes & Data Providers) */}
       {(() => {
         const isMobileExpanded = !isSideBySide && (mobileDockDetent === 'full' || hideFloatingControls);
-        const isCollapsedRail = isMobileExpanded || railCollapsed;
+        const isCollapsedRail =
+          isMobileExpanded || (!isSideBySide && hasOpenMapCard) || railCollapsed;
 
         return (
           <div className="absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
@@ -1478,7 +1481,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
                   <div className="w-5 h-px bg-white/15 my-0.5" />
 
-                  {/* 4. Arrow <-> Flight Path (toggle opposites) */}
+                  {/* 4. Tracking <-> Route (shows CURRENT active mode) */}
                   <button
                     type="button"
                     onClick={() => {
@@ -1489,8 +1492,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                         handleZoomInOnFlight();
                       }
                     }}
-                    aria-label={followPlane ? 'Fit full flight route' : 'Track aircraft location'}
-                    title={followPlane ? 'Fit to Route' : 'Follow Plane'}
+                    aria-label={followPlane ? 'Tracking aircraft (tap to fit route)' : 'Viewing route (tap to follow plane)'}
+                    title={followPlane ? 'Following Plane · Tap to Fit Route' : 'Route View · Tap to Follow Plane'}
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       followPlane
                         ? 'bg-white/24 text-white ring-1 ring-white/20'
@@ -1498,13 +1501,13 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }`}
                   >
                     {followPlane ? (
-                      <Route className="w-[15px] h-[15px]" />
-                    ) : (
                       <Navigation className="w-[15px] h-[15px]" />
+                    ) : (
+                      <Route className="w-[15px] h-[15px]" />
                     )}
                   </button>
 
-                  {/* 5. Satellite <-> Dark (toggle opposites) */}
+                  {/* 5. Satellite <-> Dark (shows CURRENT active map style) */}
                   <button
                     type="button"
                     onClick={() => {
@@ -1515,8 +1518,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                       }
                       setSatelliteEnabled((s) => !s);
                     }}
-                    aria-label={showEarthHybrid ? 'Switch to dark map' : 'Switch to satellite map'}
-                    title={showEarthHybrid ? 'Switch to Dark Map' : 'Switch to Satellite Map'}
+                    aria-label={showEarthHybrid ? 'Satellite active (tap for dark map)' : 'Dark map active (tap for satellite)'}
+                    title={showEarthHybrid ? 'Satellite Map · Tap for Dark' : 'Dark Map · Tap for Satellite'}
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       showEarthHybrid
                         ? 'bg-white/24 text-white ring-1 ring-white/20'
@@ -1524,28 +1527,28 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     }`}
                   >
                     {showEarthHybrid ? (
-                      <Moon className="w-[15px] h-[15px]" />
-                    ) : (
                       <Globe className="w-[15px] h-[15px]" />
+                    ) : (
+                      <Moon className="w-[15px] h-[15px]" />
                     )}
                   </button>
 
-                  {/* 6. 3D <-> 2D (toggle opposites) */}
+                  {/* 6. 3D <-> 2D (shows CURRENT active projection) */}
                   <button
                     type="button"
                     onClick={() => {
                       setShowMapMenu(false);
                       setMode((m) => (m === '3d' ? '2d' : '3d'));
                     }}
-                    aria-label={mode === '3d' ? 'Switch to 2D flat map' : 'Switch to 3D globe'}
-                    title={mode === '3d' ? 'Switch to 2D' : 'Switch to 3D'}
+                    aria-label={mode === '3d' ? '3D active (tap for 2D)' : '2D active (tap for 3D)'}
+                    title={mode === '3d' ? '3D Globe · Tap for 2D' : '2D Map · Tap for 3D'}
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center text-[11px] font-bold transition ${
                       mode === '3d'
                         ? 'bg-white/24 text-white ring-1 ring-white/20'
                         : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    {mode === '3d' ? '2D' : '3D'}
+                    {mode === '3d' ? '3D' : '2D'}
                   </button>
 
                   {/* 7. Layers (Nearby Live Planes + Data Providers Info) */}

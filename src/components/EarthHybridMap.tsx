@@ -134,9 +134,8 @@ function buildHybridStyle(
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
-        // Cap at zoom 11 so Esri never returns grey "Map data not yet available" tiles over open ocean;
-        // MapLibre smoothly over-zooms while vector runways & 3D buildings stay razor-sharp above zoom 11.
-        maxzoom: 11,
+        // Zoom 14 keeps mountains, islands, beaches & cities crystal-sharp in 3D Window/Cockpit views.
+        maxzoom: 14,
       },
       'openfreemap-vector': {
         type: 'vector',
@@ -575,10 +574,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const activeCoords = allTracks[curActive.id] ?? [];
       if (activeCoords.length < 2) return;
       const pct = progressRef.current;
-      const { pos: pCoord, floorIdx } = getPlanePosition(activeCoords, pct);
+      const { pos: pCoord, nextPos: pNextCoord, floorIdx } = getPlanePosition(activeCoords, pct);
       const flownCoords: Array<[number, number]> =
         pct > 0 ? [...activeCoords.slice(0, floorIdx + 1), pCoord] : [];
       const aheadCoords: Array<[number, number]> = [pCoord, ...activeCoords.slice(floorIdx + 1)];
+
+      // Laser-lock the plane SVG angle directly to the screen-space projected flight line
+      // so it stays dead-straight on the line at ANY 3D pitch, globe curvature, or bearing!
+      if (planeSvgRef.current) {
+        const ptA = map.project(pCoord);
+        const ptB = map.project(pNextCoord);
+        const sdx = ptB.x - ptA.x;
+        const sdy = ptB.y - ptA.y;
+        if (Math.hypot(sdx, sdy) > 0.15) {
+          const screenAngleDeg = (Math.atan2(sdy, sdx) * 180) / Math.PI + 90;
+          planeSvgRef.current.style.transform = `rotate(${screenAngleDeg.toFixed(1)}deg)`;
+        }
+      }
 
       const aheadD = projectToD(map, aheadCoords, is3DGlobe);
       const flownD = projectToD(map, flownCoords, is3DGlobe);
@@ -734,7 +746,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         zoom: activeFlight ? (followPlane ? 9.5 : 5.2) : isSideBySide ? 2.1 : 1.45,
         pitch: modeRef.current === '3d' ? (activeFlight ? 44 : 14) : 0,
         bearing: 0,
-        maxPitch: 74,
+        maxPitch: 68,
         minZoom: 1.5,
         maxZoom: 17.5,
         fadeDuration: 100,
@@ -787,7 +799,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     const fetchExploreGreyDots = async () => {
       const z = map.getZoom();
-      if (z < 7.0) {
+      if (z < 5.2) {
         for (const m of exploreMarkersRef.current) m.remove();
         exploreMarkersRef.current = [];
         lastExploreCenterRef.current = null;
@@ -796,7 +808,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const center = map.getCenter();
       if (
         lastExploreCenterRef.current &&
-        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lng) < 0.08
+        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lng) < 0.05
       ) {
         return;
       }
@@ -806,7 +818,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         const url =
           `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
           `&ggscoord=${center.lat.toFixed(4)}|${center.lng.toFixed(4)}` +
-          `&ggsradius=10000&ggslimit=14&prop=coordinates|extracts|pageimages` +
+          `&ggsradius=10000&ggslimit=22&prop=coordinates|extracts|pageimages` +
           `&exintro=1&explaintext=1&exsentences=1&piprop=thumbnail&pithumbsize=240&format=json&origin=*`;
         const res = await fetch(url);
         if (!res.ok) return;
@@ -831,7 +843,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
         const items: ExploreMapPoi[] = [];
         for (const p of pages) {
-          if (items.length >= 10) break;
+          if (items.length >= 16) break;
           const title = p.title?.trim();
           const c = p.coordinates?.[0];
           if (!title || !c || skipRx.test(title)) continue;
@@ -890,13 +902,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
 
     const handleRotate = () => {
-      const currentFlight = activeFlightRef.current;
-      if (!planeSvgRef.current || !currentFlight) return;
-      const coords = tracksByIdRef.current[currentFlight.id] ?? [];
-      if (coords.length < 2) return;
-      const { pos, nextPos } = getPlanePosition(coords, progressRef.current);
-      const heading = computeBearingDeg(pos, nextPos);
-      planeSvgRef.current.style.transform = `rotate(${heading - map.getBearing()}deg)`;
+      redrawSvgRoutes();
     };
 
     const handleError = (rawEvent: unknown) => {
@@ -1089,7 +1095,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const allCoords = tracksById[activeFlight.id] ?? [];
     if (allCoords.length < 2) return;
 
-    const { pos: planeCoord, nextPos: planeNextCoord, floorIdx } = getPlanePosition(
+    const { pos: planeCoord, floorIdx } = getPlanePosition(
       allCoords,
       flightProgressPct
     );
@@ -1126,8 +1132,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : EMPTY_FC
     );
 
-    const heading = computeBearingDeg(planeCoord, planeNextCoord);
-    const relativeRot = heading - map.getBearing();
     const callsign = getMapCallsign(activeFlight);
     const liveAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
     const estKt =
@@ -1238,9 +1242,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
 
     if (planeSvgRef.current) {
-      planeSvgRef.current.style.transform = `rotate(${relativeRot}deg)`;
-      // In Cockpit view, hide the aircraft icon so you look purely out the front windshield
-      planeSvgRef.current.style.opacity = windowViewSide === 'COCKPIT' ? '0' : '1';
+      planeSvgRef.current.style.opacity = '1';
     }
     if (planeSunDotRef.current) {
       planeSunDotRef.current.setAttribute('opacity', '0');
@@ -1671,10 +1673,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
   }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, tracksById, flightProgressPct]);
 
+  const prevWindowModeRef = useRef<Camera3DMode>(null);
+  const prevWindowPoiRef = useRef<string | null>(null);
+
   // True 5-Mode 3D Camera Suite: Left Window, Right Window, Cockpit, Chase & Auto Cinematic Pan
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !activeFlight || !windowViewSide) return;
+    if (!map || !mapReady || !activeFlight || !windowViewSide) {
+      prevWindowModeRef.current = windowViewSide;
+      return;
+    }
     const coords = tracksById[activeFlight.id] ?? [];
     if (coords.length < 2) return;
     const { pos, nextPos } = getPlanePosition(coords, flightProgressPct);
@@ -1690,6 +1698,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
 
     if (windowViewSide === 'AUTO') {
+      prevWindowModeRef.current = 'AUTO';
       // Smoothly pan & cycle across Chase -> Left Window -> Cockpit -> Right Window -> 360° Orbit
       let rafId = 0;
       const startTime = performance.now();
@@ -1697,8 +1706,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const animateAuto = (now: number) => {
         const elapsedSec = (now - startTime) / 1000;
         const bearing = (heading + elapsedSec * 14) % 360;
-        const zoomWave = 10.6 + Math.sin(elapsedSec * 0.4) * 0.7; // sweeping 9.9 -> 11.3 vistas
-        const pitchWave = 68 + Math.cos(elapsedSec * 0.3) * 9; // 59° orbit -> 77° horizon
+        const zoomWave = 11.4 + Math.sin(elapsedSec * 0.4) * 0.6;
+        const pitchWave = 60 + Math.cos(elapsedSec * 0.3) * 6;
         isProgrammaticMoveRef.current = true;
         map.jumpTo({
           center: pos,
@@ -1714,48 +1723,84 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       };
     }
 
-    const lookBearing =
-      windowViewSide === 'LEFT'
-        ? (heading - 90 + 360) % 360
-        : windowViewSide === 'RIGHT'
-        ? (heading + 90) % 360
-        : heading;
+    // When looking out Left or Right window, aim closely at the active/nearest POI's 3D terrain on that side!
+    const sidePoi =
+      windowViewSide === 'LEFT' || windowViewSide === 'RIGHT'
+        ? activeFlight.pois.find(
+            (p) =>
+              p.id === selectedPoiId &&
+              (p.side === windowViewSide || p.side === 'BOTH')
+          ) ??
+          activeFlight.pois.find(
+            (p) =>
+              Math.abs(p.progressPct - flightProgressPct) <= 18 &&
+              (p.side === windowViewSide || p.side === 'BOTH')
+          ) ??
+          null
+        : null;
+
+    const lookBearing = sidePoi
+      ? computeBearingDeg(pos, [sidePoi.lon, sidePoi.lat])
+      : windowViewSide === 'LEFT'
+      ? (heading - 90 + 360) % 360
+      : windowViewSide === 'RIGHT'
+      ? (heading + 90) % 360
+      : heading;
 
     const targetCenter: [number, number] =
       windowViewSide === 'COCKPIT'
-        ? offsetPoint(0.035, heading) // true pilot's-eye front windshield view
+        ? offsetPoint(0.01, heading) // directly behind the plane looking forward down the track
         : windowViewSide === 'CHASE'
-        ? offsetPoint(0.012, (heading + 180) % 360) // tight InboundAir-style chase behind the mini 3D plane
+        ? offsetPoint(0.014, (heading + 180) % 360) // tight chase behind aircraft
+        : sidePoi
+        ? [sidePoi.lon, sidePoi.lat] // crisp zoomed-in 3D render right onto the POI's terrain
         : windowViewSide === 'LEFT'
-        ? offsetPoint(0.032, (heading - 90 + 360) % 360) // zoomed-in port window terrain vista
-        : offsetPoint(0.032, (heading + 90) % 360); // zoomed-in starboard window terrain vista
+        ? offsetPoint(0.024, (heading - 90 + 360) % 360)
+        : offsetPoint(0.024, (heading + 90) % 360);
 
+    // Keep pitch strictly <= 66° so MapLibre 3D globe + mountain terrain never clips the near-plane!
     const targetPitch =
       windowViewSide === 'COCKPIT'
-        ? 84
-        : windowViewSide === 'CHASE'
         ? 66
-        : 76;
+        : windowViewSide === 'CHASE'
+        ? 60
+        : 62;
     const targetZoom =
       windowViewSide === 'COCKPIT'
-        ? 12.6
+        ? 13.0
         : windowViewSide === 'CHASE'
         ? 12.4
-        : 12.2;
+        : 12.6;
 
     // Suppress unused variable warning for hdgRad
     void hdgRad;
 
+    const modeOrPoiChanged =
+      prevWindowModeRef.current !== windowViewSide ||
+      prevWindowPoiRef.current !== (sidePoi?.id ?? null);
+    prevWindowModeRef.current = windowViewSide;
+    prevWindowPoiRef.current = sidePoi?.id ?? null;
+
     isProgrammaticMoveRef.current = true;
-    map.easeTo({
-      center: targetCenter,
-      zoom: targetZoom,
-      pitch: targetPitch,
-      bearing: lookBearing,
-      duration: 600,
-      essential: true,
-    });
-  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct]);
+    if (modeOrPoiChanged) {
+      map.easeTo({
+        center: targetCenter,
+        zoom: targetZoom,
+        pitch: targetPitch,
+        bearing: lookBearing,
+        duration: 460,
+        essential: true,
+      });
+    } else {
+      // Frame-locked jumpTo during live flight playback prevents stacked easeTo stutter!
+      map.jumpTo({
+        center: targetCenter,
+        zoom: targetZoom,
+        pitch: targetPitch,
+        bearing: lookBearing,
+      });
+    }
+  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId]);
 
   // Render optional translucent nearby live planes (adsb.lol, OFF by default)
   useEffect(() => {

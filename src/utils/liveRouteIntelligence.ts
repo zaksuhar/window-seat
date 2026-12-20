@@ -534,30 +534,47 @@ export function optimizeFlightOverviewLive(
     rightRating
   )}), ${topHighlightText}, with ${skySummary} ${glarePhrase}.`;
 
-  const leftCount = pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH').length;
-  const rightCount = pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH').length;
+  const leftNames = pois
+    .filter((p) => p.side === 'LEFT' || p.side === 'BOTH')
+    .map((p) => p.name.split(/\s*[&–—,]\s*/)[0].trim())
+    .slice(0, 3);
+  const rightNames = pois
+    .filter((p) => p.side === 'RIGHT' || p.side === 'BOTH')
+    .map((p) => p.name.split(/\s*[&–—,]\s*/)[0].trim())
+    .slice(0, 3);
 
-  const leftSideSummary =
-    recommendedSide === 'LEFT'
-      ? glare.isFullNight
-        ? `${leftCount} scenic ${leftCount === 1 ? 'sight' : 'sights'} · Clear night views.`
-        : `${leftCount} scenic ${leftCount === 1 ? 'sight' : 'sights'} · ${glare.leftSunPct}% sun${
-            glare.leftSunPct <= 35 ? ' (cooler shade)' : ''
-          }.`
-      : glare.isFullNight
-      ? `${leftCount} ${leftCount === 1 ? 'sight' : 'sights'} on takeoff & landing.`
-      : `${leftCount} ${leftCount === 1 ? 'sight' : 'sights'} · ${glare.leftSunPct}% direct sun.`;
+  const hasCuratedLeft =
+    !flight.isRoutePreview &&
+    flight.aiOverview.leftSideSummary.length > 48 &&
+    !flight.aiOverview.leftSideSummary.includes('·');
+  const hasCuratedRight =
+    !flight.isRoutePreview &&
+    flight.aiOverview.rightSideSummary.length > 48 &&
+    !flight.aiOverview.rightSideSummary.includes('·');
 
-  const rightSideSummary =
-    recommendedSide === 'RIGHT'
-      ? glare.isFullNight
-        ? `${rightCount} scenic ${rightCount === 1 ? 'sight' : 'sights'} · Clear night views.`
-        : `${rightCount} scenic ${rightCount === 1 ? 'sight' : 'sights'} · ${glare.rightSunPct}% sun${
-            glare.rightSunPct <= 35 ? ' (cooler shade)' : ''
-          }.`
-      : glare.isFullNight
-      ? `${rightCount} ${rightCount === 1 ? 'sight' : 'sights'} on takeoff & landing.`
-      : `${rightCount} ${rightCount === 1 ? 'sight' : 'sights'} · ${glare.rightSunPct}% direct sun.`;
+  const leftSunPhrase = glare.isFullNight
+    ? 'under crisp night skies.'
+    : glare.leftSunPct <= 30
+    ? `in cooler shaded light (${glare.leftSunPct}% sun).`
+    : `with ${glare.leftSunPct}% direct sun exposure.`;
+
+  const rightSunPhrase = glare.isFullNight
+    ? 'under crisp night skies.'
+    : glare.rightSunPct <= 30
+    ? `in cooler shaded light (${glare.rightSunPct}% sun).`
+    : `with ${glare.rightSunPct}% direct sun exposure.`;
+
+  const leftSideSummary = hasCuratedLeft
+    ? flight.aiOverview.leftSideSummary
+    : leftNames.length > 0
+    ? `Left windows (A) sweep past ${formatList(leftNames)} ${leftSunPhrase}`
+    : `Left windows (A) look across open horizons and ${flight.origin.city} departure turns ${leftSunPhrase}`;
+
+  const rightSideSummary = hasCuratedRight
+    ? flight.aiOverview.rightSideSummary
+    : rightNames.length > 0
+    ? `Right windows (F) frame ${formatList(rightNames)} ${rightSunPhrase}`
+    : `Right windows (F) look across wide coastal horizons arriving into ${flight.destination.city} ${rightSunPhrase}`;
 
   const sunlightNote = glare.isFullNight
     ? hasLiveAurora

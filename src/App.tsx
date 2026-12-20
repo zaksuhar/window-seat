@@ -1580,6 +1580,9 @@ export default function App() {
           isOffline={effectivelyOffline}
           controlsBottomOffset={controlsBottomOffset}
           hideFloatingControls={isFullMobileSheet}
+          hasOpenMapCard={Boolean(
+            selectedPoiId || selectedAirport || selectedNearbyPlane || selectedExplorePoi
+          )}
           mobileDockDetent={dockDetent}
           onFocusPlane={() => {
             if (activeTab === 'flights' && activeFlight) {
@@ -1659,9 +1662,16 @@ export default function App() {
           }}
         />
 
-        {/* Floating Apple-Maps-Style Recenter Pill (appears when user pans away) */}
+        {/* Floating Apple-Maps-Style Recenter Pill (never overlaps floating mobile cards) */}
         <AnimatePresence>
-          {hasPannedAway && !isFullMobileSheet && !windowViewSide && (
+          {hasPannedAway &&
+            !isFullMobileSheet &&
+            !windowViewSide &&
+            (isWideScreen ||
+              (!selectedPoiId &&
+                !selectedAirport &&
+                !selectedNearbyPlane &&
+                !selectedExplorePoi)) && (
             <motion.button
               key="recenter-pill"
               type="button"
