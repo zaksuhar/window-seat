@@ -401,53 +401,66 @@ export default function App() {
     };
   }, [activeFlight?.id, effectivelyOffline, auroraForecast]);
 
-  // Auto-sync live takeoff (adsb.lol) when opening a logged flight scheduled for today
+  // Auto-start & continuously live-track airborne logged flights via adsb.lol (every 20s)
   useEffect(() => {
     if (!activeFlight || activeTab !== 'detail' || effectivelyOffline) return;
     if (!hasRealFlightNumber(activeFlight)) return;
     if (computeDaysUntil(activeFlight) > 0 && activeFlight.status !== 'In Flight') return;
 
     let cancelled = false;
-    fetchLiveFlightTelemetry(activeFlight.flightNumber, false).then((live) => {
-      if (cancelled || !live || !live.isAirborne) return;
-      const coords = buildFlightTrackCoords(activeFlight);
-      if (coords.length >= 2) {
-        let bestIdx = 0;
-        let bestDist = Infinity;
-        for (let i = 0; i < coords.length; i++) {
-          const d = Math.hypot(coords[i][0] - live.lon, coords[i][1] - live.lat);
-          if (d < bestDist) {
-            bestDist = d;
-            bestIdx = i;
+    let notifiedTakeoff = activeFlight.status === 'In Flight';
+
+    const syncLive = () => {
+      fetchLiveFlightTelemetry(activeFlight.flightNumber, false).then((live) => {
+        if (cancelled || !live || !live.isAirborne) return;
+        const coords = buildFlightTrackCoords(activeFlight);
+        if (coords.length >= 2) {
+          let bestIdx = 0;
+          let bestDist = Infinity;
+          for (let i = 0; i < coords.length; i++) {
+            const d = Math.hypot(coords[i][0] - live.lon, coords[i][1] - live.lat);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = i;
+            }
           }
+          const livePct = Math.max(2, Math.min(98, (bestIdx / (coords.length - 1)) * 100));
+          setFlightProgressPct(livePct);
         }
-        const livePct = Math.max(2, Math.min(98, (bestIdx / (coords.length - 1)) * 100));
-        setFlightProgressPct(livePct);
-      }
-      setIsSimulating(true);
-      setFollowPlane(true);
-      setFlights((prev) =>
-        prev.map((f) =>
-          f.id === activeFlight.id
-            ? {
-                ...f,
-                status: 'In Flight',
-                cruiseAltitudeFt:
-                  live.altitudeFt > 1000 ? Math.max(f.cruiseAltitudeFt, live.altitudeFt) : f.cruiseAltitudeFt,
-              }
-            : f
-        )
-      );
-      setScenicToast({
-        id: `live-takeoff-${activeFlight.id}`,
-        title: `${getFlightCompactTitle(activeFlight)} · Live Airborne`,
-        subtitle: `Synced via ADS-B at ${live.altitudeFt.toLocaleString()} ft — tracking live.`,
-        side: 'BOTH',
+        setIsSimulating(true);
+        setFollowPlane(true);
+        setFlights((prev) =>
+          prev.map((f) =>
+            f.id === activeFlight.id
+              ? {
+                  ...f,
+                  status: 'In Flight',
+                  cruiseAltitudeFt:
+                    live.altitudeFt > 1000 ? Math.max(f.cruiseAltitudeFt, live.altitudeFt) : f.cruiseAltitudeFt,
+                  cruiseSpeedMph:
+                    live.groundSpeedMph > 120 ? live.groundSpeedMph : f.cruiseSpeedMph,
+                }
+              : f
+          )
+        );
+        if (!notifiedTakeoff) {
+          notifiedTakeoff = true;
+          setScenicToast({
+            id: `live-takeoff-${activeFlight.id}`,
+            title: `${getFlightCompactTitle(activeFlight)} · Live Airborne`,
+            subtitle: `Synced via ADS-B at ${live.altitudeFt.toLocaleString()} ft — tracking live.`,
+            side: 'BOTH',
+          });
+        }
       });
-    });
+    };
+
+    syncLive();
+    const interval = window.setInterval(syncLive, 20_000);
 
     return () => {
       cancelled = true;
+      window.clearInterval(interval);
     };
   }, [activeFlight?.id, activeTab, effectivelyOffline]);
 
