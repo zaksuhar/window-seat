@@ -23,6 +23,7 @@ import {
   ExternalLink,
   Plus,
   Eye,
+  Globe,
 } from 'lucide-react';
 import type {
   FlightRecord,
@@ -48,6 +49,7 @@ import {
 } from '../utils/visibility';
 import type { AuroraForecast } from '../utils/liveTelemetry';
 import { AirlineEmblem } from './AirlineEmblem';
+import { AircraftLiveryRender } from './AircraftLiveryRender';
 import { CabinSunDial } from './CabinSunDial';
 import type { Camera3DMode } from './EarthHybridMap';
 import { PoiCategoryIcon } from './PoiCategoryIcon';
@@ -907,6 +909,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
                     <div className="flex items-center gap-1 shrink-0">
                       <a
+                        href={`https://earth.google.com/web/@${poi.lat.toFixed(4)},${poi.lon.toFixed(4)},${Math.max(500, Math.round((poi.elevationFt || 1500) * 0.3048))}a,12000d,35y,0h,55t,0r`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Open ${poi.name} in Google Earth 3D`}
+                        title={`Explore ${poi.name} in 3D Google Earth`}
+                        className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.15] flex items-center justify-center text-white/65 hover:text-white transition"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                      </a>
+                      <a
                         href={getPoiGoogleSearchUrl(poi)}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -975,11 +988,20 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
         {/* 6. Symmetric 3 + 3 + 3 Bottom Details: Sun & Sky Details -> Flight Conditions -> Aviation Information */}
         <section ref={weatherDetailsRef} className="space-y-4 pt-2">
-          {/* Block 1: SUN & SKY DETAILS (3 equal-size boxes, zero "..." truncation) */}
+          {/* Block 1: SUN & SKY DETAILS (Live Cabin Sun Path at top -> 3 equal boxes below) */}
           <div className="space-y-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
               Sun &amp; Sky Details
             </h2>
+
+            {/* Full-Width Live Moving Cabin Sun Path + Sleep / Views / Avoid Wing Rows */}
+            <CabinSunDial
+              flight={flight}
+              flightProgressPct={flightProgressPct}
+              sunGlare={sunGlare}
+              recommendedSide={recommendedSide}
+            />
+
             <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
               <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
@@ -1043,13 +1065,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* Full-Width Airplane Sun Path Card + 3 Equal-Size Boxes (Sleep, Views, Best Rows) */}
-            <CabinSunDial
-              flight={flight}
-              sunGlare={sunGlare}
-              recommendedSide={recommendedSide}
-            />
           </div>
 
           {/* Block 2: FLIGHT CONDITIONS (3 equal-size boxes with weather icons + directional arrows, ZERO "..." truncation) */}
@@ -1193,22 +1208,28 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </div>
             </div>
 
-            {/* Aircraft & Backtesting Sources */}
-            <div className="ios-glass-card rounded-[20px] p-3.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-sm font-bold text-white">{flight.aircraftType}</div>
+            {/* Aircraft with Realistic Airline-Livery 3D Render & Backtesting Sources */}
+            <div className="ios-glass-card rounded-[20px] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <div className="text-sm font-bold text-white truncate">{flight.aircraftType}</div>
+                    {hasRealFlightNumber(flight) && (
+                      <span className="px-2 py-0.5 rounded-lg bg-white/[0.1] font-mono-tabular text-[10.5px] font-semibold text-white shrink-0">
+                        {flight.aircraftCode}
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[11px] text-white/55 font-mono-tabular mt-0.5">
                     {getRealRegistration(flight)
                       ? `${getRealRegistration(flight)} · ${flight.distanceMiles.toLocaleString()} mi`
                       : `${flight.distanceMiles.toLocaleString()} mi route`}
                   </div>
                 </div>
-                {hasRealFlightNumber(flight) && (
-                  <span className="px-2 py-0.5 rounded-lg bg-white/[0.1] font-mono-tabular text-[11px] font-semibold text-white">
-                    {flight.aircraftCode}
-                  </span>
-                )}
+                <AircraftLiveryRender
+                  airlineCode={flight.airlineCode}
+                  brandColor={flight.brandColor}
+                />
               </div>
 
               {flight.trustedSources && flight.trustedSources.length > 0 && (
@@ -1268,6 +1289,18 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <ArrowUpRight className="w-3 h-3 shrink-0" />
                 <span>Open in Apple Maps</span>
               </a>
+            </div>
+            <div className="px-1 pt-0.5 text-[10px] text-white/40 font-mono-tabular">
+              {isOffline
+                ? 'Offline cache active · Connect to Wi-Fi for live refresh'
+                : `Live weather, aurora & ADS-B synced · Updated ${
+                    routeWeather.fetchedAt
+                      ? new Date(routeWeather.fetchedAt).toLocaleTimeString([], {
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })
+                      : 'just now'
+                  }`}
             </div>
           </div>
         </section>

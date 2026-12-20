@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Moon, Eye, Armchair } from 'lucide-react';
+import { Moon, Eye, AlertTriangle } from 'lucide-react';
 import type { FlightRecord } from '../types/flight';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from '../utils/flightTrack';
 import {
@@ -11,6 +11,7 @@ import {
 
 interface CabinSunDialProps {
   flight: FlightRecord;
+  flightProgressPct: number;
   sunGlare: RouteSunGlareSummary;
   recommendedSide: 'LEFT' | 'RIGHT';
 }
@@ -24,17 +25,19 @@ interface SunSample {
 
 export const CabinSunDial: React.FC<CabinSunDialProps> = ({
   flight,
+  flightProgressPct,
   sunGlare,
   recommendedSide,
 }) => {
+  const trackCoords = useMemo(() => buildFlightTrackCoords(flight), [flight]);
+
   const samples = useMemo<SunSample[]>(() => {
-    const coords = buildFlightTrackCoords(flight);
-    if (coords.length < 2) return [];
+    if (trackCoords.length < 2) return [];
     const out: SunSample[] = [];
     const steps = 16;
     for (let i = 0; i <= steps; i++) {
       const pct = (i / steps) * 100;
-      const { pos, nextPos } = getPlanePosition(coords, pct);
+      const { pos, nextPos } = getPlanePosition(trackCoords, pct);
       const heading = computeBearingDeg(pos, nextPos);
       const ts = getCrossingTimestampMs(flight, pct);
       const elev = computeSunElevationDeg(pos[1], pos[0], ts);
@@ -46,7 +49,26 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
       out.push({ progressPct: pct, relAngleDeg: rel, elevationDeg: elev, phase });
     }
     return out;
-  }, [flight]);
+  }, [flight, trackCoords]);
+
+  // Live current sun position on the dial for the current flightProgressPct
+  const currentSun = useMemo(() => {
+    if (trackCoords.length < 2) return null;
+    const { pos, nextPos } = getPlanePosition(trackCoords, flightProgressPct);
+    const heading = computeBearingDeg(pos, nextPos);
+    const ts = getCrossingTimestampMs(flight, flightProgressPct);
+    const elev = computeSunElevationDeg(pos[1], pos[0], ts);
+    const az = computeSunAzimuthDeg(pos[1], pos[0], ts);
+    let rel = ((az - heading + 540) % 360) - 180;
+    if (rel < -180) rel += 360;
+    const rad = ((rel - 90) * Math.PI) / 180;
+    return {
+      cx: 50 + Math.cos(rad) * 32,
+      cy: 50 + Math.sin(rad) * 32,
+      elev,
+      isSunRight: rel >= 0,
+    };
+  }, [flight, trackCoords, flightProgressPct]);
 
   const sleepSideShort = sunGlare.isFullNight
     ? 'Either Side'
@@ -60,115 +82,120 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
   const viewSideCount = flight.pois.filter(
     (p) => p.side === recommendedSide || p.side === 'BOTH'
   ).length;
-  const wingFreeRows =
-    flight.aircraftCode?.startsWith('B78') || flight.aircraftCode?.startsWith('B77') || flight.aircraftCode?.startsWith('A35')
-      ? 'Rows 1–14 / 30+'
-      : 'Rows 1–10 / 22+';
+  const isWidebody =
+    flight.aircraftCode?.startsWith('B78') ||
+    flight.aircraftCode?.startsWith('B77') ||
+    flight.aircraftCode?.startsWith('A35') ||
+    flight.aircraftCode?.startsWith('A33');
+  const avoidWingRows = isWidebody ? 'Rows 15–29' : 'Rows 11–21';
+
+  const singleLineSunHeadline = sunGlare.isFullNight
+    ? 'Full Night · Zero cabin glare'
+    : `${sunGlare.solarEventLabel} · Shade on ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`;
 
   return (
     <div className="space-y-2">
-      {/* Full-Width Airplane Sun Path Card + Little 3D Plane Render in Top-Right */}
+      {/* Full-Width Live Moving Cabin Sun Path Card (Top of Sun & Sky Details, Single-Line Text) */}
       <div className="ios-glass-card rounded-[20px] p-3.5 space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            {/* Compact Nose-Up Cabin Sun Compass */}
-            <div className="w-[62px] h-[62px] shrink-0">
-              <svg viewBox="0 0 100 100" className="w-full h-full">
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="40"
-                  fill="rgba(255,255,255,0.03)"
-                  stroke="rgba(255,255,255,0.14)"
-                  strokeWidth="1.4"
-                />
-                <text x="50" y="9" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="6.5" fontWeight="600">
-                  NOSE
-                </text>
-                <text x="5" y="53" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="7.5" fontWeight="700">
-                  L
-                </text>
-                <text x="95" y="53" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="7.5" fontWeight="700">
-                  R
-                </text>
-                {samples.map((s, idx) => {
-                  const rad = ((s.relAngleDeg - 90) * Math.PI) / 180;
-                  const cx = 50 + Math.cos(rad) * 32;
-                  const cy = 50 + Math.sin(rad) * 32;
-                  const isDay = s.phase === 'day';
-                  const isTwilight = s.phase === 'twilight';
-                  return (
-                    <circle
-                      key={idx}
-                      cx={cx}
-                      cy={cy}
-                      r={isDay ? 2.8 : isTwilight ? 2.6 : 1.8}
-                      fill={isDay ? '#FACC15' : isTwilight ? '#FF9F0A' : 'none'}
-                      stroke={isDay ? '#FDE047' : isTwilight ? '#FF9F0A' : 'rgba(255,255,255,0.28)'}
-                      strokeWidth={isDay || isTwilight ? 0.6 : 1}
-                    />
-                  );
-                })}
+        <div className="flex items-center gap-3.5">
+          {/* Animated Nose-Up Cabin Sun Compass */}
+          <div className="w-[68px] h-[68px] shrink-0">
+            <svg viewBox="0 0 100 100" className="w-full h-full">
+              {/* Subtle warm sunny vs cool shaded hemisphere tint */}
+              {currentSun && currentSun.elev > -4 && (
                 <path
-                  d="M50 35 L52.3 45.5 L62.5 51 L62.5 53.5 L52 51.5 L51.6 59 L56 61.5 L56 63.5 L50 62 L44 63.5 L44 61.5 L48.4 59 L48 51.5 L37.5 53.5 L37.5 51 L47.7 45.5 Z"
-                  fill="rgba(255,255,255,0.9)"
+                  d={
+                    currentSun.isSunRight
+                      ? 'M50 10 A40 40 0 0 1 50 90 Z'
+                      : 'M50 10 A40 40 0 0 0 50 90 Z'
+                  }
+                  fill="rgba(250, 204, 21, 0.08)"
                 />
-              </svg>
-            </div>
+              )}
+              <circle
+                cx="50"
+                cy="50"
+                r="40"
+                fill="rgba(255,255,255,0.025)"
+                stroke="rgba(255,255,255,0.14)"
+                strokeWidth="1.3"
+              />
+              <text x="50" y="9" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="6.5" fontWeight="600">
+                NOSE
+              </text>
+              <text x="5" y="53" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="7.5" fontWeight="700">
+                L
+              </text>
+              <text x="95" y="53" textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize="7.5" fontWeight="700">
+                R
+              </text>
 
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-white/55">
-                Cabin Sun Path
-              </div>
-              <div className="text-xs font-semibold text-white leading-snug mt-0.5">
-                {sunGlare.isFullNight
-                  ? 'Full night crossing with zero cabin glare'
-                  : `${sunGlare.solarEventLabel} · Shade favors ${sunGlare.shadeSide === 'LEFT' ? 'Left (A)' : 'Right (F/K)'}`}
-              </div>
-            </div>
+              {/* Sun arc dots across full flight */}
+              {samples.map((s, idx) => {
+                const rad = ((s.relAngleDeg - 90) * Math.PI) / 180;
+                const cx = 50 + Math.cos(rad) * 32;
+                const cy = 50 + Math.sin(rad) * 32;
+                const isDay = s.phase === 'day';
+                const isTwilight = s.phase === 'twilight';
+                return (
+                  <circle
+                    key={idx}
+                    cx={cx}
+                    cy={cy}
+                    r={isDay ? 2.2 : isTwilight ? 2 : 1.5}
+                    fill={isDay ? 'rgba(250,204,21,0.55)' : isTwilight ? 'rgba(255,159,10,0.6)' : 'none'}
+                    stroke={isDay ? 'rgba(253,224,71,0.65)' : isTwilight ? 'rgba(255,159,10,0.6)' : 'rgba(255,255,255,0.22)'}
+                    strokeWidth="0.8"
+                  />
+                );
+              })}
+
+              {/* Live Moving Current Sun Position Marker */}
+              {currentSun && (
+                <g>
+                  <circle
+                    cx={currentSun.cx}
+                    cy={currentSun.cy}
+                    r="6.2"
+                    fill={currentSun.elev > -6 ? 'rgba(250,204,21,0.26)' : 'rgba(165,180,252,0.22)'}
+                  />
+                  <circle
+                    cx={currentSun.cx}
+                    cy={currentSun.cy}
+                    r="3.6"
+                    fill={currentSun.elev > 6 ? '#FACC15' : currentSun.elev >= -6 ? '#FF9F0A' : '#A5B4FC'}
+                    stroke="#FFFFFF"
+                    strokeWidth="1"
+                  />
+                </g>
+              )}
+
+              {/* Center Nose-Up Airplane Silhouette */}
+              <path
+                d="M50 35 L52.3 45.5 L62.5 51 L62.5 53.5 L52 51.5 L51.6 59 L56 61.5 L56 63.5 L50 62 L44 63.5 L44 61.5 L48.4 59 L48 51.5 L37.5 53.5 L37.5 51 L47.7 45.5 Z"
+                fill="rgba(255,255,255,0.9)"
+              />
+            </svg>
           </div>
 
-          {/* Little 3D-Shaded Isometric Plane Render in Top-Right */}
-          <div className="shrink-0 w-[68px] h-[44px] flex items-center justify-center">
-            <svg viewBox="0 0 110 64" className="w-full h-full drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]">
-              <defs>
-                <linearGradient id="ws-fuselage" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#FFFFFF" />
-                  <stop offset="55%" stopColor="#CBD5E1" />
-                  <stop offset="100%" stopColor="#64748B" />
-                </linearGradient>
-                <linearGradient id="ws-wing" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#E2E8F0" />
-                  <stop offset="100%" stopColor="#475569" />
-                </linearGradient>
-              </defs>
-              {/* Soft ground shadow */}
-              <ellipse cx="56" cy="56" rx="34" ry="4" fill="rgba(0,0,0,0.45)" />
-              {/* Far wing */}
-              <path d="M52 29 L76 16 L82 18 L62 31 Z" fill="#64748B" />
-              {/* Tail fin tinted with airline brandColor */}
-              <path
-                d="M16 32 L10 14 L18 14 L28 30 Z"
-                fill={flight.brandColor || '#38BDF8'}
-              />
-              {/* Fuselage */}
-              <path
-                d="M16 32 C16 28 24 26 40 26 L82 26 C94 26 102 30 103 33 C102 36 94 38 82 38 L24 37 C18 37 16 35 16 32 Z"
-                fill="url(#ws-fuselage)"
-              />
-              {/* Cockpit glass */}
-              <path d="M90 28 L97 30 L96 32 L89 31 Z" fill="#0F172A" />
-              {/* Near swept wing + engine pod */}
-              <path d="M44 35 L70 50 L78 49 L58 34 Z" fill="url(#ws-wing)" />
-              <ellipse cx="62" cy="44" rx="6" ry="3.2" fill={flight.brandColor || '#38BDF8'} />
-              <ellipse cx="67.5" cy="44" rx="1.6" ry="2.8" fill="#0F172A" />
-            </svg>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="text-[10.5px] font-bold uppercase tracking-wider text-white/55">
+              Cabin Sun Path
+            </div>
+            <div className="text-[12.5px] font-semibold text-white whitespace-nowrap">
+              {singleLineSunHeadline}
+            </div>
+            <div className="text-[10.5px] text-white/50">
+              {currentSun && currentSun.elev > -4
+                ? `Sun currently on ${currentSun.isSunRight ? 'Right' : 'Left'} · ${Math.round(currentSun.elev)}° elev`
+                : 'Night sky · ideal for city lights & stars'}
+            </div>
           </div>
         </div>
 
-        {/* Full-Width Day / Twilight / Night Strip */}
+        {/* Full-Width Day / Twilight / Night Strip with Live Playhead */}
         <div className="space-y-1">
-          <div className="h-2 rounded-full overflow-hidden flex bg-white/[0.06]">
+          <div className="relative h-2 rounded-full overflow-hidden flex bg-white/[0.06]">
             {samples.map((s, idx) => (
               <div
                 key={idx}
@@ -183,6 +210,10 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
                 }}
               />
             ))}
+            <span
+              style={{ left: `${Math.max(1, Math.min(99, flightProgressPct))}%` }}
+              className="absolute top-0 bottom-0 w-1 -ml-0.5 bg-white shadow-[0_0_6px_#FFFFFF] rounded-full transition-[left] duration-75"
+            />
           </div>
           <div className="flex items-center justify-between text-[10px] text-white/50 font-medium">
             <span>Takeoff</span>
@@ -205,7 +236,7 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
         </div>
       </div>
 
-      {/* 3 Equal-Size Boxes Underneath: Best to Sleep · Best Views · Best Rows (Wing-Free) — ZERO "..." truncation */}
+      {/* 3 Equal-Size Boxes Underneath: Sleep · Views · Avoid (Over-the-Wing Rows) */}
       <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
         <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
           <div className="flex items-center justify-between gap-1">
@@ -240,15 +271,15 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
         <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
           <div className="flex items-center justify-between gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
-              Best Rows
+              Avoid
             </span>
-            <Armchair className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+            <AlertTriangle className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
           </div>
           <div className="text-[12px] font-bold text-white leading-tight font-mono-tabular">
-            {wingFreeRows}
+            {avoidWingRows}
           </div>
           <div className="text-[10px] text-white/55 leading-snug">
-            Clear of wing
+            Over the wing
           </div>
         </div>
       </div>

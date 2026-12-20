@@ -10,7 +10,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Globe,
 } from 'lucide-react';
+import { findAirport } from './data/airports';
 import { estimateFlightAltitude } from './utils/altitude';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
@@ -154,6 +156,7 @@ export default function App() {
   const [airportMetar, setAirportMetar] = useState<AirportMetarReport | null>(null);
   const [loadingMetar, setLoadingMetar] = useState<boolean>(false);
   const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
+  const [mapQuickSearch, setMapQuickSearch] = useState<string>('');
   const [selectedNearbyRoute, setSelectedNearbyRoute] = useState<NearbyRouteInfo | null>(null);
   const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
@@ -209,7 +212,19 @@ export default function App() {
         setPassportHistory(updated);
       } else {
         const existing = await loadPassportHistory();
-        setPassportHistory(existing);
+        // Backfill preset seats/POIs onto previously archived passport flights if missing
+        const presetById = new Map(PRESET_FLIGHTS.map((f) => [f.id, f]));
+        const hydrated = existing.map((entry) => {
+          const preset = presetById.get(entry.flightId);
+          if (preset && entry.flightSnapshot && !entry.flightSnapshot.seat && preset.seat) {
+            return {
+              ...entry,
+              flightSnapshot: { ...entry.flightSnapshot, seat: preset.seat, pois: preset.pois },
+            };
+          }
+          return entry;
+        });
+        setPassportHistory(hydrated);
       }
 
       const saved = await loadSavedFlights();
@@ -719,9 +734,14 @@ export default function App() {
         return updated;
       })
     );
-    setViewedPastFlight((prev) =>
-      prev && prev.id === seatPickerFlightId ? { ...prev, seat } : prev
-    );
+    setViewedPastFlight((prev) => {
+      if (prev && prev.id === seatPickerFlightId) {
+        const updatedPast: FlightRecord = { ...prev, seat };
+        archiveFlightsToPassport([updatedPast]).then(setPassportHistory);
+        return updatedPast;
+      }
+      return prev;
+    });
     setSeatPickerFlightId(null);
   };
 
@@ -1387,6 +1407,72 @@ export default function App() {
 
       {/* Interactive Offline Globe & Map */}
       <main className="order-1 lg:order-2 flex-1 h-full relative min-w-0">
+        {/* Dedicated Floating Top Map Search Bar (AirTraffic / FlightDeck Style) */}
+        {!isFullMobileSheet && !windowViewSide && activeTab === 'flights' && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const raw = mapQuickSearch.trim();
+              if (!raw) {
+                openSearch();
+                return;
+              }
+              let origin: AirportInfo | undefined;
+              let dest: AirportInfo | undefined;
+              const toSplit = raw.split(/\s*(?:->|→|-|to)\s*/i).filter(Boolean);
+              const spaceTokens = raw.split(/\s+/).filter(Boolean);
+              if (toSplit.length === 2) {
+                origin = findAirport(toSplit[0]);
+                dest = findAirport(toSplit[1]);
+              } else if (spaceTokens.length === 2) {
+                origin = findAirport(spaceTokens[0]);
+                dest = findAirport(spaceTokens[1]);
+              } else if (/^[a-zA-Z]{6}$/.test(raw)) {
+                origin = findAirport(raw.slice(0, 3));
+                dest = findAirport(raw.slice(3, 6));
+              }
+              if (origin && dest && origin.iata !== dest.iata) {
+                const built = buildRouteGuideFlight({
+                  originQuery: origin.iata,
+                  destinationQuery: dest.iata,
+                });
+                setMapQuickSearch('');
+                handleAddFlight(built);
+                return;
+              }
+              const singleAirport = findAirport(raw);
+              if (singleAirport) {
+                setMapQuickSearch('');
+                handleSelectAirport(singleAirport);
+                return;
+              }
+              openSearch();
+            }}
+            className="absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[62px] sm:left-4 sm:right-auto sm:w-[340px] z-20"
+          >
+            <div className="relative flex items-center ios-glass-rail rounded-full">
+              <Search className="w-4 h-4 text-white/50 absolute left-3.5 pointer-events-none" />
+              <input
+                type="text"
+                value={mapQuickSearch}
+                onChange={(e) => setMapQuickSearch(e.target.value)}
+                placeholder="Search route or airport (e.g. JFK LAX)…"
+                className="w-full h-10 pl-10 pr-8 bg-transparent text-xs sm:text-sm text-white placeholder:text-white/45 focus:outline-none"
+              />
+              {mapQuickSearch && (
+                <button
+                  type="button"
+                  onClick={() => setMapQuickSearch('')}
+                  aria-label="Clear quick search"
+                  className="absolute right-2.5 w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/55"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+
         <FlightMap
           flights={allMapFlights}
           activeFlight={activeTab === 'detail' ? activeFlight : null}
@@ -1955,16 +2041,28 @@ export default function App() {
                       </div>
 
                       {selectedPoi && (
-                        <a
-                          href={getPoiGoogleSearchUrl(selectedPoi)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open ${selectedPoi.name} in Google`}
-                          title={`Learn more about ${selectedPoi.name}`}
-                          className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
+                        <>
+                          <a
+                            href={`https://earth.google.com/web/@${selectedPoi.lat.toFixed(4)},${selectedPoi.lon.toFixed(4)},${Math.max(500, Math.round((selectedPoi.elevationFt || 1500) * 0.3048))}a,12000d,35y,0h,55t,0r`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Explore ${selectedPoi.name} in Google Earth 3D`}
+                            title={`Open ${selectedPoi.name} in 3D Google Earth`}
+                            className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
+                          >
+                            <Globe className="w-3.5 h-3.5" />
+                          </a>
+                          <a
+                            href={getPoiGoogleSearchUrl(selectedPoi)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${selectedPoi.name} in Google`}
+                            title={`Learn more about ${selectedPoi.name}`}
+                            className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        </>
                       )}
                       <button
                         type="button"

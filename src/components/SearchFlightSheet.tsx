@@ -122,7 +122,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     const raw = universalQuery.trim();
     if (!raw) return { parsedRoute: null as { origin: AirportInfo; dest: AirportInfo } | null, flights: [] as typeof FLIGHT_NUMBER_CATALOG, airports: [] as AirportInfo[] };
 
-    // 1. Check for two-airport pair like "JFK LAX", "JFK-LHR", "JFK -> LHR", "New York to London"
+    // 1. Check for two-airport pair like "JFK LAX", "JFKLAX", "JFK-LHR", "JFK -> LHR", "New York to London"
     let parsedRoute: { origin: AirportInfo; dest: AirportInfo } | null = null;
     const toSplit = raw.split(/\s*(?:->|→|-|to)\s*/i).filter(Boolean);
     const spaceTokens = raw.split(/\s+/).filter(Boolean);
@@ -133,6 +133,10 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     } else if (spaceTokens.length === 2) {
       const o = findAirport(spaceTokens[0]);
       const d = findAirport(spaceTokens[1]);
+      if (o && d && o.iata !== d.iata) parsedRoute = { origin: o, dest: d };
+    } else if (/^[a-zA-Z]{6}$/.test(raw)) {
+      const o = findAirport(raw.slice(0, 3));
+      const d = findAirport(raw.slice(3, 6));
       if (o && d && o.iata !== d.iata) parsedRoute = { origin: o, dest: d };
     }
 

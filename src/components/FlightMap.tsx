@@ -1394,7 +1394,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               </div>
             )}
 
-            <div className="ios-glass-pill rounded-full p-1 flex flex-col items-center gap-0.5">
+            <div className="ios-glass-rail rounded-full p-1 flex flex-col items-center gap-0.5">
               {isCollapsedRail ? (
                 <button
                   type="button"
