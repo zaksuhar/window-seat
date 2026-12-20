@@ -1896,11 +1896,22 @@ export default function App() {
                   </h3>
                   <div className="flex items-center gap-1 shrink-0">
                     <a
-                      href={selectedExplorePoi.wikiUrl}
+                      href={`https://earth.google.com/web/@${selectedExplorePoi.lat.toFixed(4)},${selectedExplorePoi.lon.toFixed(4)},800a,6000d,35y,0h,60t,0r`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`Read more about ${selectedExplorePoi.title}`}
-                      className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/75 hover:text-white transition"
+                      aria-label={`Open ${selectedExplorePoi.title} in Google Earth 3D`}
+                      title={`Open ${selectedExplorePoi.title} in 3D Google Earth`}
+                      className="w-7 h-7 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                    </a>
+                    <a
+                      href={`https://www.google.com/search?q=${encodeURIComponent(selectedExplorePoi.title)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Search ${selectedExplorePoi.title} on Google`}
+                      title={`Search ${selectedExplorePoi.title} on Google`}
+                      className="w-7 h-7 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>

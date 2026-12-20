@@ -1046,6 +1046,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           btn.addEventListener('click', (ev) => {
             ev.stopPropagation();
             onSelectExplorePoiRef.current?.(item);
+            isProgrammaticMoveRef.current = true;
+            map.flyTo({
+              center: [item.lon, item.lat],
+              zoom: Math.max(map.getZoom(), 13.2),
+              pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 65 : 0,
+              duration: 780,
+              essential: true,
+            });
           });
 
           return new Marker({ element: root, anchor: 'center' })
@@ -1565,12 +1573,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         ev.stopPropagation();
         onUserPanRef.current();
         onSelectPoiRef.current(poi);
+        const panoZoom =
+          poi.category === 'Volcano' ||
+          poi.category === 'Mountain' ||
+          poi.category === 'Glacier' ||
+          poi.category === 'Canyon'
+            ? 12.4
+            : 13.0;
         isProgrammaticMoveRef.current = true;
         map.flyTo({
           center: [poi.lon, poi.lat],
-          zoom: Math.max(map.getZoom(), 9.8),
-          pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 56 : 0,
-          duration: 720,
+          zoom: Math.max(map.getZoom(), panoZoom),
+          pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 66 : 0,
+          duration: 820,
           essential: true,
         });
       });
@@ -1765,9 +1780,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       isProgrammaticMoveRef.current = true;
       map.flyTo({
         center: [apt.lon, apt.lat],
-        zoom: Math.max(map.getZoom(), 11.4),
-        pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 56 : 0,
-        duration: 720,
+        zoom: Math.max(map.getZoom(), 13.2),
+        pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 60 : 0,
+        duration: 780,
         essential: true,
       });
       return;
@@ -1775,8 +1790,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const poi = activeFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 
-    const targetZoom = Math.max(map.getZoom(), 11.2);
-    const targetPitch = modeRef.current === '3d' && !terrainUnavailableRef.current ? 60 : 0;
+    // Dramatic Google Earth-style 3D pano zoom: close enough to showcase full 3D terrain relief & landmarks
+    const panoZoom =
+      poi.category === 'Volcano' ||
+      poi.category === 'Mountain' ||
+      poi.category === 'Glacier' ||
+      poi.category === 'Canyon'
+        ? 12.4
+        : 13.0;
+    const targetZoom = Math.max(map.getZoom(), panoZoom);
+    const targetPitch = modeRef.current === '3d' && !terrainUnavailableRef.current ? 66 : 0;
     const startBearing = map.getBearing();
 
     isProgrammaticMoveRef.current = true;
@@ -1784,24 +1807,24 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       center: [poi.lon, poi.lat],
       zoom: targetZoom,
       pitch: targetPitch,
-      duration: 760,
+      duration: 820,
       essential: true,
     });
 
-    // In 3D mode (outside manual 3D window camera), gently orbit 30° around the landmark's peak/terrain
+    // In 3D mode (outside manual 3D window camera), smoothly orbit 36° around the landmark's peak/terrain
     if (modeRef.current === '3d' && !terrainUnavailableRef.current && !windowViewSide) {
       const orbitDelay = window.setTimeout(() => {
         if (lastFocusedPoiRef.current !== selectedPoiId) return;
         const orbitStart = performance.now();
-        const orbitDurationMs = 4200;
+        const orbitDurationMs = 4600;
         const stepOrbit = (now: number) => {
           const t = Math.min(1, (now - orbitStart) / orbitDurationMs);
-          // Smooth ease-in-out sine curve through 30° around the peak
+          // Smooth ease-in-out sine curve through 36° around the landmark
           const eased = 0.5 - 0.5 * Math.cos(t * Math.PI);
           isProgrammaticMoveRef.current = true;
           map.jumpTo({
             center: [poi.lon, poi.lat],
-            bearing: startBearing + eased * 30,
+            bearing: startBearing + eased * 36,
           });
           if (t < 1) {
             orbitRafRef.current = requestAnimationFrame(stepOrbit);

@@ -229,7 +229,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                             isPreview ? 'text-[#FACC15]' : 'text-[#8E8E93]'
                           }`}
                         >
-                          {isPreview ? 'Route Preview' : getFlightPrimaryTitle(flight)}
+                          {isPreview ? 'Sample Flight' : getFlightPrimaryTitle(flight)}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
