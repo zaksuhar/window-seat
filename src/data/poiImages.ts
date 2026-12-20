@@ -86,7 +86,7 @@ export async function resolveLivePoiPhoto(name: string): Promise<string | null> 
     const url =
       `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
       `&gsrsearch=${encodeURIComponent(cleanName)}&gsrlimit=4` +
-      `&prop=pageimages&piprop=thumbnail&pithumbsize=480&format=json&origin=*`;
+      `&prop=pageimages&piprop=thumbnail&pithumbsize=720&format=json&origin=*`;
     const res = await fetch(url);
     if (!res.ok) return null;
     const json = (await res.json()) as {

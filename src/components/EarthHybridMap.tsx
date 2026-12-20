@@ -101,15 +101,16 @@ function buildHybridStyle(
   const is3D = initialMode === '3d';
   return {
     version: 8,
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     projection: { type: is3D ? 'globe' : 'mercator' },
     sky: {
-      'sky-color': '#050B16',
-      'horizon-color': '#2B4C7E',
-      'fog-color': '#0C1626',
-      'sky-horizon-blend': 0.55,
-      'horizon-fog-blend': 0.65,
-      'fog-ground-blend': 0.45,
-      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 6, 0.55, 10, 0],
+      'sky-color': '#02050E',
+      'horizon-color': '#6BA8FF',
+      'fog-color': '#2B5B9E',
+      'sky-horizon-blend': 0.35,
+      'horizon-fog-blend': 0.72,
+      'fog-ground-blend': 0.3,
+      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.9, 9, 0.35],
     },
     sources: {
       'dark-basemap': {
@@ -133,21 +134,13 @@ function buildHybridStyle(
         tiles: [
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
-        tileSize: 256,
-        // Zoom 14 keeps mountains, islands, beaches & cities crystal-sharp in 3D Window/Cockpit views.
-        maxzoom: 14,
+        // 128px logical tileSize forces 2x Retina pixel density (4x pixels per screen inch) just like Google Earth!
+        tileSize: 128,
+        maxzoom: 15,
       },
       'openfreemap-vector': {
         type: 'vector',
         url: 'https://tiles.openfreemap.org/planet',
-      },
-      'satellite-labels': {
-        type: 'raster',
-        tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-        ],
-        tileSize: 256,
-        maxzoom: 16,
       },
       'terrain-dem': {
         type: 'raster-dem',
@@ -215,20 +208,10 @@ function buildHybridStyle(
         },
         paint: {
           'raster-opacity': 1,
-          'raster-contrast': 0.06,
-          'raster-saturation': 0.08,
-          'raster-brightness-min': 0.02,
-        },
-      },
-      {
-        id: 'satellite-labels-layer',
-        type: 'raster',
-        source: 'satellite-labels',
-        layout: {
-          visibility: initialSatellite ? 'visible' : 'none',
-        },
-        paint: {
-          'raster-opacity': 0.85,
+          'raster-contrast': 0.11,
+          'raster-saturation': 0.18,
+          'raster-brightness-min': 0.03,
+          'raster-resampling': 'linear',
         },
       },
       {
@@ -239,10 +222,76 @@ function buildHybridStyle(
           visibility: is3D && initialSatellite ? 'visible' : 'none',
         },
         paint: {
-          'hillshade-exaggeration': 0.44,
-          'hillshade-shadow-color': 'rgba(0, 0, 0, 0.56)',
-          'hillshade-highlight-color': 'rgba(255, 248, 228, 0.22)',
-          'hillshade-accent-color': 'rgba(15, 23, 42, 0.3)',
+          'hillshade-exaggeration': 0.5,
+          'hillshade-illumination-anchor': 'viewport',
+          'hillshade-shadow-color': 'rgba(2, 6, 18, 0.58)',
+          'hillshade-highlight-color': 'rgba(255, 252, 238, 0.28)',
+          'hillshade-accent-color': 'rgba(15, 23, 42, 0.34)',
+        },
+      },
+      {
+        id: 'vector-parks-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'park',
+        minzoom: 5,
+        layout: {
+          visibility: initialSatellite ? 'visible' : 'none',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Italic'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 5, 10, 11, 13],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': '#DCFCE7',
+          'text-halo-color': 'rgba(2, 6, 16, 0.92)',
+          'text-halo-width': 1.5,
+        },
+      },
+      {
+        id: 'vector-peaks-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'mountain_peak',
+        minzoom: 6.5,
+        layout: {
+          visibility: initialSatellite ? 'visible' : 'none',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Italic'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 6.5, 10, 12, 13],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': '#F8FAFC',
+          'text-halo-color': 'rgba(2, 6, 16, 0.95)',
+          'text-halo-width': 1.6,
+        },
+      },
+      {
+        id: 'vector-places-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'place',
+        minzoom: 3,
+        filter: ['in', ['get', 'class'], ['literal', ['country', 'state', 'city', 'town', 'village', 'island']]],
+        layout: {
+          visibility: initialSatellite ? 'visible' : 'none',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            3, 10,
+            6, 11.5,
+            10, 13.5,
+          ],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': '#FFFFFF',
+          'text-halo-color': 'rgba(2, 6, 16, 0.95)',
+          'text-halo-width': 1.6,
         },
       },
       {
@@ -1011,8 +1060,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (map.getLayer('satellite-layer')) {
         map.setLayoutProperty('satellite-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
       }
-      if (map.getLayer('satellite-labels-layer')) {
-        map.setLayoutProperty('satellite-labels-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
+      for (const vecLabelId of ['vector-parks-labels', 'vector-peaks-labels', 'vector-places-labels']) {
+        if (map.getLayer(vecLabelId)) {
+          map.setLayoutProperty(vecLabelId, 'visibility', satelliteEnabled ? 'visible' : 'none');
+        }
       }
       if (map.getLayer('dark-basemap-layer')) {
         map.setLayoutProperty('dark-basemap-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
@@ -1605,11 +1656,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         satelliteEnabled &&
         !terrainUnavailableRef.current &&
         qualityMode !== 'eco' &&
-        (z >= 5.2 || Boolean(windowViewSide));
+        (z >= 4.0 || Boolean(windowViewSide));
 
       try {
         if (enableTerrain) {
-          const exag = qualityMode === 'high' ? 1.75 : 1.5;
+          const exag = qualityMode === 'high' ? 1.8 : 1.55;
           map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
         } else {
           map.setTerrain(null);
@@ -1618,48 +1669,53 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         // ignore if style mid-load
       }
 
-      // Dynamic atmospheric sky dome reacting to solar elevation (Daylight / Golden Hour / Night)
+      // Google Earth-inspired deep space + glowing blue atmospheric rim when zoomed out,
+      // smoothly transitioning into crisp daylight / golden-hour / starlit sky in 3D Window views.
       try {
-        let skyColor = '#070B14';
-        let horizonColor = '#162338';
-        let fogColor = '#0B1220';
+        let skyColor = '#02050E';
+        let horizonColor = '#1E3A68';
+        let fogColor = '#0A1324';
 
         if (satelliteEnabled && mode === '3d') {
-          let sunElev = 32;
-          if (activeFlight) {
-            const coords = tracksById[activeFlight.id] ?? [];
-            if (coords.length >= 2) {
-              const { pos } = getPlanePosition(coords, flightProgressPct);
-              const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
-              sunElev = computeSunElevationDeg(pos[1], pos[0], ts);
-            }
-          }
-          if (sunElev >= 10) {
-            // Crisp daylight sky & misty horizon like InboundAir
-            skyColor = '#3B6EA5';
-            horizonColor = '#B8CDE0';
-            fogColor = '#8FAAC4';
-          } else if (sunElev >= -6) {
-            // Warm golden-hour / twilight horizon like InboundAir Oahu approach
-            skyColor = '#1E2542';
-            horizonColor = '#E6A87C';
-            fogColor = '#9D7B74';
+          if (z < 7.2 && !windowViewSide) {
+            // Iconic Google Earth orbital globe halo against deep space
+            skyColor = '#02040B';
+            horizonColor = '#78B4FF';
+            fogColor = '#2F65B3';
           } else {
-            // Deep starlit night sky
-            skyColor = '#050814';
-            horizonColor = '#121C30';
-            fogColor = '#0A101E';
+            let sunElev = 32;
+            if (activeFlight) {
+              const coords = tracksById[activeFlight.id] ?? [];
+              if (coords.length >= 2) {
+                const { pos } = getPlanePosition(coords, flightProgressPct);
+                const ts = getCrossingTimestampMs(activeFlight, flightProgressPct);
+                sunElev = computeSunElevationDeg(pos[1], pos[0], ts);
+              }
+            }
+            if (sunElev >= 10) {
+              skyColor = '#2E62A1';
+              horizonColor = '#BED5EA';
+              fogColor = '#8BAAC9';
+            } else if (sunElev >= -6) {
+              skyColor = '#192242';
+              horizonColor = '#E6A87C';
+              fogColor = '#9D7B74';
+            } else {
+              skyColor = '#030612';
+              horizonColor = '#101C32';
+              fogColor = '#080F1E';
+            }
           }
         }
 
         (map as unknown as { setSky?: (sky: Record<string, unknown>) => void }).setSky?.({
           'sky-color': skyColor,
-          'sky-horizon-blend': 0.55,
+          'sky-horizon-blend': z < 7.2 && !windowViewSide ? 0.34 : 0.52,
           'horizon-color': horizonColor,
           'horizon-fog-blend': 0.72,
           'fog-color': fogColor,
-          'fog-ground-blend': satelliteEnabled && mode === '3d' ? 0.55 : 0.2,
-          'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.85, 9, 0.45],
+          'fog-ground-blend': satelliteEnabled && mode === '3d' ? 0.42 : 0.2,
+          'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.9, 9, 0.38],
         });
       } catch {
         // graceful fallback if setSky unsupported
@@ -1927,7 +1983,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   }, [mapReady, zoomRequest]);
 
   return (
-    <div className="relative w-full h-full bg-[#05080F]">
+    <div className="relative w-full h-full earth-starfield-bg">
       <div ref={containerRef} className="w-full h-full" />
       <svg
         className="absolute inset-0 w-full h-full pointer-events-none z-[5]"
