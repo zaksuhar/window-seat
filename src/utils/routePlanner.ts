@@ -163,6 +163,24 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     photographyTip: 'Morning flights offer the clearest air before afternoon clouds build around the summit.',
   },
   {
+    name: 'Delaware Water Gap & Pocono Ridges',
+    category: 'Mountain',
+    lat: 40.968,
+    lon: -75.142,
+    litAtNight: false,
+    summary: 'The Delaware River slices cleanly through the forested Appalachian ridge of the Kittatinny Mountains west of New York.',
+    photographyTip: 'Look down-angle for the deep S-shaped notch carved through the dark green mountain crest.',
+  },
+  {
+    name: 'Finger Lakes Glacial Valleys',
+    category: 'Waterway',
+    lat: 42.68,
+    lon: -76.82,
+    litAtNight: false,
+    summary: 'Eleven long, parallel glacial lakes — led by Seneca and Cayuga — cut deep blue streaks across rolling upstate New York hills.',
+    photographyTip: 'Easy to spot even from 37,000 ft; the parallel lake fingers glint cleanly in afternoon sun.',
+  },
+  {
     name: 'Niagara Falls & Lake Erie Gorge',
     category: 'Waterway',
     lat: 43.0828,
@@ -762,10 +780,13 @@ export function buildRouteGuideFlight(params: {
       id: `preview-${Date.now()}`,
       flightNumber: '',
       airlineName: 'Route Preview',
+      airlineCode: 'WS',
+      brandColor: '#FACC15',
+      dateLabel: 'Route Preview',
       isRoutePreview: true,
       registration: undefined,
       bookingCode: params.bookingCode || undefined,
-      seat: userSeat,
+      seat: parseSeatCode(params.seatCode || '') ?? null,
     };
   }
 
@@ -966,11 +987,7 @@ export function buildRouteGuideFlight(params: {
       ? Number(Math.min(9.2, 7.8 + rightCount * 0.4).toFixed(1))
       : Number(Math.max(6.4, 6.9 + rightCount * 0.25).toFixed(1));
 
-  const shortNames = (list: ScenicPOI[]) =>
-    list
-      .map((p) => p.name.split(/\s*[&–—,]\s*/)[0].trim())
-      .filter(Boolean)
-      .slice(0, 3);
+  const shorten = (p: ScenicPOI) => p.name.split(/\s*[&–—,]\s*/)[0].trim();
   const joinNice = (arr: string[]) =>
     arr.length <= 1
       ? arr[0] || ''
@@ -978,22 +995,38 @@ export function buildRouteGuideFlight(params: {
       ? `${arr[0]} and ${arr[1]}`
       : `${arr.slice(0, -1).join(', ')}, and ${arr[arr.length - 1]}`;
 
-  const leftTop = shortNames(pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH'));
-  const rightTop = shortNames(pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH'));
+  const composePhaseSummary = (side: 'LEFT' | 'RIGHT', tailNote: string, fallback: string) => {
+    const sidePois = pois
+      .filter((p) => p.side === side || p.side === 'BOTH')
+      .sort((a, b) => a.progressPct - b.progressPct);
+    const takeoff = sidePois.find((p) => p.progressPct <= 22);
+    const landing = [...sidePois].reverse().find((p) => p.progressPct >= 78 && p.id !== takeoff?.id);
+    const cruise = sidePois.find(
+      (p) => p.progressPct > 22 && p.progressPct < 78 && p.id !== takeoff?.id && p.id !== landing?.id
+    );
+    const parts: string[] = [];
+    if (takeoff) parts.push(`${shorten(takeoff)} on takeoff`);
+    if (cruise) parts.push(`${shorten(cruise)} mid-flight`);
+    if (landing) parts.push(`${shorten(landing)} on touchdown`);
+    const label = side === 'LEFT' ? 'Left windows (A)' : 'Right windows (F)';
+    if (parts.length >= 2) {
+      return `${label} frame ${joinNice(parts)} ${tailNote}`;
+    }
+    const top = sidePois.slice(0, 3).map(shorten);
+    return top.length > 0 ? `${label} sweep past ${joinNice(top)} ${tailNote}` : fallback;
+  };
 
-  const leftSideSummary =
-    leftTop.length > 0
-      ? `Left windows (A) sweep past ${joinNice(leftTop)} ${
-          eastbound && northernHemisphere ? 'in cooler shaded light.' : 'along climb, cruise, and approach.'
-        }`
-      : `Left windows (A) open wide horizon views departing ${o.city} toward ${d.city}.`;
+  const leftSideSummary = composePhaseSummary(
+    'LEFT',
+    eastbound && northernHemisphere ? 'in cooler shaded light.' : 'from climb to touchdown.',
+    `Left windows (A) open wide horizon views departing ${o.city} toward ${d.city}.`
+  );
 
-  const rightSideSummary =
-    rightTop.length > 0
-      ? `Right windows (F) frame ${joinNice(rightTop)} ${
-          westbound && northernHemisphere ? 'in cooler shaded light.' : 'along cruise and final descent.'
-        }`
-      : `Right windows (F) open wide coastal horizons arriving into ${d.city}.`;
+  const rightSideSummary = composePhaseSummary(
+    'RIGHT',
+    westbound && northernHemisphere ? 'in cooler shaded light.' : 'from climb to touchdown.',
+    `Right windows (F) open wide coastal horizons arriving into ${d.city}.`
+  );
 
   // Clean spherical great-circle flight path (never zig-zag sideways onto off-wing POIs)
   const waypoints = [
@@ -1005,7 +1038,7 @@ export function buildRouteGuideFlight(params: {
   const timeToUse = params.departureTime?.trim() || '10:30';
   const durationLabel = `${Math.floor(mins / 60)}h ${mins % 60}m`;
 
-  const airlineCode = hasRealNo ? trimmedFlightNo.slice(0, 2).toUpperCase() : o.iata.slice(0, 2);
+  const airlineCode = hasRealNo ? trimmedFlightNo.slice(0, 2).toUpperCase() : 'WS';
   const AIRLINE_INFO: Record<string, { name: string; color: string }> = {
     AS: { name: 'Alaska Airlines', color: '#0065A4' },
     DL: { name: 'Delta Air Lines', color: '#C8102E' },
@@ -1052,7 +1085,7 @@ export function buildRouteGuideFlight(params: {
     flightNumber: hasRealNo ? trimmedFlightNo : '',
     airlineName: hasRealNo ? matchedAirline?.name ?? `${airlineCode} Airlines` : 'Route Preview',
     airlineCode,
-    brandColor: matchedAirline?.color ?? '#0A84FF',
+    brandColor: hasRealNo ? matchedAirline?.color ?? '#0A84FF' : '#FACC15',
     aircraftType: miles < 300 ? 'Regional / Narrowbody' : miles > 1800 ? 'Widebody Jet' : 'Narrowbody Jet',
     aircraftCode: miles < 300 ? 'B738' : miles > 1800 ? 'B789' : 'A321',
     isRoutePreview: !hasRealNo,

@@ -377,6 +377,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             airlineCode={flight.airlineCode}
             brandColor={flight.brandColor}
             size="md"
+            isPreview={Boolean(flight.isRoutePreview) || !hasRealFlightNumber(flight)}
           />
           <div className="min-w-0">
             <div className="text-[15px] font-bold text-white tracking-tight leading-tight truncate">
@@ -464,6 +465,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               airlineCode={flight.airlineCode}
               brandColor={flight.brandColor}
               size="lg"
+              isPreview={Boolean(flight.isRoutePreview) || !hasRealFlightNumber(flight)}
             />
             <div className="min-w-0">
               <h1 className="text-[20px] font-bold text-white tracking-tight leading-tight truncate">

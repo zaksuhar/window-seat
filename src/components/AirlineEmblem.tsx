@@ -4,6 +4,7 @@ interface AirlineEmblemProps {
   airlineCode: string;
   brandColor?: string;
   size?: 'sm' | 'md' | 'lg';
+  isPreview?: boolean;
 }
 
 interface AirlineBrandMeta {
@@ -59,8 +60,12 @@ export const AirlineEmblem: React.FC<AirlineEmblemProps> = ({
   airlineCode,
   brandColor,
   size = 'md',
+  isPreview = false,
 }) => {
-  const { letter, bg, text } = getAirlineBrandMeta(airlineCode, brandColor);
+  const meta = isPreview
+    ? { letter: 'P', bg: '#FACC15', text: '#09090B' }
+    : getAirlineBrandMeta(airlineCode, brandColor);
+  const { letter, bg, text } = meta;
   const dim =
     size === 'lg'
       ? 'w-11 h-11 text-[19px]'
@@ -75,7 +80,7 @@ export const AirlineEmblem: React.FC<AirlineEmblemProps> = ({
         backgroundColor: bg,
         color: text,
       }}
-      aria-label={`${airlineCode} emblem`}
+      aria-label={isPreview ? 'Route preview emblem' : `${airlineCode} emblem`}
     >
       {letter}
     </div>

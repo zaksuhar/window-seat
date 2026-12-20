@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Eye,
   Globe,
 } from 'lucide-react';
 import { findAirport } from './data/airports';
@@ -1777,7 +1778,8 @@ export default function App() {
                     {String(lookHeading).padStart(3, '0')}° {cardinal}
                   </span>
                   <span className="w-px h-3 bg-white/20" />
-                  <span className="text-[10.5px] font-semibold text-white/85 uppercase tracking-wider">
+                  <Eye className="w-3.5 h-3.5 text-white/90 shrink-0" />
+                  <span className="text-[10.5px] font-semibold text-white/90 uppercase tracking-wider">
                     {activeLookMode === 'AUTO'
                       ? 'Auto 3D Pan'
                       : activeLookMode === 'COCKPIT'

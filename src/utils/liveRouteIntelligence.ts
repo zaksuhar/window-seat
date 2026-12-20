@@ -10,7 +10,7 @@ import {
 import type { AuroraForecast } from './liveTelemetry';
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php';
-const LIVE_CACHE_PREFIX = 'ws_live_intel_v2_';
+const LIVE_CACHE_PREFIX = 'ws_live_intel_v3_';
 const memoryIntelCache = new Map<string, ScenicPOI[]>();
 
 interface WikiGeoPage {
@@ -31,13 +31,22 @@ const BLOCKLIST_PATTERNS = [
   /\b(shopping|mall|plaza|hotel|motel|inn|resort|casino|golf course|country club|restaurant)\b/i,
   /\b(interstate \d+|u\.s\. route|state route|highway \d+|freeway|turnpike|exit \d+)\b/i,
   /\b(historic district|house|mansion|farm|ranch|barn|mill|factory|plant|warehouse)\b/i,
+  // Reject street-level statues, war memorials, numbered/local bridges, canal locks, tiny creeks & town parks
+  /\b(war memorial|soldiers monument|flag monument|veterans memorial|confederate|memorial park|memorial statue|cenotaph|obelisk|plaque|bust of|statue of)\b/i,
+  /\b(bridge \d+|bridge no\.|covered bridge|footbridge|pedestrian bridge|railroad bridge|railway bridge|swing bridge|lift bridge|bascule|trestle|viaduct|overpass|underpass|canal lock|lock \d+)\b/i,
+  /\b(creek|brook|branch|run|ditch|drain|pond|swamp|marsh|bog|slough|tributary|county park|city park|academy park|main street)\b/i,
 ];
 
 const EXTRACT_REJECT_PATTERNS = [
   /\bis (a|an) (small |former )?(unincorporated|census-designated place|cdp|town|village|hamlet|city|suburb|neighborhood|neighbourhood|borough|municipality|community|settlement|ghost town|county|parish|township|precinct)\b/i,
   /\bis (a|an) (historic )?(hotel|inn|motel|resort|building|house|mansion|church|school|college|university|hospital|museum|restaurant|bar|store|mall|airport|station)\b/i,
+  /\bis (a|an) (historic )?(war memorial|memorial|monument|statue|sculpture|bronze|granite|marble|plaque|fountain|gazebo|bandstand|covered bridge|swing bridge|lift bridge|bascule bridge|truss bridge|vertical-lift bridge|railroad bridge|footbridge|small river|tributary|creek|stream|brook)\b/i,
+  /\b\d+\s+(North|South|East|West)?\s*[A-Z][a-z]+\s+(Street|Avenue|Road|Boulevard|Lane|Drive)\b/,
   /\b(was born|was an american|is an american|politician|actor|singer|athlete|footballer|baseball)\b/i,
 ];
+
+const ICONIC_BRIDGE_OR_MONUMENT_RX =
+  /\b(golden gate|brooklyn bridge|verrazzano|george washington bridge|mackinac bridge|hoan bridge|ambassador bridge|chesapeake bay bridge|bay bridge|sydney harbour bridge|tower bridge|oresund|öresund|akashi|millau|forth bridge|sunshine skyway|seven mile bridge|statue of liberty|gateway arch|mount rushmore|monument valley|national monument|space needle|cn tower|eiffel tower|burj khalifa|empire state|one world trade|willis tower|hollywood sign)\b/i;
 
 const BAD_IMAGE_PATTERNS = [
   /\.svg(\?|$)/i,
@@ -53,25 +62,28 @@ interface ScenicClassification {
   category: ScenicPOI['category'];
   score: number;
   litAtNight: boolean;
+  macroScale: boolean; // True ONLY for features genuinely visible from 30,000+ ft cruise altitude
   tip: string;
 }
 
 function classifyScenicArticle(title: string, extract: string): ScenicClassification | null {
   // Reject "Town, State" titles (e.g. "Volcano, California", "Mountain View, California")
   if (/,\s*[A-Z][a-z]+/.test(title)) return null;
+  // Reject numbered/parenthetical minor infrastructure or disambiguated local creeks (e.g. "Sydenham River (Lake St. Clair)")
+  if (/\bbridge\s+\d+\b|\block\s+\d+\b|\bunit\s+\d+\b/i.test(title)) return null;
 
   for (const rx of BLOCKLIST_PATTERNS) {
     if (rx.test(title)) return null;
   }
 
-  const intro = extract.slice(0, 260);
+  const intro = extract.slice(0, 320);
   for (const rx of EXTRACT_REJECT_PATTERNS) {
     if (rx.test(intro)) return null;
   }
 
-  // Require the intro extract to confirm an actual physical/geographic feature, iconic monument, or major stadium
+  // Require the intro extract to confirm a real aerial-scale geographic feature or iconic landmark
   const confirmsFeature =
-    /\b(volcano|caldera|crater|glacier|fjord|waterfall|canyon|gorge|mesa|butte|mountain|peak|summit|ridge|range|national park|state park|monument|statue|arch|unisphere|stadium|ballpark|arena|coliseum|speedway|racetrack|castle|fortress|palace|lighthouse|bridge|observatory|skyscraper|tower|skyline|bay|harbor|harbour|cape|peninsula|cliff|headland|coastline|beach|cove|reef|strait|sound|island|atoll|archipelago|lake|river|reservoir|dam|delta|lagoon|estuary)\b/i.test(
+    /\b(volcano|caldera|crater|glacier|fjord|waterfall|canyon|gorge|mesa|butte|mountain|peak|summit|ridge|range|national park|national monument|stadium|ballpark|arena|coliseum|speedway|lighthouse|suspension bridge|cable-stayed bridge|skyline|bay|harbor|harbour|cape|peninsula|cliff|headland|coastline|reef|strait|sound|island|atoll|archipelago|lake|reservoir|dam|delta|lagoon|estuary|falls)\b/i.test(
       intro
     );
   if (!confirmsFeature) return null;
@@ -81,6 +93,7 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       category: 'Volcano',
       score: 10,
       litAtNight: false,
+      macroScale: true,
       tip: 'Look slightly downward for the summit rim and dark volcanic slopes contrasting with surrounding terrain.',
     };
   }
@@ -89,14 +102,17 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       category: 'Glacier',
       score: 9.8,
       litAtNight: false,
+      macroScale: true,
       tip: 'Bright white glacial tongues and turquoise meltwater valleys stand out cleanly even from cruise altitude.',
     };
   }
   if (/\b(waterfall|falls|cascade|cataract)\b/i.test(title) && /\b(waterfall|falls|cascade)\b/i.test(intro)) {
+    const isMegaFalls = /\b(niagara|victoria|iguazu|angel|yosemite|dettifoss|gullfoss)\b/i.test(title);
     return {
       category: 'Coastline',
-      score: 9.6,
-      litAtNight: false,
+      score: isMegaFalls ? 9.7 : 9.1,
+      litAtNight: isMegaFalls,
+      macroScale: isMegaFalls,
       tip: 'Best spotted at lower altitudes on climb-out or approach — recent rainfall makes the white ribbons pop.',
     };
   }
@@ -105,24 +121,29 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       category: 'Canyon',
       score: 9.4,
       litAtNight: false,
+      macroScale: true,
       tip: 'Angled morning or late-afternoon sun carves deep dramatic shadows along the canyon walls.',
     };
   }
   if (/\b(stadium|ballpark|arena|field|coliseum|speedway|racetrack)\b/i.test(title) && /\b(stadium|ballpark|arena|baseball|football|tennis|soccer|racing)\b/i.test(intro)) {
     return {
       category: 'Monument',
-      score: 9.1,
+      score: 9.0,
       litAtNight: true,
+      macroScale: false, // Only visible on low climb-out or final approach (< 15,000 ft)
       tip: 'Unmistakable bowl and bright field turf from above — especially glowing on evening climb-outs and final approaches.',
     };
   }
-  if (/\b(national park|state park|monument|statue|arch|unisphere|castle|fortress|palace|lighthouse|bridge|observatory|tower|skyline)\b/i.test(title)) {
-    const isMonument = /\b(statue|monument|arch|unisphere|castle|fortress|palace|tower|memorial|bridge)\b/i.test(title);
+  if (ICONIC_BRIDGE_OR_MONUMENT_RX.test(title) || /\bnational park\b/i.test(title)) {
+    const isParkOrValley = /\b(national park|monument valley)\b/i.test(title);
     return {
-      category: isMonument ? 'Monument' : 'Skyline',
-      score: 9.1,
-      litAtNight: /\b(statue|arch|tower|bridge|skyline|monument|observatory|lighthouse)\b/i.test(title),
-      tip: 'Look down-angle as the aircraft passes abeam; sits cleanly in frame ahead of the wing.',
+      category: isParkOrValley ? 'Mountain' : 'Monument',
+      score: 9.3,
+      litAtNight: !isParkOrValley,
+      macroScale: isParkOrValley,
+      tip: isParkOrValley
+        ? 'Sweeping protected terrain stands out sharply across clear corridors.'
+        : 'Look down-angle on climb-out or final approach as the aircraft passes abeam.',
     };
   }
   if (/\b(mount |mt\.|peak|mountain|summit|ridge|range|alps|sierra|pass)\b/i.test(title)) {
@@ -130,38 +151,45 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       category: 'Mountain',
       score: 8.9,
       litAtNight: false,
+      macroScale: true,
       tip: 'High-prominence peaks often poke above low cloud decks — scan slightly below the horizon.',
     };
   }
-  if (/\b(bay|harbor|harbour|cape|peninsula|cliff|headland|coast|beach|cove|reef|strait|sound|inlet|point)\b/i.test(title)) {
+  if (/\b(bay|harbor|harbour|cape|peninsula|cliff|headland|coast|reef|strait|sound|inlet|point)\b/i.test(title)) {
+    const isMajorCoast = /\b(bay|cape|peninsula|strait|sound|coast|reef|fjord)\b/i.test(title);
     return {
       category: 'Coastline',
-      score: 8.6,
-      litAtNight: /\b(harbor|harbour|bay|beach|waterfront)\b/i.test(title),
+      score: isMajorCoast ? 8.8 : 8.2,
+      litAtNight: /\b(harbor|harbour|bay|waterfront)\b/i.test(title),
+      macroScale: isMajorCoast,
       tip: 'Watch where shallow turquoise water meets the coastline and headland contours.',
     };
   }
   if (/\b(island|isle|atoll|archipelago|key|cay)\b/i.test(title)) {
     return {
       category: 'Island',
-      score: 8.4,
+      score: 8.5,
       litAtNight: false,
+      macroScale: true,
       tip: 'Islands and surrounding reefs create crisp high-contrast shapes against deeper open water.',
     };
   }
-  if (/\b(lake|river|reservoir|dam|delta|canal|lagoon|estuary)\b/i.test(title)) {
+  if (/\b(lake|reservoir|dam|delta|lagoon|estuary)\b/i.test(title)) {
+    const isMajorLake = /\b(lake|reservoir|delta|estuary|lagoon)\b/i.test(title);
     return {
       category: 'Waterway',
-      score: 7.9,
+      score: 8.2,
       litAtNight: false,
+      macroScale: isMajorLake,
       tip: 'Water surfaces catch sunlight cleanly, making shorelines and bends easy to trace from cruise altitude.',
     };
   }
-  if (/\b(downtown|waterfront|pier|skyline|financial district|stadium)\b/i.test(title)) {
+  if (/\b(downtown|waterfront|skyline|financial district)\b/i.test(title)) {
     return {
       category: 'Skyline',
-      score: 8.2,
+      score: 8.4,
       litAtNight: true,
+      macroScale: false,
       tip: 'Crisp urban grid by day and bright illuminated skyline at dusk or night.',
     };
   }
@@ -200,12 +228,19 @@ function computeWindowSideForPoint(
 }
 
 function cleanExtract(raw: string | undefined, fallbackTitle: string): string {
-  if (!raw) return `${fallbackTitle} sits directly along your flight corridor.`;
+  if (!raw) return `${fallbackTitle} sits clearly along your flight corridor.`;
   const cleaned = raw.replace(/\s+/g, ' ').replace(/\([^)]*\)/g, '').trim();
-  const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+  // Only accept complete sentences that end with terminal punctuation — NEVER allow trailing "..."
+  const sentences = cleaned
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 15 && /[.!?]$/.test(s) && !s.endsWith('...') && !s.endsWith('…'));
+  if (sentences.length === 0) {
+    return `${fallbackTitle} sits clearly along your flight corridor.`;
+  }
   const two = sentences.slice(0, 2).join(' ');
-  if (two.length <= 220) return two;
-  return sentences[0] || `${fallbackTitle} sits directly along your flight corridor.`;
+  if (two.length <= 210) return two;
+  return sentences[0];
 }
 
 async function queryWikiGeoPoint(
@@ -219,7 +254,7 @@ async function queryWikiGeoPoint(
     `&ggscoord=${lat.toFixed(4)}|${lon.toFixed(4)}` +
     `&ggsradius=${Math.min(10000, Math.max(2000, Math.round(radiusMeters)))}` +
     `&ggslimit=10&prop=coordinates|pageimages|extracts` +
-    `&piprop=thumbnail&pithumbsize=180&exintro=1&explaintext=1&exsentences=2` +
+    `&piprop=thumbnail&pithumbsize=500&exintro=1&explaintext=1&exsentences=2` +
     `&format=json&origin=*`;
 
   const res = await fetch(url, { signal });
@@ -307,8 +342,13 @@ export async function discoverLiveCorridorPois(
 
         seenTitles.add(normTitle);
         const { side, distMiles, abeamPct } = computeWindowSideForPoint(coords, pct, coord.lat, coord.lon);
-        // Physics-based altitude & category viewing cone: never call out sights too far off-axis or hidden across ridges
+        // Physics-based altitude & scale filter:
+        // Micro-scale landmarks (monuments, stadiums, local bridges, small coves) are NEVER visible at cruise (> 15,000 ft)!
         const altAtAbeam = estimateFlightAltitude(flight, abeamPct).altitudeFt;
+        const isTerminalPhase = abeamPct <= 18 || abeamPct >= 82;
+        if (!cls.macroScale && (altAtAbeam > 15000 || !isTerminalPhase)) {
+          continue;
+        }
         const maxLateralMiles = computeMaxVisibleDistanceMiles(cls.category, altAtAbeam);
         if (distMiles > maxLateralMiles) continue;
 
@@ -534,14 +574,39 @@ export function optimizeFlightOverviewLive(
     rightRating
   )}), ${topHighlightText}, with ${skySummary} ${glarePhrase}.`;
 
-  const leftNames = pois
-    .filter((p) => p.side === 'LEFT' || p.side === 'BOTH')
-    .map((p) => p.name.split(/\s*[&–—,]\s*/)[0].trim())
-    .slice(0, 3);
-  const rightNames = pois
-    .filter((p) => p.side === 'RIGHT' || p.side === 'BOTH')
-    .map((p) => p.name.split(/\s*[&–—,]\s*/)[0].trim())
-    .slice(0, 3);
+  const shortenPoi = (p: ScenicPOI) => p.name.split(/\s*[&–—,]\s*/)[0].trim();
+
+  // Build phase-balanced highlights for each side: Takeoff + Mid-Flight Cruise + Touchdown!
+  const buildSidePhaseHighlights = (side: 'LEFT' | 'RIGHT'): {
+    takeoff?: string;
+    cruise?: string;
+    landing?: string;
+    all: string[];
+  } => {
+    const sidePois = pois
+      .filter((p) => p.side === side || p.side === 'BOTH')
+      .sort((a, b) => a.progressPct - b.progressPct);
+    const takeoffPoi = sidePois.find((p) => p.progressPct <= 22);
+    const landingPoi = [...sidePois].reverse().find((p) => p.progressPct >= 78 && p.id !== takeoffPoi?.id);
+    const cruisePoi = sidePois.find(
+      (p) => p.progressPct > 22 && p.progressPct < 78 && p.id !== takeoffPoi?.id && p.id !== landingPoi?.id
+    );
+    const picked = [takeoffPoi, cruisePoi, landingPoi].filter(Boolean) as ScenicPOI[];
+    for (const p of sidePois) {
+      if (picked.length >= 3) break;
+      if (!picked.some((ex) => ex.id === p.id)) picked.push(p);
+    }
+    const ordered = picked.sort((a, b) => a.progressPct - b.progressPct);
+    return {
+      takeoff: takeoffPoi ? shortenPoi(takeoffPoi) : undefined,
+      cruise: cruisePoi ? shortenPoi(cruisePoi) : undefined,
+      landing: landingPoi ? shortenPoi(landingPoi) : undefined,
+      all: ordered.map(shortenPoi),
+    };
+  };
+
+  const leftPhases = buildSidePhaseHighlights('LEFT');
+  const rightPhases = buildSidePhaseHighlights('RIGHT');
 
   const hasCuratedLeft =
     !flight.isRoutePreview &&
@@ -564,17 +629,32 @@ export function optimizeFlightOverviewLive(
     ? `in cooler shaded light (${glare.rightSunPct}% sun).`
     : `with ${glare.rightSunPct}% direct sun exposure.`;
 
+  const composePhaseNarrative = (
+    windowLabel: string,
+    phases: { takeoff?: string; cruise?: string; landing?: string; all: string[] },
+    sunPhrase: string,
+    fallbackCity: string
+  ): string => {
+    const parts: string[] = [];
+    if (phases.takeoff) parts.push(`${phases.takeoff} on takeoff`);
+    if (phases.cruise) parts.push(`${phases.cruise} mid-flight`);
+    if (phases.landing) parts.push(`${phases.landing} on touchdown`);
+    if (parts.length >= 2) {
+      return `${windowLabel} frame ${formatList(parts)} ${sunPhrase}`;
+    }
+    if (phases.all.length > 0) {
+      return `${windowLabel} sweep past ${formatList(phases.all)} ${sunPhrase}`;
+    }
+    return `${windowLabel} open wide horizon views around ${fallbackCity} ${sunPhrase}`;
+  };
+
   const leftSideSummary = hasCuratedLeft
     ? flight.aiOverview.leftSideSummary
-    : leftNames.length > 0
-    ? `Left windows (A) sweep past ${formatList(leftNames)} ${leftSunPhrase}`
-    : `Left windows (A) look across open horizons and ${flight.origin.city} departure turns ${leftSunPhrase}`;
+    : composePhaseNarrative('Left windows (A)', leftPhases, leftSunPhrase, flight.origin.city);
 
   const rightSideSummary = hasCuratedRight
     ? flight.aiOverview.rightSideSummary
-    : rightNames.length > 0
-    ? `Right windows (F) frame ${formatList(rightNames)} ${rightSunPhrase}`
-    : `Right windows (F) look across wide coastal horizons arriving into ${flight.destination.city} ${rightSunPhrase}`;
+    : composePhaseNarrative('Right windows (F)', rightPhases, rightSunPhrase, flight.destination.city);
 
   const sunlightNote = glare.isFullNight
     ? hasLiveAurora

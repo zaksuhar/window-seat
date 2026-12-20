@@ -156,8 +156,8 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                   ? flight.aiOverview.leftRating
                   : flight.aiOverview.rightRating;
               const dynamicDays = computeDaysUntil(flight);
-              const isUndatedGuide =
-                flight.isRoutePreview && flight.dateLabel === 'Explore Route';
+              const isPreview =
+                Boolean(flight.isRoutePreview) || !hasRealFlightNumber(flight);
 
               return (
                 <div
@@ -173,24 +173,24 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                   }}
                   className="w-full text-left px-5 py-4 hover:bg-white/[0.03] active:bg-white/[0.05] transition cursor-pointer flex items-start gap-4"
                 >
-                  {/* Flighty Big Countdown Column */}
-                  <div className="w-12 shrink-0 pt-0.5 text-center">
-                    {flight.status === 'In Flight' ? (
+                  {/* Flighty Big Countdown Column: Yellow PREVIEW/ROUTE for Previews, Days Out for Synced Flights */}
+                  <div className="w-14 shrink-0 pt-0.5 text-center">
+                    {isPreview ? (
+                      <>
+                        <div className="font-display text-[11px] font-extrabold text-[#FACC15] tracking-tight leading-tight">
+                          PREVIEW
+                        </div>
+                        <div className="text-[10px] font-medium text-[#8E8E93] uppercase tracking-wider mt-1">
+                          Route
+                        </div>
+                      </>
+                    ) : flight.status === 'In Flight' ? (
                       <>
                         <div className="font-display text-base font-extrabold text-[#30D158] tracking-tight">
                           LIVE
                         </div>
                         <div className="text-[10px] font-medium text-[#30D158]/80 uppercase tracking-wider">
                           Air
-                        </div>
-                      </>
-                    ) : isUndatedGuide ? (
-                      <>
-                        <div className="font-display text-xs font-extrabold text-[#0A84FF] tracking-tight">
-                          GUIDE
-                        </div>
-                        <div className="text-[10px] font-medium text-[#8E8E93] uppercase tracking-wider mt-1">
-                          Route
                         </div>
                       </>
                     ) : dynamicDays === 0 ? (
@@ -222,16 +222,19 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                           airlineCode={flight.airlineCode}
                           brandColor={flight.brandColor}
                           size="sm"
+                          isPreview={isPreview}
                         />
-                        <span className="font-mono-tabular text-xs font-semibold text-[#8E8E93] truncate">
-                          {hasRealFlightNumber(flight)
-                            ? getFlightPrimaryTitle(flight)
-                            : 'Route Preview'}
+                        <span
+                          className={`font-mono-tabular text-xs font-semibold truncate ${
+                            isPreview ? 'text-[#FACC15]' : 'text-[#8E8E93]'
+                          }`}
+                        >
+                          {isPreview ? 'Route Preview' : getFlightPrimaryTitle(flight)}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className="text-xs text-[#8E8E93] tabular-nums">
-                          {flight.dateLabel}
+                          {isPreview ? 'Preview' : flight.dateLabel}
                         </span>
                         {onDeleteFlight && (
                           <button

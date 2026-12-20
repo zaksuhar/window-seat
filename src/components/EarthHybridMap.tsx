@@ -475,8 +475,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   poiVisibilityById,
   windowViewSide = null,
   qualityMode = 'auto',
-  nearbyPlanes = [],
-  onSelectNearbyPlane,
   userLocationRequest = null,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -500,7 +498,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const [isZoomedForLabels, setIsZoomedForLabels] = useState(false);
   const [styleRevision, setStyleRevision] = useState(0);
   const [terrainUnavailable, setTerrainUnavailable] = useState(false);
-  const [showAttribution, setShowAttribution] = useState(false);
 
   const tracksById = useMemo(() => {
     const rec: Record<string, Array<[number, number]>> = {};
@@ -763,11 +760,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const handledZoomNonceRef = useRef(0);
   const lastFocusedPoiRef = useRef<string | null>(null);
 
-  const airportMarkersRef = useRef<Marker[]>([]);
-  const nearbyPlaneMarkersRef = useRef<Marker[]>([]);
   const userLocationMarkerRef = useRef<Marker | null>(null);
-  const onSelectNearbyPlaneRef = useRef(onSelectNearbyPlane);
-  onSelectNearbyPlaneRef.current = onSelectNearbyPlane;
   const poiMarkersRef = useRef<Map<string, PoiMarkerRecord>>(new Map());
   const planeMarkerRef = useRef<Marker | null>(null);
   const planeSvgRef = useRef<SVGSVGElement | null>(null);
@@ -950,7 +943,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const center = map.getCenter();
       if (
         lastExploreCenterRef.current &&
-        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lng) < 0.05
+        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lng) < 0.08
       ) {
         return;
       }
@@ -980,7 +973,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         };
         const pages = json.query?.pages ? Object.values(json.query.pages) : [];
         const skipRx =
-          /\b(high school|elementary|middle school|church|cemetery|hospital|airport|station|highway|interstate|route \d+|shooting|murder|crash|election|census|zip code|list of)\b/i;
+          /\b(high school|elementary|middle school|church|cemetery|hospital|airport|station|highway|interstate|route \d+|shooting|murder|crash|election|census|zip code|list of|war memorial|flag monument|soldiers monument|bridge \d+|lock \d+|township)\b/i;
         const mainPois = activeFlightRef.current?.pois ?? [];
 
         const items: ExploreMapPoi[] = [];
@@ -994,7 +987,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           );
           if (tooCloseToMain) continue;
           const rawSummary = (p.extract || '').replace(/\s+/g, ' ').replace(/\([^)]*\)/g, '').trim();
-          const firstSentence = rawSummary.split(/(?<=[.!?])\s+/)[0] || `${title} near your current map view.`;
+          const completeSentence = rawSummary
+            .split(/(?<=[.!?])\s+/)
+            .find((s) => s.length > 15 && /[.!?]$/.test(s) && !s.endsWith('...'));
+          const firstSentence = completeSentence || `${title} sits near your current map view.`;
           const rawThumb = p.thumbnail?.source;
           const safeThumb =
             rawThumb && !/(\.svg|flag_of_|seal_of_|locator_map|logo|icon)/i.test(rawThumb)
@@ -1043,6 +1039,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           });
           btn.addEventListener('mouseleave', () => {
             root.style.zIndex = '15';
+          });
+          btn.addEventListener('mousedown', (ev) => {
+            ev.stopPropagation();
           });
           btn.addEventListener('click', (ev) => {
             ev.stopPropagation();
@@ -1153,8 +1152,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       map.off('moveend', handleMoveEnd);
       map.off('rotate', handleRotate);
       map.off('error', handleError);
-      for (const m of airportMarkersRef.current) m.remove();
-      airportMarkersRef.current = [];
+      airportDomItemsRef.current = [];
       for (const entry of poiMarkersRef.current.values()) entry.marker.remove();
       poiMarkersRef.current.clear();
       if (exploreFetchTimerRef.current) {
@@ -1382,6 +1380,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       wrapper.appendChild(stem);
       wrapper.appendChild(svg);
 
+      wrapper.addEventListener('mousedown', (ev) => {
+        ev.stopPropagation();
+      });
       wrapper.addEventListener('click', (ev) => {
         ev.stopPropagation();
         setPlaneLabelMode((prev) =>
@@ -1438,8 +1439,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     const overlay = airportOverlayRef.current;
-    for (const m of airportMarkersRef.current) m.remove();
-    airportMarkersRef.current = [];
     airportDomItemsRef.current = [];
     if (overlay) {
       overlay.innerHTML = '';
@@ -1493,6 +1492,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       btn.addEventListener('mouseleave', () => {
         btn.style.zIndex = '';
       });
+      btn.addEventListener('mousedown', (ev) => {
+        ev.stopPropagation();
+      });
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         if (onSelectAirportRef.current) {
@@ -1536,28 +1538,28 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (!map || !mapReady || !activeFlight) return;
 
     for (const poi of activeFlight.pois) {
+      // Compact 28px pin hit container; label is positioned absolutely above so hidden labels NEVER block clicks!
       const container = document.createElement('div');
       container.className =
-        'group flex flex-col items-center cursor-pointer select-none touch-manipulation transition-opacity duration-150';
+        'group relative w-7 h-7 flex items-center justify-center cursor-pointer select-none touch-manipulation transition-opacity duration-150';
 
       const label = document.createElement('div');
       label.textContent = poi.name;
 
-      const pinHit = document.createElement('div');
-      pinHit.className = 'p-1.5 -m-1.5 flex items-center justify-center';
-
       const pin = document.createElement('div');
       pin.className = 'rounded-full border border-black shadow-md transition-transform duration-150 group-hover:scale-125';
 
-      pinHit.appendChild(pin);
       container.appendChild(label);
-      container.appendChild(pinHit);
+      container.appendChild(pin);
 
       container.addEventListener('mouseenter', () => {
         container.style.zIndex = '26';
       });
       container.addEventListener('mouseleave', () => {
         container.style.zIndex = container.dataset.baseZ || '5';
+      });
+      container.addEventListener('mousedown', (ev) => {
+        ev.stopPropagation();
       });
       container.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -1575,10 +1577,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const marker = new Marker({
         element: container,
-        anchor: 'bottom',
+        anchor: 'center',
       })
         .setLngLat([poi.lon, poi.lat])
-        .setOffset([0, 5])
         .addTo(map);
 
       poiMarkersRef.current.set(poi.id, { poi, marker, container, label, pin });
@@ -1640,8 +1641,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       container.style.zIndex = baseZ;
 
       const showLabel = isSelected || isNearby || isZoomedForLabels;
-      label.style.display = '';
-      label.className = `mb-1 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shadow-md transition-opacity duration-150 ${
+      label.className = `absolute bottom-[calc(100%-2px)] left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shadow-md transition-opacity duration-150 ${
         showLabel ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none sm:group-hover:opacity-100'
       } ${
         isSelected
@@ -1664,7 +1664,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : isHighlightedNight
         ? '0 0 0 4px rgba(250, 204, 21, 0.28)'
         : 'none';
-      marker.setOffset([0, Math.round(size / 2)]);
+      marker.setOffset([0, 0]);
     }
   }, [activeFlight, selectedPoiId, nearbyPoiKey, poiVisibilityById, isZoomedForLabels]);
 
@@ -2035,59 +2035,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       });
     }
   }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId]);
-
-  // Render optional translucent nearby live planes (adsb.lol, OFF by default)
-  useEffect(() => {
-    const map = mapRef.current;
-    for (const m of nearbyPlaneMarkersRef.current) m.remove();
-    nearbyPlaneMarkersRef.current = [];
-    if (!map || !mapReady || !nearbyPlanes || nearbyPlanes.length === 0) return;
-
-    const markers: Marker[] = [];
-    for (const plane of nearbyPlanes) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.setAttribute('aria-label', `Nearby live plane ${plane.callsign}`);
-      btn.className =
-        'group flex flex-col items-center cursor-pointer opacity-45 hover:opacity-95 transition-opacity';
-
-      const svgNS = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('class', 'w-5 h-5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]');
-      svg.style.transform = `rotate(${plane.trackDeg - map.getBearing()}deg)`;
-      const p = document.createElementNS(svgNS, 'path');
-      p.setAttribute(
-        'd',
-        'M12 2 L14 9 L21 12.5 L21 14.5 L14 12.5 L13.4 18 L16 20 L16 21.5 L12 20.5 L8 21.5 L8 20 L10.6 18 L10 12.5 L3 14.5 L3 12.5 L10 9 Z'
-      );
-      p.setAttribute('fill', '#E2E8F0');
-      svg.appendChild(p);
-      btn.appendChild(svg);
-
-      const tag = document.createElement('span');
-      tag.textContent = plane.callsign;
-      tag.className =
-        'mt-0.5 px-1.5 py-0.5 rounded bg-black/75 border border-white/15 text-[9px] font-mono-tabular text-white/85 whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity';
-      btn.appendChild(tag);
-
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        onSelectNearbyPlaneRef.current?.(plane);
-      });
-
-      const marker = new Marker({ element: btn, anchor: 'center' })
-        .setLngLat([plane.lon, plane.lat])
-        .addTo(map);
-      markers.push(marker);
-    }
-    nearbyPlaneMarkersRef.current = markers;
-
-    return () => {
-      for (const m of nearbyPlaneMarkersRef.current) m.remove();
-      nearbyPlaneMarkersRef.current = [];
-    };
-  }, [mapReady, styleRevision, nearbyPlanes]);
 
   // Continuous smooth 60fps follow during playback — zooms in closer on Climb & Approach!
   useEffect(() => {
