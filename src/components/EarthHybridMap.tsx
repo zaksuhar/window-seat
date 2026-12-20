@@ -123,7 +123,13 @@ function buildHybridStyle(
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
-        maxzoom: 18,
+        // Cap at zoom 11 so Esri never returns grey "Map data not yet available" tiles over open ocean;
+        // MapLibre smoothly over-zooms while vector runways & 3D buildings stay razor-sharp above zoom 11.
+        maxzoom: 11,
+      },
+      'openfreemap-vector': {
+        type: 'vector',
+        url: 'https://tiles.openfreemap.org/planet',
       },
       'satellite-labels': {
         type: 'raster',
@@ -236,6 +242,51 @@ function buildHybridStyle(
         paint: {
           'fill-color': '#030712',
           'fill-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.42, 6, 0.22, 9, 0.06],
+        },
+      },
+      {
+        id: 'airport-taxiways-layer',
+        type: 'line',
+        source: 'openfreemap-vector',
+        'source-layer': 'aeroway',
+        minzoom: 11.5,
+        filter: ['==', ['get', 'class'], 'taxiway'],
+        paint: {
+          'line-color': '#94A3B8',
+          'line-opacity': 0.55,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 1, 14, 3],
+        },
+      },
+      {
+        id: 'airport-runways-layer',
+        type: 'line',
+        source: 'openfreemap-vector',
+        'source-layer': 'aeroway',
+        minzoom: 11,
+        filter: ['==', ['get', 'class'], 'runway'],
+        layout: {
+          'line-cap': 'butt',
+        },
+        paint: {
+          'line-color': '#F8FAFC',
+          'line-opacity': 0.9,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13.5, 6.5, 16, 14],
+        },
+      },
+      {
+        id: 'city-3d-buildings',
+        type: 'fill-extrusion',
+        source: 'openfreemap-vector',
+        'source-layer': 'building',
+        minzoom: 12.5,
+        layout: {
+          visibility: is3D ? 'visible' : 'none',
+        },
+        paint: {
+          'fill-extrusion-color': initialSatellite ? '#1E293B' : '#181C24',
+          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 14],
+          'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+          'fill-extrusion-opacity': 0.72,
         },
       },
       {
@@ -998,18 +1049,47 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 28 28');
+      svg.setAttribute('viewBox', '0 0 32 32');
       svg.setAttribute(
         'class',
-        'w-7 h-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)] transition-transform duration-75'
+        'w-8 h-8 transition-transform duration-75'
       );
+
+      // Realistic offset ground drop-shadow for 3D floating elevation depth
+      const shadow = document.createElementNS(svgNS, 'path');
+      shadow.setAttribute(
+        'd',
+        'M16 4 L18.4 12.2 L27 16.2 L27 18.5 L18.2 16 L17.4 22.6 L20.5 25.2 L20.5 26.8 L16 25.5 L11.5 26.8 L11.5 25.2 L14.6 22.6 L13.8 16 L5 18.5 L5 16.2 L13.6 12.2 Z'
+      );
+      shadow.setAttribute('fill', 'rgba(0,0,0,0.55)');
+      shadow.setAttribute('transform', 'translate(1.5, 2.2)');
+      svg.appendChild(shadow);
+
+      // 3D-shaded aircraft fuselage & swept wings
       const path = document.createElementNS(svgNS, 'path');
       path.setAttribute(
         'd',
-        'M14 2 L16.4 10.2 L25 14.2 L25 16.5 L16.2 14 L15.4 20.6 L18.5 23.2 L18.5 24.8 L14 23.5 L9.5 24.8 L9.5 23.2 L12.6 20.6 L11.8 14 L3 16.5 L3 14.2 L11.6 10.2 Z'
+        'M16 3 L18.4 11.2 L27 15.2 L27 17.5 L18.2 15 L17.4 21.6 L20.5 24.2 L20.5 25.8 L16 24.5 L11.5 25.8 L11.5 24.2 L14.6 21.6 L13.8 15 L5 17.5 L5 15.2 L13.6 11.2 Z'
       );
-      path.setAttribute('fill', '#FFFFFF');
+      path.setAttribute('fill', '#F8FAFC');
+      path.setAttribute('stroke', 'rgba(15,23,42,0.55)');
+      path.setAttribute('stroke-width', '0.6');
       svg.appendChild(path);
+
+      // Port (red) & Starboard (green) wingtip nav lights
+      const portLight = document.createElementNS(svgNS, 'circle');
+      portLight.setAttribute('cx', '5.3');
+      portLight.setAttribute('cy', '16.4');
+      portLight.setAttribute('r', '1.1');
+      portLight.setAttribute('fill', '#EF4444');
+      svg.appendChild(portLight);
+
+      const stbdLight = document.createElementNS(svgNS, 'circle');
+      stbdLight.setAttribute('cx', '26.7');
+      stbdLight.setAttribute('cy', '16.4');
+      stbdLight.setAttribute('r', '1.1');
+      stbdLight.setAttribute('fill', '#22C55E');
+      svg.appendChild(stbdLight);
 
       const sunDot = document.createElementNS(svgNS, 'circle');
       sunDot.setAttribute('r', '1.8');
@@ -1145,7 +1225,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       el.appendChild(badge);
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        onUserPanRef.current();
         onSelectAirportRef.current?.(apt);
+        // Smoothly zoom into the airport to reveal crisp vector runways & taxiways
+        isProgrammaticMoveRef.current = true;
+        map.flyTo({
+          center: [apt.lon, apt.lat],
+          zoom: 13.4,
+          pitch: modeRef.current === '3d' ? 52 : 0,
+          duration: 850,
+          essential: true,
+        });
       });
 
       return new Marker({ element: el, anchor: 'left' })
@@ -1505,10 +1595,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const animateAuto = (now: number) => {
         const elapsedSec = (now - startTime) / 1000;
-        // 24-second smooth cinematic loop: bearing sweeps smoothly, pitch & zoom breathe in/out
-        const bearing = (heading + elapsedSec * 18) % 360;
-        const zoomWave = 11.4 + Math.sin(elapsedSec * 0.45) * 1.1; // zooms in close (12.5) & pulls out (10.3)
-        const pitchWave = 68 + Math.cos(elapsedSec * 0.35) * 10; // sweeps between 58° orbit & 78° horizon
+        const bearing = (heading + elapsedSec * 14) % 360;
+        const zoomWave = 10.6 + Math.sin(elapsedSec * 0.4) * 0.7; // sweeping 9.9 -> 11.3 vistas
+        const pitchWave = 68 + Math.cos(elapsedSec * 0.3) * 9; // 59° orbit -> 77° horizon
         isProgrammaticMoveRef.current = true;
         map.jumpTo({
           center: pos,
@@ -1533,25 +1622,25 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     const targetCenter: [number, number] =
       windowViewSide === 'COCKPIT'
-        ? offsetPoint(0.018, heading) // ahead of the nose looking down the horizon
+        ? offsetPoint(0.06, heading) // sweeping pilot's-eye view forward over the horizon
         : windowViewSide === 'CHASE'
-        ? offsetPoint(0.012, (heading + 180) % 360) // trailing behind tail like InboundAir
+        ? offsetPoint(0.025, (heading + 180) % 360) // trailing behind the aircraft
         : windowViewSide === 'LEFT'
-        ? offsetPoint(0.025, (heading - 90 + 360) % 360) // shifted out port window toward terrain
-        : offsetPoint(0.025, (heading + 90) % 360); // shifted out starboard window toward terrain
+        ? offsetPoint(0.08, (heading - 90 + 360) % 360) // sweeping view out port window toward islands/mountains
+        : offsetPoint(0.08, (heading + 90) % 360); // sweeping view out starboard window toward islands/mountains
 
     const targetPitch =
       windowViewSide === 'COCKPIT'
-        ? 83
+        ? 80
         : windowViewSide === 'CHASE'
         ? 64
         : 74;
     const targetZoom =
       windowViewSide === 'COCKPIT'
-        ? 13.0
+        ? 11.2
         : windowViewSide === 'CHASE'
-        ? 12.2
-        : 12.6;
+        ? 11.0
+        : 10.8;
 
     // Suppress unused variable warning for hdgRad
     void hdgRad;

@@ -150,7 +150,9 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [zoomRequest, setZoomRequest] = useState<{ delta: number; nonce: number } | null>(null);
   const [showMapMenu, setShowMapMenu] = useState<boolean>(false);
   const [showMapInfo, setShowMapInfo] = useState<boolean>(false);
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(false);
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
   const [qualityMode, setQualityMode] = useState<'eco' | 'auto' | 'high'>('auto');
   const [showNearbyPlanes, setShowNearbyPlanes] = useState<boolean>(false);
   const [nearbyPlanes, setNearbyPlanes] = useState<NearbyAircraft[]>([]);
@@ -187,7 +189,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
       : flights[0]?.origin.lon ?? -156.5;
 
     const load = () => {
-      fetchNearbyLivePlanes(refLat, refLon, 150, isOffline).then((list) => {
+      fetchNearbyLivePlanes(refLat, refLon, 250, isOffline).then((list) => {
         if (!cancelled) setNearbyPlanes(list);
       });
     };
@@ -1561,7 +1563,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     <Minus className="w-[15px] h-[15px]" />
                   </button>
 
-                  {/* 9. Plane Wi-Fi / Offline Cache Status (green = loaded & ready for airplane mode) */}
+                  {/* 9. Neutral Grey Wi-Fi Status (Wifi = connected/loaded, WifiOff = offline/unloaded) */}
                   {onToggleOfflineCache && (
                     <>
                       <div className="w-5 h-px bg-white/15 my-0.5" />
@@ -1572,23 +1574,21 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                           onToggleOfflineCache();
                         }}
                         aria-label={
-                          targetFlight?.offlinePackDownloaded
-                            ? 'Loaded for airplane mode'
-                            : 'Load route for airplane mode or connect to plane Wi-Fi'
+                          !isOffline || targetFlight?.offlinePackDownloaded
+                            ? 'Connected / Loaded for airplane mode'
+                            : 'Disconnected — tap to load for airplane mode or connect to plane Wi-Fi'
                         }
                         title={
-                          targetFlight?.offlinePackDownloaded
+                          isOffline && !targetFlight?.offlinePackDownloaded
+                            ? 'Disconnected · Tap for Plane Wi-Fi'
+                            : targetFlight?.offlinePackDownloaded
                             ? 'Loaded · Offline Ready'
-                            : 'Load for Airplane Mode / Plane Wi-Fi'
+                            : 'Connected · Tap to Cache Offline'
                         }
-                        className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                          targetFlight?.offlinePackDownloaded
-                            ? 'bg-[#30D158]/18 text-[#30D158] hover:bg-[#30D158]/28'
-                            : 'text-white/75 hover:text-white hover:bg-white/10'
-                        }`}
+                        className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/12 transition"
                       >
                         {isOffline && !targetFlight?.offlinePackDownloaded ? (
-                          <WifiOff className="w-[15px] h-[15px]" />
+                          <WifiOff className="w-[15px] h-[15px] text-white/50" />
                         ) : (
                           <Wifi className="w-[15px] h-[15px]" />
                         )}

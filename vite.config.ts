@@ -4,6 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
+import { generateSeoRoutePages } from './scripts/seoRoutes';
 
 export default defineConfig(() => {
   const base = process.env.VITE_BASE_PATH || '/';
@@ -151,6 +152,9 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+          if (fs.existsSync(distDir)) {
+            generateSeoRoutePages(distDir, base);
           }
         },
       },

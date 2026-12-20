@@ -577,8 +577,15 @@ export default function App() {
       if (accDt >= 0.016) {
         const elapsed = accDt;
         accDt = 0;
-        const speedPctPerSec =
-          APP_CONFIG.defaults.basePlaybackPctPerSec * zoomSpeedFactorRef.current;
+        // Live airborne flights advance at true 1x real-world groundspeed; manual previews glide smoothly and slow down in 3D/zoomed-in views
+        const isLiveAirborne = activeFlight.status === 'In Flight';
+        const realTimePctPerSec =
+          100 / Math.max(600, (activeFlight.durationMinutes || 60) * 60);
+        const previewSpeedPctPerSec =
+          Math.min(1.5, APP_CONFIG.defaults.basePlaybackPctPerSec * 0.58) *
+          zoomSpeedFactorRef.current *
+          (windowViewSide ? 0.35 : 1);
+        const speedPctPerSec = isLiveAirborne ? realTimePctPerSec : previewSpeedPctPerSec;
         let reachedEnd = false;
         setFlightProgressPct((prev) => {
           const next = prev + speedPctPerSec * elapsed;
@@ -1601,12 +1608,26 @@ export default function App() {
                         {estKnots} kt
                       </div>
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-[9.5px] uppercase tracking-wider text-white/45">Next Sight</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (nextSight) {
+                          setWindowViewSide(null);
+                          setFollowPlane(false);
+                          setSelectedPoiId(nextSight.id);
+                          setFlightProgressPct(nextSight.progressPct);
+                        }
+                      }}
+                      className="min-w-0 text-left hover:opacity-80 transition cursor-pointer"
+                      title={nextSight ? `Jump to ${nextSight.name}` : undefined}
+                    >
+                      <div className="text-[9.5px] uppercase tracking-wider text-white/45">
+                        Next Sight {nextSight ? '↗' : ''}
+                      </div>
                       <div className="text-xs font-semibold text-white truncate">
                         {nextSight ? nextSight.name : 'Open Horizon'}
                       </div>
-                    </div>
+                    </button>
                   </div>
                 </motion.div>
               </>

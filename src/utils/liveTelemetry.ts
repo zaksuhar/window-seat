@@ -200,6 +200,66 @@ export async function fetchNearbyLivePlanes(
       window.clearTimeout(timeout);
     }
   }
+
+  // Final CORS-open global fallback: OpenSky Network anonymous bounding box (100% keyless)
+  const osCtrl = new AbortController();
+  const osTimer = window.setTimeout(() => osCtrl.abort(), 4500);
+  try {
+    const degSpan = Math.max(1.8, Math.min(5.5, dist / 55));
+    const lamin = Math.max(-85, lat - degSpan).toFixed(2);
+    const lamax = Math.min(85, lat + degSpan).toFixed(2);
+    const lomin = Math.max(-180, lon - degSpan).toFixed(2);
+    const lomax = Math.min(180, lon + degSpan).toFixed(2);
+    const res = await fetch(
+      `https://opensky-network.org/api/states/all?lamin=${lamin}&lomin=${lomin}&lamax=${lamax}&lomax=${lomax}`,
+      { signal: osCtrl.signal }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        states?: Array<
+          [
+            string, // 0: icao24
+            string | null, // 1: callsign
+            string, // 2: origin_country
+            number | null, // 3
+            number, // 4
+            number | null, // 5: lon
+            number | null, // 6: lat
+            number | null, // 7: baro_altitude (m)
+            boolean, // 8: on_ground
+            number | null, // 9: velocity (m/s)
+            number | null // 10: true_track
+          ]
+        >;
+      };
+      const results: NearbyAircraft[] = [];
+      for (const st of json.states ?? []) {
+        if (results.length >= 24) break;
+        const sLon = st[5];
+        const sLat = st[6];
+        const onGround = st[8];
+        if (typeof sLat !== 'number' || typeof sLon !== 'number' || onGround) continue;
+        const altFt = typeof st[7] === 'number' ? Math.round(st[7] * 3.28084) : 0;
+        if (altFt < 400) continue;
+        const callsign = (st[1] || st[0] || 'AIRCRAFT').trim().toUpperCase();
+        const gsKt = typeof st[9] === 'number' ? Math.round(st[9] * 1.94384) : 0;
+        results.push({
+          hex: st[0] || callsign,
+          callsign,
+          lat: sLat,
+          lon: sLon,
+          altitudeFt: altFt,
+          groundSpeedKt: gsKt,
+          trackDeg: typeof st[10] === 'number' ? st[10] : 0,
+        });
+      }
+      if (results.length > 0) return results;
+    }
+  } catch {
+    // ignore
+  } finally {
+    window.clearTimeout(osTimer);
+  }
   return [];
 }
 
