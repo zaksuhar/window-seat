@@ -663,9 +663,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-white/60 font-mono-tabular px-0.5">
-            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-              <span className={`px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold shrink-0 ${phaseBadgeClass}`}>
+          <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-white/60 font-mono-tabular px-0.5 whitespace-nowrap">
+            <div className="flex items-center gap-1 shrink-0">
+              <span className={`px-1.5 py-0.5 rounded-full border font-sans text-[9.5px] font-semibold shrink-0 ${phaseBadgeClass}`}>
                 {altEstimate.phase}
               </span>
               {(() => {
@@ -682,7 +682,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                     }
                     title="Jump to Flight Conditions"
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold hover:brightness-110 active:scale-95 transition cursor-pointer shrink-0 ${visTier.cls}`}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border font-sans text-[9.5px] font-semibold hover:brightness-110 active:scale-95 transition cursor-pointer shrink-0 ${visTier.cls}`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
                     <span>{visTier.label}</span>
@@ -695,7 +695,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                 }
                 title="Jump to Sun & Sky Details"
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold shrink-0 ${lightingBadgeClass}`}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border font-sans text-[9.5px] font-semibold shrink-0 ${lightingBadgeClass}`}
               >
                 {flightConditions.lighting === 'night' ? (
                   <Moon className="w-2.5 h-2.5" />
@@ -704,11 +704,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 ) : (
                   <Sun className="w-2.5 h-2.5" />
                 )}
-                {flightConditions.lightingLabel}
+                <span>{flightConditions.lightingLabel}</span>
               </button>
             </div>
-            <span className="truncate shrink-0 tabular-nums">
-              +{elapsedMin}m · <span className="text-white/85 font-semibold">{altEstimate.formattedFt}</span> · {flight.distanceMiles.toLocaleString()} mi
+            <span className="shrink-0 tabular-nums">
+              +{elapsedMin}m ·{' '}
+              <span className="text-white/90 font-semibold">
+                {altEstimate.altitudeFt >= 10000
+                  ? `${Math.round(altEstimate.altitudeFt / 1000)}k ft`
+                  : altEstimate.formattedFt}
+              </span>{' '}
+              · {flight.distanceMiles.toLocaleString()} mi
             </span>
           </div>
 
@@ -969,13 +975,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
         {/* 6. Symmetric 3 + 3 + 3 Bottom Details: Sun & Sky Details -> Flight Conditions -> Aviation Information */}
         <section ref={weatherDetailsRef} className="space-y-4 pt-2">
-          {/* Block 1: SUN & SKY DETAILS (3 boxes) */}
+          {/* Block 1: SUN & SKY DETAILS (3 equal-size boxes, zero "..." truncation) */}
           <div className="space-y-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
               Sun &amp; Sky Details
             </h2>
-            <div className="grid grid-cols-3 gap-2 min-w-0">
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+            <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                     Sun Glare
@@ -987,36 +993,36 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     ? 'Night · 0%'
                     : `L ${sunGlare.leftSunPct}% · R ${sunGlare.rightSunPct}%`}
                 </div>
-                <div className="text-[10px] text-white/55 truncate">
+                <div className="text-[10px] text-white/55 leading-snug">
                   {sunGlare.isFullNight
                     ? 'No sun glare'
                     : `Shade on ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
                 </div>
               </div>
 
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                     Solar
                   </span>
                   <Sunset className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
                 </div>
-                <div className="text-[11px] font-bold text-white leading-tight truncate">
+                <div className="text-[11px] font-bold text-white leading-tight">
                   {sunGlare.solarEventLabel}
                 </div>
-                <div className="text-[10px] text-white/55 truncate">
+                <div className="text-[10px] text-white/55 leading-snug">
                   {sunGlare.solarEventDetail}
                 </div>
               </div>
 
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                     Aurora
                   </span>
                   <Sparkles className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 flex-wrap">
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                       auroraForecast.level === 'High'
@@ -1028,17 +1034,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   >
                     {auroraForecast.level}
                   </span>
-                  <span className="text-[10px] font-mono-tabular text-white/75 truncate">
+                  <span className="text-[10px] font-mono-tabular text-white/75">
                     Kp {auroraForecast.kpIndex.toFixed(1)}
                   </span>
                 </div>
-                <div className="text-[10px] text-white/55 truncate">
+                <div className="text-[10px] text-white/55 leading-snug">
                   {sunGlare.isHighLatitude ? 'High-lat route' : 'NOAA live Kp'}
                 </div>
               </div>
             </div>
 
-            {/* Top-Down Cabin Sun Compass Dial + Best Side to Sleep vs Views + Daylight/Twilight/Night Strip */}
+            {/* Full-Width Airplane Sun Path Card + 3 Equal-Size Boxes (Sleep, Views, Best Rows) */}
             <CabinSunDial
               flight={flight}
               sunGlare={sunGlare}
@@ -1046,16 +1052,16 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             />
           </div>
 
-          {/* Block 2: FLIGHT CONDITIONS (3 boxes with weather icons + directional arrows) */}
+          {/* Block 2: FLIGHT CONDITIONS (3 equal-size boxes with weather icons + directional arrows, ZERO "..." truncation) */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
               Flight Conditions
             </h3>
-            <div className="grid grid-cols-3 gap-2 min-w-0">
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+            <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
-                    Takeoff · {flight.origin.iata}
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                    {flight.origin.iata} Climb
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
                     {routeWeather.origin.recentRainMm > 0.5 ? (
@@ -1068,21 +1074,21 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     <ArrowUpRight className="w-3 h-3 text-white/55" />
                   </div>
                 </div>
-                <div className="text-[11.5px] font-bold text-white leading-tight truncate">
+                <div className="text-[11.5px] font-bold text-white leading-tight">
                   {routeWeather.origin.recentRainMm > 0.5
                     ? 'Light Rain'
                     : routeWeather.origin.cloudCoverPct <= 25
                     ? 'Clear Skies'
                     : 'Partly Cloudy'}
                 </div>
-                <div className="text-[10px] text-white/55 font-mono-tabular truncate">
+                <div className="text-[10px] text-white/55 font-mono-tabular leading-snug">
                   {routeWeather.origin.cloudCoverPct}% cld · {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi
                 </div>
               </div>
 
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                     Cruise
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
@@ -1096,24 +1102,24 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     <ArrowRight className="w-3 h-3 text-white/55" />
                   </div>
                 </div>
-                <div className="text-[11.5px] font-bold text-white leading-tight truncate">
+                <div className="text-[11.5px] font-bold text-white leading-tight">
                   {sunGlare.isFullNight
                     ? 'Night Sky'
                     : routeWeather.midpoint.cloudCoverPct <= 30
                     ? 'Clear View'
                     : 'Scattered'}
                 </div>
-                <div className="text-[10px] text-white/55 truncate">
+                <div className="text-[10px] text-white/55 leading-snug">
                   {sunGlare.isFullNight
                     ? `Kp ${auroraForecast.kpIndex.toFixed(1)} · City lights`
                     : `Shade ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
                 </div>
               </div>
 
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55 truncate">
-                    Landing · {flight.destination.iata}
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                    {flight.destination.iata} Land
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
                     {routeWeather.destination.recentRainMm > 0.5 ? (
@@ -1126,51 +1132,51 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     <ArrowDownRight className="w-3 h-3 text-white/55" />
                   </div>
                 </div>
-                <div className="text-[11.5px] font-bold text-white leading-tight truncate">
+                <div className="text-[11.5px] font-bold text-white leading-tight">
                   {routeWeather.destination.recentRainMm > 0.5
                     ? 'Showers'
                     : routeWeather.destination.cloudCoverPct <= 25
                     ? 'Clear View'
                     : 'Partly Cloudy'}
                 </div>
-                <div className="text-[10px] text-white/55 font-mono-tabular truncate">
+                <div className="text-[10px] text-white/55 font-mono-tabular leading-snug">
                   {routeWeather.destination.cloudCoverPct}% cld · {Math.round(routeWeather.destination.visibilityMeters / 1609)} mi
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Block 3: AVIATION INFORMATION (3 telemetry boxes + Aircraft card) */}
+          {/* Block 3: AVIATION INFORMATION (3 equal-size boxes, ZERO "..." truncation) */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
               Aviation Information
             </h3>
-            <div className="grid grid-cols-3 gap-2 min-w-0">
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1">
+            <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                   Altitude
                 </span>
                 <div className="text-[12px] font-bold text-white font-mono-tabular leading-tight">
                   {altEstimate.formattedFt}
                 </div>
-                <div className="text-[10px] text-white/55 truncate">
+                <div className="text-[10px] text-white/55 leading-snug">
                   {altEstimate.phase} · Max {Math.round(flight.cruiseAltitudeFt / 1000)}k ft
                 </div>
               </div>
 
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                   Speed &amp; Hdg
                 </span>
                 <div className="text-[12px] font-bold text-white font-mono-tabular leading-tight">
                   {Math.round((flight.cruiseSpeedMph || 520) * 0.869)} kt
                 </div>
-                <div className="text-[10px] text-white/55 font-mono-tabular truncate">
+                <div className="text-[10px] text-white/55 font-mono-tabular leading-snug">
                   {routeHeadingDeg}° {headingCardinal}
                 </div>
               </div>
 
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1">
+              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                   Distance
                 </span>
@@ -1181,7 +1187,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   ).toLocaleString()}{' '}
                   mi
                 </div>
-                <div className="text-[10px] text-white/55 truncate">
+                <div className="text-[10px] text-white/55 leading-snug">
                   of {flight.distanceMiles.toLocaleString()} mi left
                 </div>
               </div>

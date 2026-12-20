@@ -489,25 +489,40 @@ export function optimizeFlightOverviewLive(
     ? `plus ${glare.solarEventLabel.toLowerCase()} views`
     : 'with the strongest scenic lineup';
 
+  const formatList = (items: string[]): string => {
+    if (items.length === 0) return '';
+    if (items.length === 1) return items[0];
+    if (items.length === 2) return `${items[0]} and ${items[1]}`;
+    return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+  };
+
   const sideWord = recommendedSide === 'LEFT' ? 'Left window (A)' : 'Right window (F)';
   const topHighlightText =
     winnerHighlights.length > 0
-      ? `featuring ${winnerHighlights.slice(0, 2).join(' and ')}`
+      ? `featuring ${formatList(winnerHighlights.slice(0, 2))}`
       : `aligned for ${flight.origin.city} departure and ${flight.destination.city} arrival`;
 
-  const recommendationReason = `${sideWord} wins live (${Math.max(leftRating, rightRating)} vs ${Math.min(
+  const recommendationReason = `${sideWord} is the stronger pick (${Math.max(leftRating, rightRating)} vs. ${Math.min(
     leftRating,
     rightRating
-  )}): ${topHighlightText}, ${skySummary}, ${glarePhrase}.`;
+  )}), ${topHighlightText}, with ${skySummary} ${glarePhrase}.`;
 
   const leftSideSummary =
     leftHighlights.length > 0
-      ? `Best for ${leftHighlights.join(', ')}${!glare.isFullNight ? ` · ${glare.leftSunPct}% sun exposure` : ''}.`
+      ? `Highlights include ${formatList(leftHighlights)}.${
+          !glare.isFullNight
+            ? ` Expect ${glare.leftSunPct}% direct sun exposure.`
+            : ' Clear night-sky viewing.'
+        }`
       : flight.aiOverview.leftSideSummary;
 
   const rightSideSummary =
     rightHighlights.length > 0
-      ? `Best for ${rightHighlights.join(', ')}${!glare.isFullNight ? ` · ${glare.rightSunPct}% sun exposure` : ''}.`
+      ? `Highlights include ${formatList(rightHighlights)}.${
+          !glare.isFullNight
+            ? ` Expect ${glare.rightSunPct}% direct sun exposure.`
+            : ' Clear night-sky viewing.'
+        }`
       : flight.aiOverview.rightSideSummary;
 
   const sunlightNote = glare.isFullNight
