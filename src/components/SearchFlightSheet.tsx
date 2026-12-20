@@ -506,23 +506,37 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-white/75">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/75">
+                {(() => {
+                  const lScore = Number(instantPreview.flight.aiOverview.leftRating ?? 7.5);
+                  const rScore = Number(instantPreview.flight.aiOverview.rightRating ?? 7.5);
+                  const pillCls = (s: number) =>
+                    s >= 8.5
+                      ? 'bg-[#30D158] text-[#051B0B]'
+                      : s >= 6.5
+                      ? 'bg-[#FACC15] text-[#1A1400]'
+                      : 'bg-white/15 text-white/75';
+                  return (
+                    <>
+                      <span className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold ${pillCls(lScore)}`}>
+                        ← L {lScore.toFixed(1)}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold ${pillCls(rScore)}`}>
+                        R {rScore.toFixed(1)} →
+                      </span>
+                    </>
+                  );
+                })()}
                 <span className="px-2 py-0.5 rounded-full bg-white/[0.08] font-mono-tabular">
                   {instantPreview.glare.isFullNight
                     ? 'Night · 0% glare'
                     : `Sun L ${instantPreview.glare.leftSunPct}% · R ${instantPreview.glare.rightSunPct}%`}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">
-                  {instantPreview.glare.solarEventLabel}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">
-                  {instantPreview.groundView.label}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">
                   {instantPreview.flight.pois.length} sights
                 </span>
               </div>
-              <p className="text-[11px] text-white/60 leading-snug">
+              <p className="text-[11.5px] text-white/80 leading-snug">
                 {instantPreview.flight.aiOverview.recommendationReason}
               </p>
             </div>

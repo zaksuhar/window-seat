@@ -93,14 +93,14 @@ interface FlightDetailSheetProps {
   onLogPreviewFlight?: () => void;
 }
 
-function getRatingBadgeStyle(score: number, isHighlighted: boolean): string {
-  if (isHighlighted) {
-    return 'bg-white text-black';
+function getRatingBadgeStyle(score: number): string {
+  if (score >= 8.5) {
+    return 'bg-[#30D158] text-[#051B0B]';
   }
-  if (score >= 8.0) {
-    return 'bg-white/16 text-white';
+  if (score >= 6.5) {
+    return 'bg-[#FACC15] text-[#1A1400]';
   }
-  return 'bg-white/10 text-white/75';
+  return 'bg-white/16 text-white/75';
 }
 
 export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
@@ -396,11 +396,122 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
         </div>
       </div>
 
-      {/* Scrollable Body: Flight -> Offline & Seat -> Overview (L/R) -> Timeline -> Sun/Solar/Aurora */}
+      {/* Scrollable Body: Overview (Top) -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3.5">
-        {/* 2. Flight Playback, Altitude-Profile POI Sparkline & Scrubber Card */}
+        {/* 2. Overview Section (Right Under Flight — Clear AI Verdict + Color-Coded Rating Pills) */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
+              Overview
+            </h2>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.08] text-white/75 border border-white/[0.1]">
+              {groundView.label} · {avgCloudPct}% clouds
+            </span>
+          </div>
+
+          {flight.aiOverview.recommendationReason && (
+            <p className="text-[12px] text-white/85 leading-snug px-1">
+              {flight.aiOverview.recommendationReason}
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5 min-w-0">
+            {/* Left Side Card */}
+            <button
+              type="button"
+              onClick={() => setPoiFilter((prev) => (prev === 'LEFT' ? 'all' : 'LEFT'))}
+              className={`text-left ios-glass-card rounded-[18px] p-2.5 space-y-1.5 transition active:scale-[0.98] cursor-pointer ${
+                poiFilter === 'LEFT'
+                  ? '!border-white/65 bg-white/[0.1] opacity-100'
+                  : poiFilter === 'RIGHT'
+                  ? 'opacity-60 hover:opacity-90'
+                  : highlightedSide === 'LEFT'
+                  ? '!border-white/40 bg-white/[0.07]'
+                  : 'opacity-80 hover:opacity-100'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-1.5">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-bold text-white leading-tight">← Left (A)</div>
+                  {seatConfirmed && userSide === 'LEFT' ? (
+                    <span className="text-[10px] font-semibold text-white/90">
+                      Seat {flight.seat!.code}
+                    </span>
+                  ) : poiFilter === 'LEFT' ? (
+                    <span className="text-[10px] font-semibold text-white/90">
+                      Viewing Left
+                    </span>
+                  ) : !seatConfirmed && recommendedSide === 'LEFT' ? (
+                    <span className="text-[10px] font-semibold text-[#30D158]">
+                      Best Side
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-white/45">Window A</span>
+                  )}
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${getRatingBadgeStyle(
+                    leftRating
+                  )}`}
+                >
+                  {leftRating.toFixed(1)}
+                </span>
+              </div>
+              <p className="text-[11px] text-white/70 leading-snug line-clamp-2">
+                {flight.aiOverview.leftSideSummary}
+              </p>
+            </button>
+
+            {/* Right Side Card */}
+            <button
+              type="button"
+              onClick={() => setPoiFilter((prev) => (prev === 'RIGHT' ? 'all' : 'RIGHT'))}
+              className={`text-left ios-glass-card rounded-[18px] p-2.5 space-y-1.5 transition active:scale-[0.98] cursor-pointer ${
+                poiFilter === 'RIGHT'
+                  ? '!border-white/65 bg-white/[0.1] opacity-100'
+                  : poiFilter === 'LEFT'
+                  ? 'opacity-60 hover:opacity-90'
+                  : highlightedSide === 'RIGHT'
+                  ? '!border-white/40 bg-white/[0.07]'
+                  : 'opacity-80 hover:opacity-100'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-1.5">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-bold text-white leading-tight">Right (F/K) →</div>
+                  {seatConfirmed && userSide === 'RIGHT' ? (
+                    <span className="text-[10px] font-semibold text-white/90">
+                      Seat {flight.seat!.code}
+                    </span>
+                  ) : poiFilter === 'RIGHT' ? (
+                    <span className="text-[10px] font-semibold text-white/90">
+                      Viewing Right
+                    </span>
+                  ) : !seatConfirmed && recommendedSide === 'RIGHT' ? (
+                    <span className="text-[10px] font-semibold text-[#30D158]">
+                      Best Side
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-white/45">Window F / K</span>
+                  )}
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${getRatingBadgeStyle(
+                    rightRating
+                  )}`}
+                >
+                  {rightRating.toFixed(1)}
+                </span>
+              </div>
+              <p className="text-[11px] text-white/70 leading-snug line-clamp-2">
+                {flight.aiOverview.rightSideSummary}
+              </p>
+            </button>
+          </div>
+        </section>
+
+        {/* 3. Flight Playback & Start/Stop Card (Directly Above POI Timeline) */}
         <div className="ios-glass-card rounded-[22px] p-3.5 space-y-2.5">
-          {/* Google Finance / PlaneTrack-inspired Altitude Profile with Interactive Glowing POI Dots */}
           {(() => {
             const maxAlt = Math.max(12000, flight.cruiseAltitudeFt || 35000);
             const curvePts: string[] = [];
@@ -418,7 +529,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             const curY = 34 - (Math.min(maxAlt, altEstimate.altitudeFt) / maxAlt) * 26;
 
             return (
-              <div className="relative w-full h-10 select-none">
+              <div className="relative w-full h-9 select-none">
                 <svg
                   viewBox="0 0 300 40"
                   preserveAspectRatio="none"
@@ -449,7 +560,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     strokeLinejoin="round"
                     opacity="0.88"
                   />
-                  {/* Current Aircraft Progress Marker */}
                   <circle cx={curX} cy={curY} r="3.4" fill="#FFFFFF" stroke="#0B0D12" strokeWidth="1.2" />
                 </svg>
               </div>
@@ -548,114 +658,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           )}
         </div>
-
-        {/* 3. Overview Section: Left vs Right Side (Pulled Right Above the Fold) */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
-              Overview
-            </h2>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.08] text-white/75 border border-white/[0.1]">
-              {groundView.label} · {avgCloudPct}% clouds
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 min-w-0">
-            {/* Left Side Card (Interactive: monochrome highlight with subtle Best Side accent) */}
-            <button
-              type="button"
-              onClick={() => setPoiFilter((prev) => (prev === 'LEFT' ? 'all' : 'LEFT'))}
-              className={`text-left ios-glass-card rounded-[18px] p-2.5 space-y-1.5 transition active:scale-[0.98] cursor-pointer ${
-                poiFilter === 'LEFT'
-                  ? '!border-white/60 bg-white/[0.1] opacity-100'
-                  : poiFilter === 'RIGHT'
-                  ? 'opacity-60 hover:opacity-90'
-                  : highlightedSide === 'LEFT'
-                  ? '!border-white/40 bg-white/[0.07]'
-                  : 'opacity-80 hover:opacity-100'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <div className="min-w-0">
-                  <div className="text-[13px] font-bold text-white leading-tight">← Left (A)</div>
-                  {seatConfirmed && userSide === 'LEFT' ? (
-                    <span className="text-[10px] font-semibold text-white/90">
-                      Seat {flight.seat!.code}
-                    </span>
-                  ) : poiFilter === 'LEFT' ? (
-                    <span className="text-[10px] font-semibold text-white/90">
-                      Viewing Left
-                    </span>
-                  ) : !seatConfirmed && recommendedSide === 'LEFT' ? (
-                    <span className="text-[10px] font-semibold text-[#30D158]">
-                      Best Side
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-white/45">Window A</span>
-                  )}
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${getRatingBadgeStyle(
-                    leftRating,
-                    poiFilter === 'LEFT' || (poiFilter === 'all' && highlightedSide === 'LEFT')
-                  )}`}
-                >
-                  {leftRating.toFixed(1)}
-                </span>
-              </div>
-              <p className="text-[11px] text-white/70 leading-snug line-clamp-2">
-                {flight.aiOverview.leftSideSummary}
-              </p>
-            </button>
-
-            {/* Right Side Card (Interactive: compact so POI Timeline sits higher) */}
-            <button
-              type="button"
-              onClick={() => setPoiFilter((prev) => (prev === 'RIGHT' ? 'all' : 'RIGHT'))}
-              className={`text-left ios-glass-card rounded-[18px] p-2.5 space-y-1.5 transition active:scale-[0.98] cursor-pointer ${
-                poiFilter === 'RIGHT'
-                  ? '!border-white/60 bg-white/[0.1] opacity-100'
-                  : poiFilter === 'LEFT'
-                  ? 'opacity-60 hover:opacity-90'
-                  : highlightedSide === 'RIGHT'
-                  ? '!border-white/40 bg-white/[0.07]'
-                  : 'opacity-80 hover:opacity-100'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <div className="min-w-0">
-                  <div className="text-[13px] font-bold text-white leading-tight">Right (F/K) →</div>
-                  {seatConfirmed && userSide === 'RIGHT' ? (
-                    <span className="text-[10px] font-semibold text-white/90">
-                      Seat {flight.seat!.code}
-                    </span>
-                  ) : poiFilter === 'RIGHT' ? (
-                    <span className="text-[10px] font-semibold text-white/90">
-                      Viewing Right
-                    </span>
-                  ) : !seatConfirmed && recommendedSide === 'RIGHT' ? (
-                    <span className="text-[10px] font-semibold text-[#30D158]">
-                      Best Side
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-white/45">Window F / K</span>
-                  )}
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${getRatingBadgeStyle(
-                    rightRating,
-                    poiFilter === 'RIGHT' || (poiFilter === 'all' && highlightedSide === 'RIGHT')
-                  )}`}
-                >
-                  {rightRating.toFixed(1)}
-                </span>
-              </div>
-              <p className="text-[11px] text-white/70 leading-snug line-clamp-2">
-                {flight.aiOverview.rightSideSummary}
-              </p>
-            </button>
-          </div>
-        </section>
 
         {/* 5. Timeline Section (Directly Beneath Overview — Main Focus of the App) */}
         <section className="space-y-3 pt-1">
