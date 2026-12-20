@@ -1,4 +1,5 @@
 import type { ScenicPOI } from '../types/flight';
+import { BAD_AERIAL_IMAGE_RX } from '../utils/aerialCuration';
 
 // Serve POI thumbnails on-demand as lazy image URLs instead of 18 eager ES imports
 // so initial app startup does not trigger a burst of 18 module requests.
@@ -13,6 +14,8 @@ const PRESET_POI_THUMBNAILS: Record<string, string> = {
 
   // AS 1067 (KOA -> HNL)
   'koa-kohala-coast': '/src/assets/images/poi_kohala_lava_1797495065174.jpg',
+  'koa-molokini-makena': '/src/assets/images/poi_molokini_maui_1797495065516.jpg',
+  'koa-haleakala-crater': '/src/assets/images/poi_haleakala_crater_1797495043574.jpg',
   'koa-haleakala-maui': '/src/assets/images/poi_molokini_maui_1797495065516.jpg',
   'koa-lanai-channel': '/src/assets/images/poi_lanai_channel_1797495064987.jpg',
   'koa-diamond-head': '/src/assets/images/poi_diamond_head_1797495041947.jpg',
@@ -47,10 +50,9 @@ function buildSatelliteAerialTileUrl(lat: number, lon: number, zoom = 11): strin
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
 }
 
-const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v1_';
+const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v2_';
 const memoryPhotoCache = new Map<string, string | null>();
-const BAD_PHOTO_RX =
-  /(\.svg(\?|$)|flag_of_|seal_of_|coat_of_arms|locator_map|location_map|blank_map|map_of_|diagram|logo|emblem|icon|commons-logo)/i;
+const BAD_PHOTO_RX = BAD_AERIAL_IMAGE_RX;
 
 export function isSatelliteTileFallbackUrl(url?: string): boolean {
   return Boolean(url && url.includes('arcgisonline.com/ArcGIS/rest/services/World_Imagery'));
@@ -85,7 +87,7 @@ export async function resolveLivePoiPhoto(name: string): Promise<string | null> 
   try {
     const url =
       `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
-      `&gsrsearch=${encodeURIComponent(cleanName)}&gsrlimit=4` +
+      `&gsrsearch=${encodeURIComponent(cleanName)}&gsrlimit=6` +
       `&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
     const res = await fetch(url);
     if (!res.ok) return null;
@@ -122,12 +124,14 @@ export async function resolveLivePoiPhoto(name: string): Promise<string | null> 
 export function getPoiThumbnailUrl(
   poi: Pick<ScenicPOI, 'id' | 'thumbnailUrl'> & Partial<Pick<ScenicPOI, 'lat' | 'lon'>>
 ): string | undefined {
-  const raw = poi.thumbnailUrl || PRESET_POI_THUMBNAILS[poi.id];
+  const safeThumb =
+    poi.thumbnailUrl && !BAD_PHOTO_RX.test(poi.thumbnailUrl) ? poi.thumbnailUrl : undefined;
+  const raw = safeThumb || PRESET_POI_THUMBNAILS[poi.id];
   if (raw) {
     return raw.startsWith('/') ? `${BASE}${raw.slice(1)}` : raw;
   }
   if (typeof poi.lat === 'number' && typeof poi.lon === 'number') {
-    return buildSatelliteAerialTileUrl(poi.lat, poi.lon, 11);
+    return buildSatelliteAerialTileUrl(poi.lat, poi.lon, 13);
   }
   return undefined;
 }

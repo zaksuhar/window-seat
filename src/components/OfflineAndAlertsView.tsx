@@ -11,6 +11,7 @@ import {
   X,
   Mail,
   Settings,
+  CloudSun,
 } from 'lucide-react';
 import type { NotificationSettings } from '../types/flight';
 import type { OfflineMapPack } from '../utils/offlineStorage';
@@ -29,6 +30,8 @@ interface OfflineAndAlertsViewProps {
   onSendTestNotification: () => Promise<void>;
   isOfflineSimulated: boolean;
   onToggleOfflineSimulation: () => void;
+  weatherCloudImpactEnabled: boolean;
+  onToggleWeatherCloudImpact: () => void;
   isOnline: boolean;
   gmailUser: User | null;
   gmailToken: string | null;
@@ -74,6 +77,8 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
   onSendTestNotification,
   isOfflineSimulated,
   onToggleOfflineSimulation,
+  weatherCloudImpactEnabled,
+  onToggleWeatherCloudImpact,
   isOnline,
   gmailUser,
   gmailToken,
@@ -164,6 +169,28 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
       </div>
 
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll p-4 space-y-4">
+        {/* Live Weather & Cloud Cover Impact Toggle (OFF by default so scenic POIs stay bright) */}
+        <section className="ios-glass-card rounded-[22px] p-4 flex items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white/[0.08] text-white flex items-center justify-center shrink-0">
+              <CloudSun className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-white">Live Cloud Cover Filter</h2>
+              <p className="text-xs text-white/55 mt-0.5 leading-snug">
+                {weatherCloudImpactEnabled
+                  ? 'Dim sights when live cloud decks exceed 82% overhead.'
+                  : 'Off by default — show every scenic sight brightly regardless of live cloud cover.'}
+              </p>
+            </div>
+          </div>
+          <IOSToggle
+            checked={weatherCloudImpactEnabled}
+            onChange={() => onToggleWeatherCloudImpact()}
+            label="Toggle live cloud cover filter"
+          />
+        </section>
+
         {/* Gmail Itinerary Sync */}
         <section className="ios-glass-card rounded-[22px] p-4 space-y-3">
           <div className="flex items-start gap-3">

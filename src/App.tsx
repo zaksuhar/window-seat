@@ -13,7 +13,7 @@ import {
   Eye,
   Globe,
 } from 'lucide-react';
-import { findAirport } from './data/airports';
+import { findAirport, formatFullAirportName, getAirportNearbyHighlights } from './data/airports';
 import { estimateFlightAltitude } from './utils/altitude';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
@@ -194,7 +194,8 @@ export default function App() {
   const [scenicToast, setScenicToast] = useState<ScenicToast | null>(null);
 
   const [lightingOverride, setLightingOverride] = useState<LightingOverride>('auto');
-  const [weatherOverride, setWeatherOverride] = useState<WeatherOverride>('auto');
+  // Cloud cover dimming starts OFF ('clear') by default; users can enable Live Cloud Cover Filter in Settings
+  const [weatherOverride, setWeatherOverride] = useState<WeatherOverride>('clear');
   const [sunPreference, setSunPreference] = useState<'shade' | 'sun'>('shade');
   const [auroraForecast, setAuroraForecast] = useState<AuroraForecast>(() =>
     buildFallbackAuroraForecast()
@@ -269,7 +270,26 @@ export default function App() {
       }
 
       if (saved && saved.length > 0) {
-        const { upcoming, passed } = partitionUpcomingAndPastFlights(saved);
+        // Keep preset flights' POI coordinates, waypoints & unabbreviated airport names synced on load
+        const presetById = new Map(PRESET_FLIGHTS.map((p) => [p.id, p]));
+        const syncedSaved = saved.map((f) => {
+          const fresh = presetById.get(f.id);
+          if (fresh) {
+            return {
+              ...f,
+              pois: fresh.pois,
+              waypoints: fresh.waypoints,
+              origin: fresh.origin,
+              destination: fresh.destination,
+            };
+          }
+          return {
+            ...f,
+            origin: { ...f.origin, name: formatFullAirportName(f.origin.name) },
+            destination: { ...f.destination, name: formatFullAirportName(f.destination.name) },
+          };
+        });
+        const { upcoming, passed } = partitionUpcomingAndPastFlights(syncedSaved);
         if (passed.length > 0) {
           const updated = await archiveFlightsToPassport(passed);
           setPassportHistory(updated);
@@ -1374,6 +1394,10 @@ export default function App() {
                     onSendTestNotification={handleSendTestNotification}
                     isOfflineSimulated={isOfflineSimulated}
                     onToggleOfflineSimulation={() => setIsOfflineSimulated((s) => !s)}
+                    weatherCloudImpactEnabled={weatherOverride === 'auto'}
+                    onToggleWeatherCloudImpact={() =>
+                      setWeatherOverride((prev) => (prev === 'auto' ? 'clear' : 'auto'))
+                    }
                     isOnline={isOnline}
                     gmailUser={gmailUser}
                     gmailToken={gmailToken}
@@ -1982,9 +2006,12 @@ export default function App() {
                       {airportMetar?.icao ?? ''}
                     </span>
                   </div>
-                  <h3 className="text-sm font-bold text-white mt-1.5 truncate">
-                    {selectedAirport.name}
+                  <h3 className="text-sm font-bold text-white mt-1.5 leading-snug">
+                    {formatFullAirportName(selectedAirport.name)}
                   </h3>
+                  <p className="text-[11.5px] text-white/65 leading-snug mt-1">
+                    {getAirportNearbyHighlights(selectedAirport)}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -2316,8 +2343,8 @@ export default function App() {
                       <span className="px-2.5 py-0.5 rounded-full bg-white text-black text-xs font-bold shrink-0">
                         {airportStop.iata}
                       </span>
-                      <h3 className="text-[16px] lg:text-[17px] font-bold text-white tracking-tight leading-snug">
-                        {airportStop.name}
+                      <h3 className="text-[15.5px] lg:text-[16.5px] font-bold text-white tracking-tight leading-snug">
+                        {formatFullAirportName(airportStop.name)}
                       </h3>
                     </div>
                   ) : (
@@ -2333,11 +2360,16 @@ export default function App() {
                 </div>
 
                 {airportStop ? (
-                  <p className="text-xs lg:text-[13px] text-white/75 leading-relaxed pt-0.5">
-                    {isOrigin
-                      ? `Departing ${airportStop.city} (${airportStop.iata}). Tap › to step through every landmark along your flight corridor to ${activeFlight.destination.city}.`
-                      : `Arriving in ${airportStop.city} (${airportStop.iata}) after ${activeFlight.distanceMiles.toLocaleString()} miles. Tap ‹ to revisit final approach landmarks.`}
-                  </p>
+                  <div className="space-y-1.5 pt-0.5">
+                    <p className="text-xs lg:text-[13px] text-white/80 leading-relaxed">
+                      {isOrigin
+                        ? `Departing ${airportStop.city} (${airportStop.iata}). Tap › to step through every landmark along your flight corridor to ${activeFlight.destination.city}.`
+                        : `Arriving in ${airportStop.city} (${airportStop.iata}) after ${activeFlight.distanceMiles.toLocaleString()} miles. Tap ‹ to revisit final approach landmarks.`}
+                    </p>
+                    <p className="text-[11.5px] text-white/60 leading-snug">
+                      {getAirportNearbyHighlights(airportStop)}
+                    </p>
+                  </div>
                 ) : (
                   selectedPoi && (
                     <div className="flex items-start gap-3.5 pt-0.5">

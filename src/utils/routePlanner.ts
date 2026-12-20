@@ -43,7 +43,7 @@ export function parseSeatCode(raw: string): FlightRecord['seat'] {
   };
 }
 
-interface CorridorLandmarkSpec {
+export interface CorridorLandmarkSpec {
   name: string;
   category: ScenicPOI['category'];
   lat: number;
@@ -53,7 +53,7 @@ interface CorridorLandmarkSpec {
   photographyTip: string;
 }
 
-const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
+export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
   {
     name: 'Statue of Liberty & New York Harbor',
     category: 'Monument',
@@ -80,6 +80,78 @@ const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     litAtNight: false,
     summary: 'Low-altitude coastal approach into Hilo reveals emerald sea cliffs and cascading waterfalls plunging directly into the surf along Onomea and Laeopuni.',
     photographyTip: 'Keep your camera ready below 4,500 ft; recent windward rain makes dozens of coastal ribbons pop.',
+  },
+  {
+    name: 'Puʻu Ōlaʻi Cinder Cone & Mākena State Park',
+    category: 'Volcano',
+    lat: 20.6326,
+    lon: -156.4494,
+    litAtNight: false,
+    summary: 'A textbook red-brown volcanic cinder cone rises directly beside the golden curve of Mākena Big Beach and bright turquoise coral reefs.',
+    photographyTip: 'Spot the crater dimple right at the edge of the surf along South Maui.',
+  },
+  {
+    name: 'Molokini Crater Marine Preserve',
+    category: 'Island',
+    lat: 20.631,
+    lon: -156.4955,
+    litAtNight: false,
+    summary: 'Partially submerged crescent volcanic caldera glowing with turquoise reef water off South Maui.',
+    photographyTip: 'Unmistakable crescent ring sitting three miles offshore from Mākena.',
+  },
+  {
+    name: 'ʻĀhihi-Kīnaʻu Natural Area Reserve',
+    category: 'Coastline',
+    lat: 20.5975,
+    lon: -156.4375,
+    litAtNight: false,
+    summary: 'Dramatic pitch-black 1790 lava fields meet glowing aquamarine tide pools and protected coral bays at Maui’s southwestern tip.',
+    photographyTip: 'Stark black lava fingers contrast vividly against turquoise coastal reefs.',
+  },
+  {
+    name: 'Kahoʻolawe Island Reserve',
+    category: 'Island',
+    lat: 20.5505,
+    lon: -156.605,
+    litAtNight: false,
+    summary: 'Uninhabited crimson volcanic island and protected marine reserve sitting cleanly across the channel from South Maui.',
+    photographyTip: 'Look for the windswept red summit plateau ringed by deep blue ocean.',
+  },
+  {
+    name: 'Haleakalā Volcanic Crater',
+    category: 'Volcano',
+    lat: 20.7155,
+    lon: -156.1855,
+    litAtNight: false,
+    summary: 'East Maui’s 10,023-foot shield volcano features a vast, rust-red caldera dotted with colorful volcanic cinder cones above the clouds.',
+    photographyTip: 'Morning light casts dramatic shadows across the crater’s terraced cones.',
+  },
+  {
+    name: 'Kīlauea Caldera & Hawaiʻi Volcanoes National Park',
+    category: 'Volcano',
+    lat: 19.4069,
+    lon: -155.2834,
+    litAtNight: false,
+    summary: 'One of Earth’s most active volcanic calderas, surrounded by dark basalt lava flows, Halemaʻumaʻu crater, and emerald rainforest.',
+    photographyTip: 'Look for the vast dark collapse pit and sweeping lava rivers toward the sea.',
+  },
+  {
+    name: 'Waimea Canyon State Park',
+    category: 'Canyon',
+    lat: 22.0545,
+    lon: -159.6645,
+    litAtNight: false,
+    summary: 'The "Grand Canyon of the Pacific" carves 3,000-foot crimson and emerald gorges across western Kauaʻi.',
+    photographyTip: 'Afternoon sun lights up the red canyon walls and cascading waterfalls.',
+  },
+  {
+    name: 'Nā Pali Coast State Wilderness Park',
+    category: 'Coastline',
+    lat: 22.1835,
+    lon: -159.644,
+    litAtNight: false,
+    summary: 'Razor-sharp 4,000-foot fluted emerald sea cliffs plunge straight into turquoise Pacific surf along Kauaʻi’s wild northwest shore.',
+    photographyTip: 'Trace the pleated cathedral valleys meeting secluded golden coves.',
   },
   {
     name: 'Grand Canyon & Colorado River Gorge',
@@ -643,7 +715,21 @@ function describeDepartureView(origin: AirportInfo, dest: AirportInfo, bearingDe
       photographyTip: 'Keep your lens close to the window glass to minimize glare off the water.',
     };
   }
-  const coastalCities = ['San Francisco', 'Seattle', 'Miami', 'San Diego', 'Boston', 'Vancouver', 'Sydney', 'Reykjavik'];
+  const coastalCities = [
+    'San Francisco',
+    'Seattle',
+    'Miami',
+    'San Diego',
+    'Boston',
+    'Vancouver',
+    'Sydney',
+    'Reykjavik',
+    'Bodø',
+    'Svolvær',
+    'Auckland',
+    'Līhuʻe',
+    'Honolulu',
+  ];
   const isCoastal = coastalCities.includes(origin.city);
   return {
     name: isCoastal ? `${origin.city} Waterfront & Bay Climb-Out` : `${origin.city} Metro Climb-Out`,

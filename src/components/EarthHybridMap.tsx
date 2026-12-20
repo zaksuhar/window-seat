@@ -22,14 +22,21 @@ import { buildNightTerminatorGeoJSON } from '../utils/solarTerminator';
 import { getAirlineBrandMeta } from './AirlineEmblem';
 import type { NearbyAircraft } from '../utils/liveTelemetry';
 import {
+  BAD_AERIAL_IMAGE_RX,
+  cleanCompleteSentence,
+  scoreAerialExploreCandidate,
+} from '../utils/aerialCuration';
+import { KNOWN_LANDMARKS } from '../utils/routePlanner';
+import { AIRPORTS, formatFullAirportName } from '../data/airports';
+import {
   computeSunElevationDeg,
   getCrossingTimestampMs,
   type PoiVisibilityEvaluation,
 } from '../utils/visibility';
 
-// Tune raster & DEM parallel fetches so terrain streams smoothly without saturating mobile
+// Allow 16 parallel raster/DEM tile fetches so satellite pixels load instantaneously on web without black tile gaps
 try {
-  setMaxParallelImageRequests(6);
+  setMaxParallelImageRequests(16);
 } catch {
   // ignore in non-browser contexts
 }
@@ -136,9 +143,9 @@ function buildHybridStyle(
         tiles: [
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
-        // 256px on mobile cuts GPU tile decode/draping by 4x for silky 60fps; 128px on desktop forces 2x Retina detail
-        tileSize: isMobile ? 256 : 128,
-        maxzoom: 16,
+        // Standard 256px tiles cut tile count by 4x on desktop & mobile so satellite imagery loads rapidly with zero black squares
+        tileSize: 256,
+        maxzoom: 15,
       },
       'openfreemap-vector': {
         type: 'vector',
@@ -482,7 +489,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const airportOverlayRef = useRef<HTMLDivElement | null>(null);
-  const airportDomItemsRef = useRef<Array<{ apt: AirportInfo; el: HTMLButtonElement }>>([]);
+  const airportDomItemsRef = useRef<Array<{ apt: AirportInfo; el: HTMLButtonElement; isPrimary: boolean }>>([]);
   const mapRef = useRef<MapLibreMap | null>(null);
   const svgInactiveGlowRef = useRef<SVGPathElement | null>(null);
   const svgInactiveLineRef = useRef<SVGPathElement | null>(null);
@@ -611,8 +618,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const mapCenter = map.getCenter();
 
       // Pixel-lock Airport Code Pills onto the exact same map.project() screen coordinates as route endpoints
+      const curZoom = map.getZoom();
       for (const item of airportDomItemsRef.current) {
-        const { apt, el } = item;
+        const { apt, el, isPrimary } = item;
+        if (!isPrimary && curZoom < 5.5) {
+          el.style.display = 'none';
+          continue;
+        }
         if (is3DGlobe && !isPointVisibleOnGlobe(apt.lon, apt.lat, mapCenter.lng, mapCenter.lat)) {
           el.style.display = 'none';
           continue;
@@ -888,7 +900,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         minZoom: 1.5,
         maxZoom: 17.5,
         fadeDuration: 80,
-        maxTileCacheSize: isMobileViewport ? 48 : 80,
+        maxTileCacheSize: isMobileViewport ? 64 : 140,
         // Cap mobile pixelRatio at 1.5 (cuts 3x Retina fragment shader load by 4x with zero visible softness)
         pixelRatio: isMobileViewport
           ? Math.min(window.devicePixelRatio || 1, 1.5)
@@ -961,11 +973,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       lastExploreCenterRef.current = { lat: center.lat, lon: center.lng };
 
       try {
+        // Query Wikipedia's max 50 nearby pages so Google Earth aerial curation can pick true natural wonders
+        // (volcanic craters, parks, preserves, beaches, reefs) instead of the nearest school or house!
         const url =
           `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
           `&ggscoord=${center.lat.toFixed(4)}|${center.lng.toFixed(4)}` +
-          `&ggsradius=10000&ggslimit=22&prop=coordinates|extracts|pageimages` +
-          `&exintro=1&explaintext=1&exsentences=1&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
+          `&ggsradius=10000&ggslimit=50&prop=coordinates|extracts|pageimages` +
+          `&exintro=1&explaintext=1&exsentences=2&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
         const res = await fetch(url);
         if (!res.ok) return;
         const json = (await res.json()) as {
@@ -983,39 +997,85 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           };
         };
         const pages = json.query?.pages ? Object.values(json.query.pages) : [];
-        const skipRx =
-          /\b(high school|elementary|middle school|church|cemetery|hospital|airport|station|highway|interstate|route \d+|shooting|murder|crash|election|census|zip code|list of|war memorial|flag monument|soldiers monument|bridge \d+|lock \d+|township)\b/i;
         const mainPois = activeFlightRef.current?.pois ?? [];
 
-        const items: ExploreMapPoi[] = [];
-        for (const p of pages) {
-          if (items.length >= 16) break;
-          const title = p.title?.trim();
-          const c = p.coordinates?.[0];
-          if (!title || !c || skipRx.test(title)) continue;
+        const scoredCandidates: Array<{ item: ExploreMapPoi; score: number }> = [];
+
+        // 1. Blend curated Google Earth natural wonders (craters, parks, preserves, reefs) within current view
+        const bounds = map.getBounds();
+        for (const lm of KNOWN_LANDMARKS) {
+          if (
+            lm.lat < bounds.getSouth() - 0.15 ||
+            lm.lat > bounds.getNorth() + 0.15 ||
+            lm.lon < bounds.getWest() - 0.15 ||
+            lm.lon > bounds.getEast() + 0.15
+          ) {
+            continue;
+          }
           const tooCloseToMain = mainPois.some(
-            (mp) => Math.hypot(mp.lat - c.lat, mp.lon - c.lon) < 0.03
+            (mp) => Math.hypot(mp.lat - lm.lat, mp.lon - lm.lon) < 0.025
           );
           if (tooCloseToMain) continue;
-          const rawSummary = (p.extract || '').replace(/\s+/g, ' ').replace(/\([^)]*\)/g, '').trim();
-          const completeSentence = rawSummary
-            .split(/(?<=[.!?])\s+/)
-            .find((s) => s.length > 15 && /[.!?]$/.test(s) && !s.endsWith('...'));
-          const firstSentence = completeSentence || `${title} sits near your current map view.`;
+          scoredCandidates.push({
+            score: 11.5,
+            item: {
+              id: `exp-curated-${lm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+              title: lm.name,
+              summary: lm.summary,
+              lat: lm.lat,
+              lon: lm.lon,
+              wikiUrl: `https://www.google.com/search?q=${encodeURIComponent(lm.name)}`,
+            },
+          });
+        }
+
+        // 2. Score all 50 Wikipedia GeoSearch articles through our strict Aerial Visual Worthiness filter
+        for (const p of pages) {
+          const rawTitle = p.title?.trim();
+          const c = p.coordinates?.[0];
+          if (!rawTitle || !c) continue;
+          const tooCloseToMain = mainPois.some(
+            (mp) => Math.hypot(mp.lat - c.lat, mp.lon - c.lon) < 0.025
+          );
+          if (tooCloseToMain) continue;
+
           const rawThumb = p.thumbnail?.source;
           const safeThumb =
-            rawThumb && !/(\.svg|flag_of_|seal_of_|locator_map|logo|icon)/i.test(rawThumb)
+            rawThumb && !BAD_AERIAL_IMAGE_RX.test(rawThumb)
               ? rawThumb
               : undefined;
-          items.push({
-            id: `exp-${p.pageid}`,
-            title,
-            summary: firstSentence,
-            lat: c.lat,
-            lon: c.lon,
-            thumbnailUrl: safeThumb,
-            wikiUrl: `https://en.wikipedia.org/?curid=${p.pageid}`,
+
+          const aerial = scoreAerialExploreCandidate(rawTitle, p.extract ?? '', Boolean(safeThumb));
+          if (!aerial) continue;
+
+          scoredCandidates.push({
+            score: aerial.score,
+            item: {
+              id: `exp-${p.pageid}`,
+              title: aerial.cleanTitle,
+              summary: cleanCompleteSentence(p.extract, aerial.cleanTitle),
+              lat: c.lat,
+              lon: c.lon,
+              thumbnailUrl: safeThumb,
+              wikiUrl: `https://en.wikipedia.org/?curid=${p.pageid}`,
+            },
           });
+        }
+
+        // Rank by visual epicness (craters, parks & preserves first; scenic towns secondary) & space cleanly
+        scoredCandidates.sort((a, b) => b.score - a.score);
+        const items: ExploreMapPoi[] = [];
+        const seenNames = new Set<string>();
+        for (const cand of scoredCandidates) {
+          if (items.length >= 14) break;
+          const norm = cand.item.title.toLowerCase();
+          if (seenNames.has(norm)) continue;
+          const tooCloseToPicked = items.some(
+            (ex) => Math.hypot(ex.lat - cand.item.lat, ex.lon - cand.item.lon) < 0.015
+          );
+          if (tooCloseToPicked) continue;
+          seenNames.add(norm);
+          items.push(cand.item);
         }
 
         for (const m of exploreMarkersRef.current) m.remove();
@@ -1420,41 +1480,62 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
     if (!map || !mapReady || !overlay) return;
 
-    const airportsToRender: Array<{ apt: AirportInfo; fallbackFlight?: FlightRecord }> = [];
+    const airportsToRender: Array<{
+      apt: AirportInfo;
+      fallbackFlight?: FlightRecord;
+      isPrimary: boolean;
+    }> = [];
+    const seenIata = new Set<string>();
+
     if (!activeFlight) {
-      const seenIata = new Set<string>();
       for (const f of flights) {
         for (const apt of [f.origin, f.destination]) {
           if (seenIata.has(apt.iata)) continue;
           seenIata.add(apt.iata);
-          airportsToRender.push({ apt, fallbackFlight: f });
+          airportsToRender.push({ apt, fallbackFlight: f, isPrimary: true });
         }
       }
+      // Also always keep global major airports clickable on the map (visible when zoomed in or if 0 flights logged)
+      const showCatalogAtAllZooms = flights.length === 0;
+      for (const apt of AIRPORTS) {
+        if (seenIata.has(apt.iata)) continue;
+        seenIata.add(apt.iata);
+        airportsToRender.push({ apt, isPrimary: showCatalogAtAllZooms });
+      }
     } else {
-      airportsToRender.push({ apt: activeFlight.origin });
-      if (activeFlight.destination.iata !== activeFlight.origin.iata) {
-        airportsToRender.push({ apt: activeFlight.destination });
+      seenIata.add(activeFlight.origin.iata);
+      airportsToRender.push({ apt: activeFlight.origin, isPrimary: true });
+      if (!seenIata.has(activeFlight.destination.iata)) {
+        seenIata.add(activeFlight.destination.iata);
+        airportsToRender.push({ apt: activeFlight.destination, isPrimary: true });
+      }
+      // Keep surrounding regional airports clickable as white code pills when exploring the map
+      for (const apt of AIRPORTS) {
+        if (seenIata.has(apt.iata)) continue;
+        seenIata.add(apt.iata);
+        airportsToRender.push({ apt, isPrimary: false });
       }
     }
 
-    const items: Array<{ apt: AirportInfo; el: HTMLButtonElement }> = [];
-    for (const { apt, fallbackFlight } of airportsToRender) {
+    const items: Array<{ apt: AirportInfo; el: HTMLButtonElement; isPrimary: boolean }> = [];
+    for (const { apt, fallbackFlight, isPrimary } of airportsToRender) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.setAttribute('aria-label', `Inspect ${apt.iata} (${apt.name})`);
+      btn.setAttribute('aria-label', `Inspect ${apt.iata} (${formatFullAirportName(apt.name)})`);
       // Generous invisible touch padding around the centered white pill; NO transition on transform!
       btn.className =
         'group absolute top-0 left-0 pointer-events-auto p-2 cursor-pointer select-none touch-manipulation focus:outline-none';
       btn.style.willChange = 'transform';
 
       const pill = document.createElement('span');
-      pill.className =
-        'inline-flex items-center px-2.5 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold tracking-tight shadow-[0_3px_12px_rgba(0,0,0,0.72)] ring-1 ring-black/20 transition-transform duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight';
+      pill.className = isPrimary
+        ? 'inline-flex items-center px-2.5 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold tracking-tight shadow-[0_3px_12px_rgba(0,0,0,0.72)] ring-1 ring-black/20 transition-transform duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight'
+        : 'inline-flex items-center px-2 py-0.5 rounded-full bg-white/85 hover:bg-white text-black text-[9.5px] font-bold tracking-tight shadow-[0_2px_10px_rgba(0,0,0,0.65)] ring-1 ring-black/20 transition-transform duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight';
       pill.textContent = apt.iata;
 
-      // Desktop hover airport full name tooltip
+      // Desktop hover official full airport name tooltip (unabbreviated)
       const tip = document.createElement('span');
-      tip.textContent = `${apt.name} · ${apt.city}`;
+      tip.textContent = formatFullAirportName(apt.name);
       tip.className =
         'hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-[calc(100%-2px)] left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md bg-[#0B0F17]/95 border border-white/20 text-white text-[10px] font-semibold whitespace-nowrap shadow-[0_4px_14px_rgba(0,0,0,0.85)]';
 
@@ -1489,7 +1570,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       });
 
       overlay.appendChild(btn);
-      items.push({ apt, el: btn });
+      items.push({ apt, el: btn, isPrimary });
     }
 
     airportDomItemsRef.current = items;
@@ -2023,20 +2104,30 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
         if (windowViewSide === 'COCKPIT') {
           camLngLat = offsetPoint(0.003, heading);
-          lookTarget = offsetPoint(0.13, heading);
-          altM = Math.max(600, camAltMeters * 0.85);
+          lookTarget = offsetPoint(0.075, heading);
+          altM = Math.max(1200, camAltMeters * 0.9);
         } else if (windowViewSide === 'CHASE') {
-          camLngLat = offsetPoint(0.024, (heading + 180) % 360);
-          lookTarget = offsetPoint(0.09, heading);
-          altM = Math.max(900, camAltMeters * 1.12);
+          camLngLat = offsetPoint(0.022, (heading + 180) % 360);
+          lookTarget = offsetPoint(0.055, heading);
+          altM = Math.max(1500, camAltMeters * 1.15);
         } else if (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') {
           // Pure passenger-window 3D perspective: camera at aircraft altitude looking 90° out the side & gently down
           const sideBearing =
             windowViewSide === 'LEFT' ? (heading - 90 + 360) % 360 : (heading + 90) % 360;
           camLngLat = pos;
-          lookTarget = sidePoi ? [sidePoi.lon, sidePoi.lat] : offsetPoint(0.075, sideBearing);
-          altM = Math.max(1100, camAltMeters * 0.95);
+          lookTarget = sidePoi ? [sidePoi.lon, sidePoi.lat] : offsetPoint(0.055, sideBearing);
+          altM = Math.max(1800, camAltMeters * 1.0);
         }
+
+        // Guard FreeCamera pitch strictly <= ~60° (atan2(dist, alt) <= 60°) so MapLibre's 3D globe
+        // horizon plane NEVER slices a black clipping band across the terrain or ocean!
+        const dLatM = (lookTarget[1] - camLngLat[1]) * 111320;
+        const dLonM =
+          (lookTarget[0] - camLngLat[0]) *
+          111320 *
+          Math.max(0.25, Math.cos((camLngLat[1] * Math.PI) / 180));
+        const groundDistM = Math.hypot(dLatM, dLonM);
+        altM = Math.max(altM, groundDistM / 1.72);
 
         camera.position = MercatorCoordinate.fromLngLat(camLngLat, altM);
         camera.lookAtPoint(lookTarget);

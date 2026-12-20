@@ -21,7 +21,7 @@ export default defineConfig(() => {
           name: 'Window Seat',
           short_name: 'Window Seat',
           description:
-            'Flight tracking with scenic flight paths, AI left-vs-right window seat briefings, offline maps, and in-flight landmark alerts.',
+            'Scenic flight path guide with 3D terrain previews, Left vs. Right window seat briefings, offline maps, and in-flight landmark alerts.',
           theme_color: '#090B0E',
           background_color: '#090B0E',
           display: 'standalone',

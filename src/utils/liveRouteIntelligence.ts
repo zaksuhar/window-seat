@@ -8,9 +8,10 @@ import {
   type RouteWeatherReport,
 } from './visibility';
 import type { AuroraForecast } from './liveTelemetry';
+import { BAD_AERIAL_IMAGE_RX, cleanAerialDisplayTitle } from './aerialCuration';
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php';
-const LIVE_CACHE_PREFIX = 'ws_live_intel_v3_';
+const LIVE_CACHE_PREFIX = 'ws_live_intel_v5_';
 const memoryIntelCache = new Map<string, ScenicPOI[]>();
 
 interface WikiGeoPage {
@@ -22,10 +23,10 @@ interface WikiGeoPage {
 }
 
 const BLOCKLIST_PATTERNS = [
-  /\b(high school|middle school|elementary school|academy|college|university|campus)\b/i,
+  /\b(high school|middle school|elementary school|academy|prep school|preparatory)\b/i,
   /\b(church|cathedral of st|chapel|parish|synagogue|mosque|cemetery|graveyard)\b/i,
   /\b(hospital|medical center|clinic|prison|correctional|jail)\b/i,
-  /\b(station|depot|airport|airfield|heliport|post office|courthouse|city hall|library)\b/i,
+  /\b(train station|bus station|depot|airport|airfield|heliport|post office|courthouse|city hall|library)\b/i,
   /\b(murder|shooting|massacre|crash|flight \d+|disaster|riot|battle of|election|census)\b/i,
   /\b(list of|unincorporated|township|precinct|ward \d+|district \d+|zip code|area code)\b/i,
   /\b(shopping|mall|plaza|hotel|motel|inn|resort|casino|golf course|country club|restaurant)\b/i,
@@ -39,7 +40,7 @@ const BLOCKLIST_PATTERNS = [
 
 const EXTRACT_REJECT_PATTERNS = [
   /\bis (a|an) (small |former )?(unincorporated|census-designated place|cdp|town|village|hamlet|city|suburb|neighborhood|neighbourhood|borough|municipality|community|settlement|ghost town|county|parish|township|precinct)\b/i,
-  /\bis (a|an) (historic )?(hotel|inn|motel|resort|building|house|mansion|church|school|college|university|hospital|museum|restaurant|bar|store|mall|airport|station)\b/i,
+  /\bis (a|an) (historic )?(hotel|inn|motel|resort|building|house|mansion|church|elementary school|middle school|high school|academy|hospital|museum|restaurant|bar|store|mall|airport|train station)\b/i,
   /\bis (a|an) (historic )?(war memorial|memorial|monument|statue|sculpture|bronze|granite|marble|plaque|fountain|gazebo|bandstand|covered bridge|swing bridge|lift bridge|bascule bridge|truss bridge|vertical-lift bridge|railroad bridge|footbridge|small river|tributary|creek|stream|brook)\b/i,
   /\b\d+\s+(North|South|East|West)?\s*[A-Z][a-z]+\s+(Street|Avenue|Road|Boulevard|Lane|Drive)\b/,
   /\b(was born|was an american|is an american|politician|actor|singer|athlete|footballer|baseball)\b/i,
@@ -48,14 +49,9 @@ const EXTRACT_REJECT_PATTERNS = [
 const ICONIC_BRIDGE_OR_MONUMENT_RX =
   /\b(golden gate|brooklyn bridge|verrazzano|george washington bridge|mackinac bridge|hoan bridge|ambassador bridge|chesapeake bay bridge|bay bridge|sydney harbour bridge|tower bridge|oresund|öresund|akashi|millau|forth bridge|sunshine skyway|seven mile bridge|statue of liberty|gateway arch|mount rushmore|monument valley|national monument|space needle|cn tower|eiffel tower|burj khalifa|empire state|one world trade|willis tower|hollywood sign)\b/i;
 
-const BAD_IMAGE_PATTERNS = [
-  /\.svg(\?|$)/i,
-  /(flag_of_|seal_of_|coat_of_arms|locator_map|location_map|blank_map|map_of_|diagram|logo|emblem|icon)/i,
-];
-
 function isValidAerialPhotoUrl(url?: string): boolean {
   if (!url) return false;
-  return !BAD_IMAGE_PATTERNS.some((rx) => rx.test(url));
+  return !BAD_AERIAL_IMAGE_RX.test(url);
 }
 
 interface ScenicClassification {
@@ -88,13 +84,22 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
     );
   if (!confirmsFeature) return null;
 
-  if (/\b(volcano|caldera|crater|lava|geyser)\b/i.test(intro)) {
+  if (/\b(volcano|caldera|crater|cinder cone|lava|geyser)\b/i.test(intro)) {
     return {
       category: 'Volcano',
       score: 10,
       litAtNight: false,
       macroScale: true,
       tip: 'Look slightly downward for the summit rim and dark volcanic slopes contrasting with surrounding terrain.',
+    };
+  }
+  if (/\b(natural area reserve|nature preserve|nature reserve|wildlife refuge|marine reserve|marine sanctuary|state park|wilderness park)\b/i.test(`${title} ${intro}`)) {
+    return {
+      category: 'Coastline',
+      score: 9.4,
+      litAtNight: false,
+      macroScale: true,
+      tip: 'Protected parks and preserves stand out as untouched stretches of coastline, lava, or forest from above.',
     };
   }
   if (/\b(glacier|icefield|ice sheet|fjord)\b/i.test(intro)) {
@@ -125,13 +130,25 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
       tip: 'Angled morning or late-afternoon sun carves deep dramatic shadows along the canyon walls.',
     };
   }
-  if (/\b(stadium|ballpark|arena|field|coliseum|speedway|racetrack)\b/i.test(title) && /\b(stadium|ballpark|arena|baseball|football|tennis|soccer|racing)\b/i.test(intro)) {
+  if (
+    /\b(stadium|swim stadium|aquatic center|ballpark|arena|field|coliseum|speedway|racetrack|university|campus)\b/i.test(title) &&
+    /\b(stadium|swim|aquatic|ballpark|arena|baseball|football|tennis|soccer|racing|university|campus)\b/i.test(intro)
+  ) {
     return {
       category: 'Monument',
       score: 9.0,
       litAtNight: true,
-      macroScale: false, // Only visible on low climb-out or final approach (< 15,000 ft)
-      tip: 'Unmistakable bowl and bright field turf from above — especially glowing on evening climb-outs and final approaches.',
+      macroScale: false, // Distinct geometric footprint best seen on low climb-out or final approach (< 15,000 ft)
+      tip: 'Unmistakable geometric arena or campus layout from above — especially striking on climb-outs and final approaches.',
+    };
+  }
+  if (/\b(channel|strait|sound|inlet|braided river|oxbow|salt flat|playa|evaporation pond|sand dunes?|river delta|estuary)\b/i.test(`${title} ${intro}`)) {
+    return {
+      category: 'Waterway',
+      score: 9.3,
+      litAtNight: false,
+      macroScale: true,
+      tip: 'High-contrast water channels, sediment plumes, and shoreline textures shine cleanly even from cruise altitude.',
     };
   }
   if (ICONIC_BRIDGE_OR_MONUMENT_RX.test(title) || /\bnational park\b/i.test(title)) {
@@ -253,7 +270,7 @@ async function queryWikiGeoPoint(
     `${WIKI_API}?action=query&generator=geosearch` +
     `&ggscoord=${lat.toFixed(4)}|${lon.toFixed(4)}` +
     `&ggsradius=${Math.min(10000, Math.max(2000, Math.round(radiusMeters)))}` +
-    `&ggslimit=10&prop=coordinates|pageimages|extracts` +
+    `&ggslimit=25&prop=coordinates|pageimages|extracts` +
     `&piprop=thumbnail&pithumbsize=500&exintro=1&explaintext=1&exsentences=2` +
     `&format=json&origin=*`;
 
@@ -356,7 +373,7 @@ export async function discoverLiveCorridorPois(
 
         const poi: ScenicPOI = {
           id: `wiki-${page.pageid}`,
-          name: title,
+          name: cleanAerialDisplayTitle(title),
           category: cls.category,
           side,
           lat: coord.lat,
