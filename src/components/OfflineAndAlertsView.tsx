@@ -242,18 +242,11 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
         {/* In-App PWA Install Prompt (iOS & Android) */}
         {!isInstalled && (
           <div className="ios-glass-card rounded-[22px] p-4 space-y-3">
-            <div className="flex items-start gap-3">
-              <div className="h-10 px-2.5 rounded-xl bg-white/[0.08] text-white/90 flex items-center justify-center gap-1.5 shrink-0">
-                <AppleIcon className="w-4 h-4" />
-                <span className="w-px h-3.5 bg-white/15" />
-                <AndroidIcon className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-white">Install Window Seat</div>
-                <p className="text-xs text-white/55 mt-0.5">
-                  Add to Home Screen for offline globe access.
-                </p>
-              </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-white">Install Window Seat</div>
+              <p className="text-xs text-white/55 mt-0.5">
+                Add to Home Screen for offline globe access.
+              </p>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button

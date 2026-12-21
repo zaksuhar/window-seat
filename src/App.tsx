@@ -13,6 +13,7 @@ import {
   Compass,
   Eye,
   Globe,
+  Plane,
 } from 'lucide-react';
 import { findAirport, formatFullAirportName, getAirportNearbyHighlights } from './data/airports';
 import { estimateFlightAltitude } from './utils/altitude';
@@ -2511,6 +2512,21 @@ export default function App() {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPoiId(null);
+                          setHasPannedAway(false);
+                          setFollowPlane(true);
+                          setWindowViewSide('CHASE');
+                          setRecenterNonce((n) => n + 1);
+                        }}
+                        aria-label="Recenter on plane"
+                        title="Back to plane (Chase view)"
+                        className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+                      >
+                        <Plane className="w-3.5 h-3.5" />
+                      </button>
 
                       {selectedPoi && (
                         <>

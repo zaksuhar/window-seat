@@ -471,36 +471,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               isPreview={Boolean(flight.isRoutePreview) || !hasRealFlightNumber(flight)}
             />
             <div className="min-w-0">
-              <h1 className="text-[20px] font-bold text-white tracking-tight leading-tight truncate">
+              <h1 className="text-[20px] font-bold text-white tracking-tight leading-tight whitespace-nowrap">
                 {getFlightCompactTitle(flight)}
               </h1>
-              <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                {/* Raylie-inspired Compact LIVE Status Pill (always visible, never truncated!) */}
-                <span
-                  title={
-                    flight.status === 'In Flight' && !isOffline
-                      ? 'Live airborne tracking active'
-                      : isOffline
-                      ? 'Offline Airplane Mode'
-                      : 'Scheduled · Live tracking activates at takeoff'
-                  }
-                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-bold uppercase tracking-wider shrink-0 border ${
-                    flight.status === 'In Flight' && !isOffline
-                      ? 'bg-[#30D158]/18 border-[#30D158]/45 text-[#30D158]'
-                      : 'bg-white/[0.08] border-white/[0.14] text-white/60'
-                  }`}
-                >
-                  <Radio
-                    className={`w-2.5 h-2.5 shrink-0 ${
-                      flight.status === 'In Flight' && !isOffline ? 'animate-pulse' : 'opacity-70'
-                    }`}
-                  />
-                  <span>LIVE</span>
-                </span>
-                <p className="text-[12px] text-white/55 truncate">
-                  {getFlightSubtitle(flight)}
-                </p>
-              </div>
+              <p className="text-[12px] text-white/55 mt-0.5 leading-tight whitespace-nowrap">
+                {flight.isRoutePreview || !hasRealFlightNumber(flight)
+                  ? 'Sample Flight'
+                  : getFlightSubtitle(flight)}
+              </p>
             </div>
           </div>
 
@@ -563,9 +541,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </div>
 
-        {/* Minimal Pre-Booking Row (Only shown if seat isn't picked yet or route is still a preview) */}
-        {(!seatConfirmed || (flight.isRoutePreview && onLogPreviewFlight)) && (
-          <div className="mt-2.5 flex items-center gap-1.5">
+        {/* Secondary Header Row: Pre-Booking CTAs (left) + Compact LIVE Status Pill (right, beneath Share & X) */}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
             {!seatConfirmed && (
               <button
                 type="button"
@@ -587,7 +565,29 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </button>
             )}
           </div>
-        )}
+
+          <span
+            title={
+              flight.status === 'In Flight' && !isOffline
+                ? 'Live airborne tracking active'
+                : isOffline
+                ? 'Offline Airplane Mode'
+                : 'Scheduled · Live tracking activates at takeoff'
+            }
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider shrink-0 border ${
+              flight.status === 'In Flight' && !isOffline
+                ? 'bg-[#30D158]/18 border-[#30D158]/45 text-[#30D158]'
+                : 'bg-white/[0.07] border-white/[0.13] text-white/60'
+            }`}
+          >
+            <Radio
+              className={`w-2.5 h-2.5 shrink-0 ${
+                flight.status === 'In Flight' && !isOffline ? 'animate-pulse' : 'opacity-70'
+              }`}
+            />
+            <span>LIVE</span>
+          </span>
+        </div>
       </div>
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
