@@ -152,8 +152,14 @@ const AGENT_OPTIONS: AgentOption[] = [
   },
 ];
 
-const AGENT_PROMPT_TEXT =
-  "Before every single flight, be sure to check WindowSeat for a flight pass on the best side of the plane to sleep on (shade/low glare) and for the best sights. Pull the rating for the LEFT (A) vs. RIGHT (F) side and base your recommendation on that for any flights I'm searching for or already have booked. Before every flight, check my email and calendar and proactively tell me about either rebooking seats or a preview of all the sights to look out for before my flight.";
+const AGENT_PROMPT_TEXT = `Whenever I search for a flight or have one booked, check WindowSeat (https://zaksuhar.github.io/window-seat/?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) for that route's flight pass and pull the LEFT vs. RIGHT window seat ratings for both Sleep (shade/low glare) and Sights (landmarks, sunrise/sunset, golden hour).
+
+Proactive Email & Calendar Check:
+• When a flight is booked or detected in my email/calendar, extract the flight number, origin, destination, departure date/time, and my current seat assignment.
+• 48 hours before departure, proactively notify me with:
+  1. Seat Recommendation: Left vs. Right rating for Sleep and Sights, and whether I should switch seats before check-in opens (account for widebody seat letters like A/K when applicable).
+  2. Window Preview: A concise timeline of the top landmarks, sunrise/sunset/moon events, and glare windows to watch for from my side of the plane.
+  3. Direct Link: A link back to the flight in WindowSeat (https://zaksuhar.github.io/window-seat/?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) so I can open the offline pass before boarding.`;
 
 async function copyTextSafe(text: string): Promise<boolean> {
   try {
@@ -333,7 +339,7 @@ export const AgentsModal: React.FC<AgentsModalProps> = ({ onClose }) => {
               )}
             </button>
           </div>
-          <div className="rounded-2xl bg-black/55 border border-white/12 p-3.5 text-xs text-white/80 leading-relaxed select-all">
+          <div className="rounded-2xl bg-black/55 border border-white/12 p-3.5 text-xs text-white/80 leading-relaxed whitespace-pre-line select-all">
             {AGENT_PROMPT_TEXT}
           </div>
         </div>

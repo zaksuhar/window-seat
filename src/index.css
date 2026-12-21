@@ -216,6 +216,8 @@
 .scenic-ombre-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
+  position: relative;
+  z-index: 30;
   width: 18px;
   height: 18px;
   margin-top: -5px;
@@ -238,6 +240,8 @@
 }
 
 .scenic-ombre-slider::-moz-range-thumb {
+  position: relative;
+  z-index: 30;
   width: 18px;
   height: 18px;
   border-radius: 9999px;

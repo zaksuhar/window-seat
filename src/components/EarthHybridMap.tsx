@@ -1956,6 +1956,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return;
     }
     lastFocusedPoiRef.current = selectedPoiId;
+    // When a 3D window camera (LEFT / RIGHT / CHASE / COCKPIT / AUTO) is active,
+    // let the unified 3D camera effect smoothly ease to frame both plane + POI without fighting flyTo!
+    if (windowViewSide) {
+      return;
+    }
     if (selectedPoiId === '__origin__' || selectedPoiId === '__dest__') {
       const apt = selectedPoiId === '__origin__' ? activeFlight.origin : activeFlight.destination;
       isProgrammaticMoveRef.current = true;

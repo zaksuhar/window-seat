@@ -183,7 +183,6 @@ export default function App() {
   const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
-  const [showCameraPicker, setShowCameraPicker] = useState(false);
 
   // Gmail Workspace Auth (token kept strictly in memory)
   const [gmailUser, setGmailUser] = useState<User | null>(null);
@@ -226,6 +225,11 @@ export default function App() {
   const hasHydratedSavedRef = useRef<boolean>(false);
   const zoomSpeedFactorRef = useRef<number>(1);
   const manualPoiLockUntilRef = useRef<number>(0);
+  const userManualCamRef = useRef<boolean>(false);
+  const selectedPoiIdRef = useRef<string | null>(null);
+  selectedPoiIdRef.current = selectedPoiId;
+  const isSimulatingRef = useRef<boolean>(false);
+  isSimulatingRef.current = isSimulating;
   const sheetDragRef = useRef<{
     active: boolean;
     startY: number;
@@ -521,22 +525,27 @@ export default function App() {
     const syncLive = () => {
       fetchLiveFlightTelemetry(activeFlight.flightNumber, false).then((live) => {
         if (cancelled || !live || !live.isAirborne) return;
-        const coords = buildFlightTrackCoords(activeFlight);
-        if (coords.length >= 2) {
-          let bestIdx = 0;
-          let bestDist = Infinity;
-          for (let i = 0; i < coords.length; i++) {
-            const d = Math.hypot(coords[i][0] - live.lon, coords[i][1] - live.lat);
-            if (d < bestDist) {
-              bestDist = d;
-              bestIdx = i;
+        const isManuallyInspecting =
+          Date.now() < manualPoiLockUntilRef.current ||
+          (selectedPoiIdRef.current !== null && !isSimulatingRef.current);
+        if (!isManuallyInspecting) {
+          const coords = buildFlightTrackCoords(activeFlight);
+          if (coords.length >= 2) {
+            let bestIdx = 0;
+            let bestDist = Infinity;
+            for (let i = 0; i < coords.length; i++) {
+              const d = Math.hypot(coords[i][0] - live.lon, coords[i][1] - live.lat);
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+              }
             }
+            const livePct = Math.max(2, Math.min(98, (bestIdx / (coords.length - 1)) * 100));
+            setFlightProgressPct(livePct);
           }
-          const livePct = Math.max(2, Math.min(98, (bestIdx / (coords.length - 1)) * 100));
-          setFlightProgressPct(livePct);
+          setIsSimulating(true);
+          setFollowPlane(true);
         }
-        setIsSimulating(true);
-        setFollowPlane(true);
         setFlights((prev) =>
           prev.map((f) =>
             f.id === activeFlight.id
@@ -775,7 +784,8 @@ export default function App() {
     triggeredPoisRef.current.clear();
   };
 
-  // Auto-sync floating POI card to the CLOSEST visible sight during playback (never steals manual < / > stepping!)
+  // Auto-pop floating POI card + auto-pan camera to that POI's window during playback,
+  // then smoothly return to CHASE between landmarks!
   useEffect(() => {
     if (!isSimulating || !activeFlight || activeTab !== 'detail') return;
     if (Date.now() < manualPoiLockUntilRef.current) return;
@@ -788,10 +798,34 @@ export default function App() {
         closest = p;
       }
     }
-    if (closest && closest.id !== selectedPoiId) {
-      setSelectedPoiId(closest.id);
+    if (closest) {
+      if (closest.id !== selectedPoiId) {
+        setSelectedPoiId(closest.id);
+      }
+      if (!userManualCamRef.current) {
+        const targetSide: Camera3DMode =
+          closest.side === 'LEFT'
+            ? 'LEFT'
+            : closest.side === 'RIGHT'
+            ? 'RIGHT'
+            : activeFlight.seat?.confirmedBeforeTakeoff
+            ? activeFlight.seat.side
+            : 'CHASE';
+        if (windowViewSide !== targetSide) {
+          setWindowViewSide(targetSide);
+        }
+      }
+    } else if (selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__') {
+      // Once cleanly past the active POI (> 5.5% away), hide card and smoothly return to CHASE
+      const currentPoi = activeFlight.pois.find((p) => p.id === selectedPoiId);
+      if (!currentPoi || Math.abs(flightProgressPct - currentPoi.progressPct) > 5.5) {
+        setSelectedPoiId(null);
+        if (!userManualCamRef.current && (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT')) {
+          setWindowViewSide('CHASE');
+        }
+      }
     }
-  }, [isSimulating, flightProgressPct, activeFlight, activeTab, selectedPoiId]);
+  }, [isSimulating, flightProgressPct, activeFlight, activeTab, selectedPoiId, windowViewSide]);
 
   // Real App Zero-Latency Prefetch: idle-warm lazy Search/Settings/Seat chunks + top 3 POI thumbnails
   useEffect(() => {
@@ -826,26 +860,33 @@ export default function App() {
     setIsSimulating((prev) => {
       const next = !prev;
       if (next && activeFlight) {
-        // If at the end of the route, smoothly restart from takeoff
+        // Clear any manual step lock so playback immediately auto-pops & pans to landmarks
+        manualPoiLockUntilRef.current = 0;
+        userManualCamRef.current = false;
         const startPct = flightProgressPct >= 99 ? 0 : flightProgressPct;
         if (flightProgressPct >= 99) {
           setFlightProgressPct(0);
           triggeredPoisRef.current.clear();
         }
-        // Clean unified camera default: your confirmed seat's window (LEFT/RIGHT), or CHASE if no seat picked yet!
-        const defaultCam: Camera3DMode = activeFlight.seat?.confirmedBeforeTakeoff
-          ? activeFlight.seat.side
-          : 'CHASE';
-        setWindowViewSide((cur) => cur ?? defaultCam);
-        setShowCameraPicker(false);
+        // Check if we're starting right near a landmark (within 6%); otherwise begin cleanly in CHASE
+        const nearPoi = activeFlight.pois.find((p) => Math.abs(p.progressPct - startPct) <= 6);
+        if (nearPoi) {
+          setSelectedPoiId(nearPoi.id);
+          setWindowViewSide(
+            nearPoi.side === 'LEFT'
+              ? 'LEFT'
+              : nearPoi.side === 'RIGHT'
+              ? 'RIGHT'
+              : 'CHASE'
+          );
+        } else {
+          setSelectedPoiId(null);
+          setWindowViewSide('CHASE');
+        }
         setFollowPlane(true);
         if (!isWideScreen) {
           setDockDetent('pill');
         }
-        const nextPoi =
-          activeFlight.pois.find((p) => p.progressPct >= startPct) ??
-          activeFlight.pois[0];
-        if (nextPoi) setSelectedPoiId(nextPoi.id);
       }
       return next;
     });
@@ -1484,15 +1525,6 @@ export default function App() {
             >
               <Bot className="w-3.5 h-3.5" />
             </button>
-            {activeFlight && activeTab !== 'detail' && (
-              <button
-                type="button"
-                onClick={returnToActiveFlightPill}
-                className="min-h-[30px] max-w-[110px] px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white truncate transition"
-              >
-                {getFlightCompactTitle(activeFlight)}
-              </button>
-            )}
           </div>
         </div>
 
@@ -1947,59 +1979,43 @@ export default function App() {
             const cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][
               Math.round(lookHeading / 45) % 8
             ];
-            const estKnots =
-              hudAlt.phase === 'Cruise'
-                ? Math.round((activeFlight.cruiseSpeedMph || 520) * 0.869)
-                : hudAlt.phase === 'Climb'
-                ? 295
-                : 215;
-
-            const cameraModes: Array<{ id: Exclude<Camera3DMode, null>; label: string }> = [
-              { id: 'LEFT', label: '← Left' },
-              { id: 'COCKPIT', label: 'Cockpit' },
-              { id: 'RIGHT', label: 'Right →' },
-              { id: 'CHASE', label: 'Chase' },
-              { id: 'AUTO', label: 'Auto' },
-            ];
 
             return (
               <>
-                {/* Unified Compact Top Center HUD Pill: Heading · Altitude · Speed | Tap Eye to Cycle View · Tap ▾ to Pick */}
-                <div className="absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[calc(100vw-92px)]">
+                {/* Ultra-Clean Top Center HUD Pill: Direction · Altitude | Tap Eye to Cycle Perspective (No Dropdown) */}
+                <div className="absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[25] flex flex-col items-center max-w-[calc(100vw-88px)]">
                   <motion.div
                     key="compass-heading-tape"
                     initial={{ opacity: 0, y: -8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className="pointer-events-auto ios-glass-pill rounded-full pl-3.5 pr-1.5 py-1 flex items-center gap-2 whitespace-nowrap"
+                    className="pointer-events-auto ios-glass-pill rounded-full pl-3.5 pr-2 py-1 flex items-center gap-2 whitespace-nowrap"
                   >
                     <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
                       {String(lookHeading).padStart(3, '0')}° {cardinal}
                     </span>
-                    <span className="hidden sm:inline text-[10.5px] font-mono-tabular text-white/65">
-                      · {hudAlt.formattedFt} · {estKnots} kt
+                    <span className="text-[10.5px] font-mono-tabular text-white/70">
+                      · {hudAlt.formattedFt}
                     </span>
                     <span className="w-px h-3 bg-white/20" />
                     <button
                       type="button"
                       onClick={() => {
                         const order: Array<Exclude<Camera3DMode, null>> = [
+                          'CHASE',
                           'RIGHT',
                           'LEFT',
                           'COCKPIT',
-                          'CHASE',
                           'AUTO',
                         ];
-                        setShowCameraPicker(false);
-                        if (!windowViewSide) {
-                          setWindowViewSide(activeLookMode);
-                        } else {
-                          const nextIdx = (order.indexOf(windowViewSide) + 1) % order.length;
-                          setWindowViewSide(order[nextIdx]);
-                        }
+                        const current = windowViewSide ?? activeLookMode;
+                        const nextIdx = (order.indexOf(current) + 1) % order.length;
+                        const nextMode = order[nextIdx];
+                        userManualCamRef.current = nextMode === 'COCKPIT' || nextMode === 'AUTO';
+                        setWindowViewSide(nextMode);
                       }}
-                      title="Tap to cycle next 3D camera view"
+                      title="Tap eye to cycle camera perspective"
                       className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full hover:bg-white/[0.12] active:scale-95 transition cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5 text-white/95 shrink-0" />
@@ -2013,69 +2029,7 @@ export default function App() {
                           : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowCameraPicker((v) => !v)}
-                      aria-label="Open camera view picker"
-                      title="Pick 3D view"
-                      className="w-6 h-6 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-white/65 hover:text-white transition"
-                    >
-                      <span className="text-[10px]">{showCameraPicker ? '▴' : '▾'}</span>
-                    </button>
                   </motion.div>
-
-                  {/* Compact Expandable 1-Tap Camera Picker with Benji Taylor layoutId Liquid Pill */}
-                  <AnimatePresence>
-                    {showCameraPicker && (
-                      <motion.div
-                        key="compact-camera-picker"
-                        initial={{ opacity: 0, y: -6, scale: 0.96 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                        className="ios-glass-pill rounded-full p-1 flex items-center gap-0.5 shadow-2xl"
-                      >
-                        {cameraModes.map((m) => {
-                          const active = windowViewSide === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => {
-                                setWindowViewSide(m.id);
-                                setShowCameraPicker(false);
-                              }}
-                              className={`relative px-2.5 py-1 rounded-full text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                                active ? 'text-black' : 'text-white/75 hover:text-white'
-                              }`}
-                            >
-                              {active && (
-                                <motion.span
-                                  layoutId="ws-camera-mode-pill"
-                                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                                  className="absolute inset-0 rounded-full bg-white"
-                                />
-                              )}
-                              <span className="relative z-10">{m.label}</span>
-                            </button>
-                          );
-                        })}
-                        {windowViewSide && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setWindowViewSide(null);
-                              setShowCameraPicker(false);
-                            }}
-                            aria-label="Exit 3D camera"
-                            className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/18 flex items-center justify-center text-white/75 shrink-0 ml-0.5"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        )}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
                 </div>
 
                 {/* Whisper-Thin OSIRIS-Style Monochrome Cockpit Horizon Reticle (Cockpit View Only) */}
@@ -2388,52 +2342,58 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination; NEVER overlays Explore, Airport or 3D-only cards) */}
+        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination; shows on BOTH mobile & desktop during Start/Play and manual stepping) */}
         <AnimatePresence>
           {activeFlight &&
             activeTab === 'detail' &&
             !isFullMobileSheet &&
-            (!windowViewSide || (isWideScreen && Boolean(selectedPoiId))) &&
+            (Boolean(selectedPoiId) || (!windowViewSide && isWideScreen)) &&
             !selectedNearbyPlane &&
             !selectedAirport &&
             !selectedExplorePoi && (() => {
-            const stopIds: string[] = [
-              '__origin__',
-              ...activeFlight.pois.map((p) => p.id),
-              '__dest__',
-            ];
+            const stopIds: string[] = Array.from(
+              new Set(['__origin__', ...activeFlight.pois.map((p) => p.id), '__dest__'])
+            );
             const totalStops = stopIds.length;
             const activeStopIdx = selectedPoiId ? stopIds.indexOf(selectedPoiId) : -1;
 
             const stepStop = (delta: number) => {
-              manualPoiLockUntilRef.current = Date.now() + 4000;
+              manualPoiLockUntilRef.current = Date.now() + 10000;
               setIsSimulating(false);
               setFollowPlane(false);
               setHasPannedAway(false);
               if (activeStopIdx === -1) {
-                setSelectedPoiId(delta > 0 ? '__origin__' : '__dest__');
+                const startId = delta > 0 ? '__origin__' : '__dest__';
+                setSelectedPoiId(startId);
+                setFlightProgressPct(startId === '__origin__' ? 0 : 100);
+                setWindowViewSide('CHASE');
                 return;
               }
               const nextIdx = (activeStopIdx + delta + totalStops) % totalStops;
               const nextId = stopIds[nextIdx];
               setSelectedPoiId(nextId);
-              if (nextId === '__origin__') setFlightProgressPct(0);
-              else if (nextId === '__dest__') setFlightProgressPct(100);
-              else {
+              if (nextId === '__origin__') {
+                setFlightProgressPct(0);
+                setWindowViewSide('CHASE');
+              } else if (nextId === '__dest__') {
+                setFlightProgressPct(100);
+                setWindowViewSide('CHASE');
+              } else {
                 const targetPoi = activeFlight.pois.find((p) => p.id === nextId);
                 if (targetPoi) {
                   setFlightProgressPct(targetPoi.progressPct);
-                  if (
-                    (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') &&
-                    (targetPoi.side === 'LEFT' || targetPoi.side === 'RIGHT')
-                  ) {
-                    setWindowViewSide(targetPoi.side);
-                  }
+                  setWindowViewSide(
+                    targetPoi.side === 'LEFT'
+                      ? 'LEFT'
+                      : targetPoi.side === 'RIGHT'
+                      ? 'RIGHT'
+                      : 'CHASE'
+                  );
                 }
               }
             };
 
-            // When no stop is open yet on Desktop, show a sleek compact Tour Route cycler pill at top-left right beside the sidebar
+            // When no stop is open yet on Desktop, place the Tour Route cycler pill cleanly on the top-right (beside the right rail)
             if (activeStopIdx === -1) {
               if (!isWideScreen) return null;
               return (
@@ -2442,7 +2402,7 @@ export default function App() {
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
-                  className="hidden lg:flex items-center gap-2 absolute top-4 left-4 z-20 ios-glass-pill rounded-full px-3 py-2"
+                  className="hidden lg:flex items-center gap-2 absolute top-4 right-[72px] z-[26] ios-glass-pill rounded-full px-3 py-2"
                 >
                   <button
                     type="button"
@@ -2477,13 +2437,13 @@ export default function App() {
 
             return (
               <motion.div
-                key={selectedPoiId ?? 'stop'}
+                key="floating-stop-card"
                 initial={{ opacity: 0, y: isWideScreen ? -8 : 10, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: isWideScreen ? -6 : 8, scale: 0.98 }}
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-                className="flex absolute left-3 right-3 sm:max-w-[460px] sm:mx-auto lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto lg:mx-0 z-20 lg:w-[420px] ios-glass-pill rounded-[26px] p-4 lg:p-5 flex-col gap-3"
+                className="flex absolute left-3 right-3 sm:max-w-[460px] sm:mx-auto lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto lg:mx-0 z-[26] lg:w-[420px] ios-glass-pill rounded-[26px] p-4 lg:p-5 flex-col gap-3"
               >
                 <div className="space-y-2">
                   <div
@@ -2564,7 +2524,12 @@ export default function App() {
                       )}
                       <button
                         type="button"
-                        onClick={() => setSelectedPoiId(null)}
+                        onClick={() => {
+                          setSelectedPoiId(null);
+                          if (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') {
+                            setWindowViewSide('CHASE');
+                          }
+                        }}
                         aria-label="Close stop card"
                         className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
                       >

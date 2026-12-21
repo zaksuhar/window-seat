@@ -184,8 +184,8 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
         'Left seats (A) look out over open Pacific swells and catch sweeping sunset colors across the eastern horizon before turning toward Hilo Bay.',
       rightSideSummary:
         'Right seats (F) dominate this island-hopping route with Haleakalā Crater, the Hāna coastline, Kohala sea cliffs, and Mauna Kea in continuous sequence.',
-      leftRating: 6.4,
-      rightRating: 9.2,
+      leftRating: 4.6,
+      rightRating: 9.6,
       recommendedSide: 'RIGHT',
       recommendationReason:
         'Flying southeast offshore puts the entire Maui and Big Island coastline directly off the right wing, while left faces open ocean.',
@@ -406,8 +406,8 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
         'Left seats (A) look across open blue Pacific horizons with distant views of Kahoʻolawe and leeward Oʻahu on final.',
       rightSideSummary:
         'Right seats (F) see the entire island chain parade past — Kohala lava flows, Haleakalā and Molokini, Lānaʻi, and Diamond Head arriving in Honolulu.',
-      leftRating: 6.5,
-      rightRating: 9.1,
+      leftRating: 5.6,
+      rightRating: 9.7,
       recommendedSide: 'RIGHT',
       recommendationReason:
         'Every major Hawaiian island landmark — Kohala, Maui, Lānaʻi, and Diamond Head — stays continuously off the right wing.',

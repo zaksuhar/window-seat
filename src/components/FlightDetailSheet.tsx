@@ -109,13 +109,13 @@ interface FlightDetailSheetProps {
 }
 
 function getRatingBadgeStyle(score: number): string {
-  if (score >= 8.5) {
+  if (score >= 8.0) {
     return 'bg-[#30D158] text-[#051B0B]';
   }
-  if (score >= 6.5) {
+  if (score >= 6.0) {
     return 'bg-[#FACC15] text-[#1A1400]';
   }
-  return 'bg-white/16 text-white/75';
+  return 'bg-white/[0.14] text-white/80';
 }
 
 function getCabinAndWindowSpecs(aircraftType: string, airlineCode: string): {
@@ -517,7 +517,15 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {seatConfirmed ? flight.seat!.code : sideLetter}
                 </div>
                 <div className="text-[12px] text-white/55 mt-0.5 leading-tight">
-                  {seatConfirmed ? (userSide === 'LEFT' ? 'Left' : 'Right') : 'Best'}
+                  {seatConfirmed
+                    ? `${userSide === 'LEFT' ? 'Left' : 'Right'}${
+                        flight.seat?.seatPosition === 'middle'
+                          ? ' · Mid'
+                          : flight.seat?.seatPosition === 'aisle'
+                          ? ' · Aisle'
+                          : ''
+                      }`
+                    : 'Best'}
                 </div>
               </button>
               <div>
@@ -796,7 +804,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </button>
 
             {/* Single Clean Playback Bar: White Thumb Rides Cleanly Over Colored POI Dots (Zero Overlap!) */}
-            <div className="flex-1 min-w-0 relative flex items-center h-6">
+            <div className="flex-1 min-w-0 relative isolate flex items-center h-6">
               <div
                 className="absolute left-0 right-0 h-1.5 rounded-full bg-white/[0.14] pointer-events-none overflow-hidden"
                 aria-hidden="true"

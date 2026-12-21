@@ -5,6 +5,7 @@ export interface SeatAssignment {
   side: 'LEFT' | 'RIGHT';
   row: number;
   letter: string;
+  seatPosition?: 'window' | 'middle' | 'aisle';
   confirmedBeforeTakeoff: boolean;
 }
 

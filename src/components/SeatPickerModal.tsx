@@ -15,22 +15,24 @@ interface CabinLayout {
   firstClassEnd: number;
   wingStart: number;
   wingEnd: number;
-  leftLetter: string;
-  rightLetter: string;
-  middleSeatsPerSide: number;
+  leftLetters: string[];
+  rightLetters: string[];
+  firstLeftLetters: string[];
+  firstRightLetters: string[];
 }
 
 function getCabinLayout(flight: FlightRecord): CabinLayout {
   const code = `${flight.aircraftCode || ''} ${flight.aircraftType || ''}`.toUpperCase();
-  if (/CRJ|E17|E75|E19|ERJ|REGIONAL/.test(code)) {
+  if (/CRJ|E17|E75|E19|ERJ|DASH|DHC|REGIONAL/.test(code)) {
     return {
       totalRows: 20,
       firstClassEnd: 3,
       wingStart: 8,
       wingEnd: 13,
-      leftLetter: 'A',
-      rightLetter: 'D',
-      middleSeatsPerSide: 1,
+      leftLetters: ['A', 'B'],
+      rightLetters: ['C', 'D'],
+      firstLeftLetters: ['A'],
+      firstRightLetters: ['C', 'D'],
     };
   }
   if (/787|B78|777|B77|350|A35|330|A33|767|B76|WIDEBODY/.test(code)) {
@@ -39,9 +41,10 @@ function getCabinLayout(flight: FlightRecord): CabinLayout {
       firstClassEnd: 8,
       wingStart: 16,
       wingEnd: 26,
-      leftLetter: 'A',
-      rightLetter: 'K',
-      middleSeatsPerSide: 2,
+      leftLetters: ['A', 'B', 'C'],
+      rightLetters: ['H', 'J', 'K'],
+      firstLeftLetters: ['A', 'C'],
+      firstRightLetters: ['H', 'K'],
     };
   }
   return {
@@ -49,10 +52,28 @@ function getCabinLayout(flight: FlightRecord): CabinLayout {
     firstClassEnd: 4,
     wingStart: 13,
     wingEnd: 21,
-    leftLetter: 'A',
-    rightLetter: 'F',
-    middleSeatsPerSide: 2,
+    leftLetters: ['A', 'B', 'C'],
+    rightLetters: ['D', 'E', 'F'],
+    firstLeftLetters: ['A', 'C'],
+    firstRightLetters: ['D', 'F'],
   };
+}
+
+function classifySeatPosition(
+  letter: string,
+  side: 'LEFT' | 'RIGHT',
+  leftLetters: string[],
+  rightLetters: string[]
+): 'window' | 'middle' | 'aisle' {
+  const leftWin = leftLetters[0];
+  const rightWin = rightLetters[rightLetters.length - 1];
+  if (letter === leftWin || letter === rightWin) return 'window';
+  const leftAisle = leftLetters[leftLetters.length - 1];
+  const rightAisle = rightLetters[0];
+  if ((side === 'LEFT' && letter === leftAisle) || (side === 'RIGHT' && letter === rightAisle)) {
+    return 'aisle';
+  }
+  return 'middle';
 }
 
 export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
@@ -66,20 +87,38 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
     [layout.totalRows]
   );
 
+  const leftWindowLetter = layout.leftLetters[0];
+  const rightWindowLetter = layout.rightLetters[layout.rightLetters.length - 1];
+
   const initialSide: 'LEFT' | 'RIGHT' =
     flight.seat?.side ?? flight.aiOverview.recommendedSide ?? 'LEFT';
   const initialRow = Math.min(layout.totalRows, Math.max(1, flight.seat?.row ?? 10));
+  const initialLetter =
+    flight.seat?.letter?.toUpperCase() ||
+    (initialSide === 'LEFT' ? leftWindowLetter : rightWindowLetter);
 
   const [selectedSide, setSelectedSide] = useState<'LEFT' | 'RIGHT'>(initialSide);
   const [selectedRow, setSelectedRow] = useState<number>(initialRow);
+  const [selectedLetter, setSelectedLetter] = useState<string>(initialLetter);
   const [quickInput, setQuickInput] = useState<string>('');
 
   const leftPois = flight.pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH');
   const rightPois = flight.pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH');
 
-  const letter = selectedSide === 'LEFT' ? layout.leftLetter : layout.rightLetter;
-  const seatCode = `${selectedRow}${letter}`;
+  const seatCode = `${selectedRow}${selectedLetter}`;
   const overWing = selectedRow >= layout.wingStart && selectedRow <= layout.wingEnd;
+  const activeLeftLetters =
+    selectedRow <= layout.firstClassEnd ? layout.firstLeftLetters : layout.leftLetters;
+  const activeRightLetters =
+    selectedRow <= layout.firstClassEnd ? layout.firstRightLetters : layout.rightLetters;
+  const seatPosition = classifySeatPosition(
+    selectedLetter,
+    selectedSide,
+    activeLeftLetters,
+    activeRightLetters
+  );
+  const seatPositionLabel =
+    seatPosition === 'window' ? 'Window' : seatPosition === 'middle' ? 'Middle' : 'Aisle';
 
   const handleQuickSeatChange = (val: string) => {
     const clean = val.toUpperCase().replace(/[^0-9A-K]/g, '').slice(0, 3);
@@ -91,9 +130,18 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
         setSelectedRow(r);
       }
       if (m[2]) {
-        setSelectedSide(['A', 'B', 'C'].includes(m[2]) ? 'LEFT' : 'RIGHT');
+        const l = m[2];
+        const isLeft = layout.leftLetters.includes(l) || ['A', 'B', 'C'].includes(l);
+        setSelectedSide(isLeft ? 'LEFT' : 'RIGHT');
+        setSelectedLetter(l);
       }
     }
+  };
+
+  const handleSelectSpecificSeat = (row: number, letter: string, side: 'LEFT' | 'RIGHT') => {
+    setSelectedRow(row);
+    setSelectedLetter(letter);
+    setSelectedSide(side);
   };
 
   const handleSave = () => {
@@ -101,7 +149,8 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
       code: seatCode,
       side: selectedSide,
       row: selectedRow,
-      letter,
+      letter: selectedLetter,
+      seatPosition,
       confirmedBeforeTakeoff: true,
     });
   };
@@ -112,6 +161,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
     >
       <motion.div
@@ -119,6 +169,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 24, scale: 0.98 }}
         transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.85 }}
+        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#111215] border border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
       >
         <div className="sm:hidden w-10 h-1 bg-[#3A3A3C] rounded-full mx-auto mt-3" />
@@ -126,7 +177,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
         {/* Airline-Grade Header (Route Pill + Active Seat Chip) */}
         <div className="px-5 pt-4 pb-3 border-b border-white/[0.08] space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-white tracking-tight">Choose Window Seat</h2>
+            <h2 className="text-lg font-bold text-white tracking-tight">Choose Seat</h2>
             <button
               type="button"
               onClick={onClose}
@@ -155,7 +206,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                   </span>
                 </div>
                 <div className="text-[11px] text-white/55 truncate">
-                  {selectedSide === 'LEFT' ? 'Left Window' : 'Right Window'} · {overWing ? 'Over Wing' : 'Clear View'}
+                  {selectedSide === 'LEFT' ? 'Left' : 'Right'} {seatPositionLabel} · {overWing ? 'Over Wing' : 'Clear View'}
                 </div>
               </div>
             </div>
@@ -167,11 +218,14 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
 
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto sheet-scroll p-5 space-y-4">
-          {/* Left vs Right Side Selector Cards */}
+          {/* Left vs Right Side Quick Selector Cards */}
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={() => setSelectedSide('LEFT')}
+              onClick={() => {
+                setSelectedSide('LEFT');
+                setSelectedLetter(leftWindowLetter);
+              }}
               className={`text-left p-3.5 rounded-2xl border transition ${
                 selectedSide === 'LEFT'
                   ? 'bg-white/[0.09] border-[#0A84FF]/60'
@@ -180,7 +234,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-[#0A84FF]">
-                  Left Window ({layout.leftLetter})
+                  Left Window ({leftWindowLetter})
                 </span>
                 {flight.aiOverview.recommendedSide === 'LEFT' && (
                   <Sparkles className="w-3.5 h-3.5 text-[#30D158]" />
@@ -196,7 +250,10 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setSelectedSide('RIGHT')}
+              onClick={() => {
+                setSelectedSide('RIGHT');
+                setSelectedLetter(rightWindowLetter);
+              }}
               className={`text-left p-3.5 rounded-2xl border transition ${
                 selectedSide === 'RIGHT'
                   ? 'bg-white/[0.09] border-[#FF9F0A]/60'
@@ -205,7 +262,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-[#FF9F0A]">
-                  Right Window ({layout.rightLetter})
+                  Right Window ({rightWindowLetter})
                 </span>
                 {flight.aiOverview.recommendedSide === 'RIGHT' && (
                   <Sparkles className="w-3.5 h-3.5 text-[#30D158]" />
@@ -220,7 +277,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
             </button>
           </div>
 
-          {/* Full Cabin Fuselage Chart (Every Row 1..totalRows) */}
+          {/* Full Cabin Fuselage Chart (Every Row + Every Window, Middle & Aisle Seat Clickable!) */}
           <div className="rounded-2xl bg-[#090A0D] border border-white/[0.08] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 text-xs text-white/60">
               <span className="flex items-center gap-1.5 truncate">
@@ -233,16 +290,31 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                 type="text"
                 value={quickInput}
                 onChange={(e) => handleQuickSeatChange(e.target.value)}
-                placeholder={`Type seat (e.g. 14${layout.rightLetter})`}
+                placeholder={`Type seat (e.g. 13E)`}
                 className="w-36 px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10 text-[11px] font-mono-tabular text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
               />
             </div>
 
-            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-white/40 px-2">
-              <span>Left ({layout.leftLetter})</span>
-              <span>{overWing ? 'Row · Over Wing' : 'Row · Clear View'}</span>
-              <span>Right ({layout.rightLetter})</span>
+            <div className="grid grid-cols-[1fr_42px_1fr] items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-white/40 px-1.5">
+              <div className="grid gap-1 text-center" style={{ gridTemplateColumns: `repeat(${layout.leftLetters.length}, minmax(0, 1fr))` }}>
+                {layout.leftLetters.map((l) => (
+                  <span key={l}>{l}</span>
+                ))}
+              </div>
+              <span className="text-center">Row</span>
+              <div className="grid gap-1 text-center" style={{ gridTemplateColumns: `repeat(${layout.rightLetters.length}, minmax(0, 1fr))` }}>
+                {layout.rightLetters.map((l) => (
+                  <span key={l}>{l}</span>
+                ))}
+              </div>
             </div>
+
+            {seatPosition !== 'window' && (
+              <div className="px-3 py-2 rounded-xl bg-white/[0.05] border border-white/12 text-[11px] text-white/75 leading-snug">
+                <span className="font-semibold text-white">{seatPositionLabel} seat logged:</span>{' '}
+                We&apos;ll save {seatCode} to your flight pass and still track sights on the {selectedSide.toLowerCase()} side.
+              </div>
+            )}
 
             {overWing && (
               <div className="px-3 py-2 rounded-xl bg-[#FF9F0A]/12 border border-[#FF9F0A]/30 text-[11px] text-[#FDE68A] leading-snug">
@@ -256,8 +328,8 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                 const isFirst = row <= layout.firstClassEnd;
                 const isWingRow = row >= layout.wingStart && row <= layout.wingEnd;
                 const isExitRow = row === layout.wingStart + 2 || row === layout.wingStart + 3;
-                const isLeftSelected = selectedSide === 'LEFT' && selectedRow === row;
-                const isRightSelected = selectedSide === 'RIGHT' && selectedRow === row;
+                const rowLeftLetters = isFirst ? layout.firstLeftLetters : layout.leftLetters;
+                const rowRightLetters = isFirst ? layout.firstRightLetters : layout.rightLetters;
 
                 return (
                   <React.Fragment key={row}>
@@ -269,88 +341,92 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                       </div>
                     )}
                     <div
-                      className={`grid grid-cols-[1fr_48px_1fr] items-center gap-2 px-1.5 py-0.5 rounded-xl relative ${
+                      className={`grid grid-cols-[1fr_42px_1fr] items-center gap-2 px-1.5 py-0.5 rounded-xl relative ${
                         isWingRow
                           ? 'bg-white/[0.03] border-x-2 border-x-white/25 border-y border-y-white/[0.04]'
                           : ''
                       }`}
                     >
-                      <div className="flex items-center justify-end gap-1">
-                        {isExitRow && (
-                          <span className="text-[8.5px] font-bold tracking-wider text-[#30D158] uppercase mr-0.5">
-                            EXIT
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedSide('LEFT');
-                            setSelectedRow(row);
-                          }}
-                          className={`h-9 flex-1 max-w-[82px] rounded-lg font-mono-tabular text-xs font-semibold flex items-center justify-center gap-1 transition ${
-                            isLeftSelected
-                              ? 'bg-[#0A84FF] text-white shadow-sm'
-                              : isExitRow
-                              ? 'bg-[#30D158]/14 border border-[#30D158]/30 text-[#86EFAC] hover:bg-[#30D158]/22'
-                              : isFirst
-                              ? 'bg-white/[0.09] text-white hover:bg-white/[0.16]'
-                              : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.12]'
-                          }`}
-                        >
-                          <Armchair className="w-3 h-3" />
-                          <span>
-                            {row}
-                            {layout.leftLetter}
-                          </span>
-                        </button>
-                        {!isFirst &&
-                          Array.from({ length: layout.middleSeatsPerSide }).map((_, idx) => (
-                            <div
-                              key={idx}
-                              className="w-5 h-7 rounded-md bg-white/[0.03] border border-white/[0.04] hidden sm:block"
-                            />
-                          ))}
+                      {/* Left side seats (Window + Middle + Aisle all clickable) */}
+                      <div
+                        className="grid gap-1"
+                        style={{ gridTemplateColumns: `repeat(${rowLeftLetters.length}, minmax(0, 1fr))` }}
+                      >
+                        {rowLeftLetters.map((l) => {
+                          const isWindow = l === rowLeftLetters[0];
+                          const isSelected = selectedRow === row && selectedLetter === l;
+                          return (
+                            <button
+                              key={l}
+                              type="button"
+                              onClick={() => handleSelectSpecificSeat(row, l, 'LEFT')}
+                              title={`Seat ${row}${l} (${isWindow ? 'Left Window' : l === rowLeftLetters[rowLeftLetters.length - 1] ? 'Left Aisle' : 'Left Middle'})`}
+                              className={`h-9 rounded-lg font-mono-tabular text-[11px] font-semibold flex items-center justify-center gap-0.5 transition active:scale-95 ${
+                                isSelected
+                                  ? 'bg-[#0A84FF] text-white shadow-sm ring-1 ring-white/30'
+                                  : isWindow
+                                  ? isExitRow
+                                    ? 'bg-[#30D158]/16 border border-[#30D158]/35 text-[#86EFAC] hover:bg-[#30D158]/24'
+                                    : isFirst
+                                    ? 'bg-white/[0.11] text-white hover:bg-white/[0.18]'
+                                    : 'bg-white/[0.07] text-slate-100 hover:bg-white/[0.14]'
+                                  : 'bg-white/[0.035] border border-white/[0.06] text-white/55 hover:bg-white/[0.1] hover:text-white'
+                              }`}
+                            >
+                              {isWindow && <Armchair className="w-2.5 h-2.5 shrink-0 hidden sm:inline" />}
+                              <span>
+                                {row}
+                                {l}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
 
-                      <div className="text-center font-mono-tabular text-[11px] text-white/50">
-                        {isWingRow ? `${row}·W` : row}
+                      {/* Center Row Number / Exit indicator */}
+                      <div className="text-center font-mono-tabular text-[10.5px] leading-tight">
+                        <div className="text-white/55">{isWingRow ? `${row}·W` : row}</div>
+                        {isExitRow && (
+                          <div className="text-[7.5px] font-bold tracking-wider text-[#30D158] uppercase">
+                            EXIT
+                          </div>
+                        )}
                       </div>
 
-                      <div className="flex items-center justify-start gap-1">
-                        {!isFirst &&
-                          Array.from({ length: layout.middleSeatsPerSide }).map((_, idx) => (
-                            <div
-                              key={idx}
-                              className="w-5 h-7 rounded-md bg-white/[0.03] border border-white/[0.04] hidden sm:block"
-                            />
-                          ))}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedSide('RIGHT');
-                            setSelectedRow(row);
-                          }}
-                          className={`h-9 flex-1 max-w-[82px] rounded-lg font-mono-tabular text-xs font-semibold flex items-center justify-center gap-1 transition ${
-                            isRightSelected
-                              ? 'bg-[#FF9F0A] text-black shadow-sm'
-                              : isExitRow
-                              ? 'bg-[#30D158]/14 border border-[#30D158]/30 text-[#86EFAC] hover:bg-[#30D158]/22'
-                              : isFirst
-                              ? 'bg-white/[0.09] text-white hover:bg-white/[0.16]'
-                              : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.12]'
-                          }`}
-                        >
-                          <span>
-                            {row}
-                            {layout.rightLetter}
-                          </span>
-                          <Armchair className="w-3 h-3" />
-                        </button>
-                        {isExitRow && (
-                          <span className="text-[8.5px] font-bold tracking-wider text-[#30D158] uppercase ml-0.5">
-                            EXIT
-                          </span>
-                        )}
+                      {/* Right side seats (Aisle + Middle + Window all clickable) */}
+                      <div
+                        className="grid gap-1"
+                        style={{ gridTemplateColumns: `repeat(${rowRightLetters.length}, minmax(0, 1fr))` }}
+                      >
+                        {rowRightLetters.map((l) => {
+                          const isWindow = l === rowRightLetters[rowRightLetters.length - 1];
+                          const isSelected = selectedRow === row && selectedLetter === l;
+                          return (
+                            <button
+                              key={l}
+                              type="button"
+                              onClick={() => handleSelectSpecificSeat(row, l, 'RIGHT')}
+                              title={`Seat ${row}${l} (${isWindow ? 'Right Window' : l === rowRightLetters[0] ? 'Right Aisle' : 'Right Middle'})`}
+                              className={`h-9 rounded-lg font-mono-tabular text-[11px] font-semibold flex items-center justify-center gap-0.5 transition active:scale-95 ${
+                                isSelected
+                                  ? 'bg-[#FF9F0A] text-black shadow-sm ring-1 ring-white/30'
+                                  : isWindow
+                                  ? isExitRow
+                                    ? 'bg-[#30D158]/16 border border-[#30D158]/35 text-[#86EFAC] hover:bg-[#30D158]/24'
+                                    : isFirst
+                                    ? 'bg-white/[0.11] text-white hover:bg-white/[0.18]'
+                                    : 'bg-white/[0.07] text-slate-100 hover:bg-white/[0.14]'
+                                  : 'bg-white/[0.035] border border-white/[0.06] text-white/55 hover:bg-white/[0.1] hover:text-white'
+                              }`}
+                            >
+                              <span>
+                                {row}
+                                {l}
+                              </span>
+                              {isWindow && <Armchair className="w-2.5 h-2.5 shrink-0 hidden sm:inline" />}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </React.Fragment>
@@ -369,7 +445,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
           >
             <Check className="w-4 h-4 stroke-[2.5]" />
             <span>
-              Confirm Seat {seatCode} ({selectedSide === 'LEFT' ? 'Left Window' : 'Right Window'})
+              Confirm Seat {seatCode} ({selectedSide === 'LEFT' ? 'Left' : 'Right'} {seatPositionLabel})
             </span>
           </button>
         </div>

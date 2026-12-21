@@ -1064,14 +1064,50 @@ export function buildRouteGuideFlight(params: {
     }${eastbound && northernHemisphere ? ', avoiding direct southern sun glare across the cabin.' : ', with cleaner sightlines from takeoff to approach.'}`;
   }
 
-  const leftRating =
-    recommendedSide === 'LEFT'
-      ? Number(Math.min(9.2, 7.8 + leftCount * 0.4).toFixed(1))
-      : Number(Math.max(6.4, 6.9 + leftCount * 0.25).toFixed(1));
-  const rightRating =
-    recommendedSide === 'RIGHT'
-      ? Number(Math.min(9.2, 7.8 + rightCount * 0.4).toFixed(1))
-      : Number(Math.max(6.4, 6.9 + rightCount * 0.25).toFixed(1));
+  const scoreSide = (side: 'LEFT' | 'RIGHT'): number => {
+    let pts = 3.2;
+    let cruiseCount = 0;
+    let termBonus = 0;
+    const oppSide = side === 'LEFT' ? 'RIGHT' : 'LEFT';
+    const oppCruiseCount = pois.filter(
+      (p) => p.side === oppSide && p.progressPct > 16 && p.progressPct < 84
+    ).length;
+
+    for (const p of pois) {
+      const isTerm = p.progressPct <= 16 || p.progressPct >= 84;
+      const catW =
+        p.category === 'Volcano' || p.category === 'Glacier' || p.category === 'Canyon'
+          ? 1.4
+          : p.category === 'Mountain' || p.category === 'Coastline' || p.category === 'Island'
+          ? 1.2
+          : 0.95;
+      const proxW = p.distanceNm <= 8 ? 1.05 : p.distanceNm <= 14 ? 0.85 : 0.68;
+      if (p.side === side) {
+        if (isTerm) termBonus = Math.min(1.5, termBonus + Math.min(0.8, catW * proxW * 0.68));
+        else {
+          cruiseCount += 1;
+          pts += catW * proxW;
+        }
+      } else if (p.side === 'BOTH') {
+        pts += isTerm ? 0.35 : catW * proxW * 0.35;
+        if (!isTerm) cruiseCount += 0.5;
+      }
+    }
+    pts += termBonus;
+    if (cruiseCount === 0) pts -= 0.65;
+    if (cruiseCount <= 1 && oppCruiseCount >= 3) pts -= 0.55;
+    if (northernHemisphere && westbound && side === 'RIGHT') pts += 0.35;
+    if (northernHemisphere && eastbound && side === 'LEFT') pts += 0.35;
+    return Number(Math.max(2.8, Math.min(9.7, pts)).toFixed(1));
+  };
+
+  let leftRating = scoreSide('LEFT');
+  let rightRating = scoreSide('RIGHT');
+  if (leftRating === rightRating) {
+    if (recommendedSide === 'LEFT') leftRating = Number(Math.min(9.7, leftRating + 0.3).toFixed(1));
+    else rightRating = Number(Math.min(9.7, rightRating + 0.3).toFixed(1));
+  }
+  recommendedSide = leftRating >= rightRating ? 'LEFT' : 'RIGHT';
 
   const shorten = (p: ScenicPOI) => p.name.split(/\s*[&–—,]\s*/)[0].trim();
   const joinNice = (arr: string[]) =>

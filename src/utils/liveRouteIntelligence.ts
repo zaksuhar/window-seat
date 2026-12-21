@@ -457,8 +457,17 @@ export function optimizeFlightOverviewLive(
   aurora: AuroraForecast | null
 ): RouteOverview {
   const glare = computeRouteSunGlare(flight);
-  let leftPoints = 5.4;
-  let rightPoints = 5.4;
+
+  // Calibrated 2.8–9.8 Scenic Rating Engine:
+  // Separates brief climb/approach glimpses from sustained mid-flight cruise scenery,
+  // penalizes open-ocean / empty-cruise sides, and factors distance, live clouds & glare.
+  let leftPoints = 3.2;
+  let rightPoints = 3.2;
+
+  let leftCruiseCount = 0;
+  let rightCruiseCount = 0;
+  let leftTerminalBonus = 0;
+  let rightTerminalBonus = 0;
 
   const leftHighlights: string[] = [];
   const rightHighlights: string[] = [];
@@ -466,46 +475,79 @@ export function optimizeFlightOverviewLive(
 
   for (const poi of pois) {
     const vis = evaluatePoiVisibility(flight, poi, weather, 'auto', 'auto');
-    const baseWeight =
+    const isTerminal = poi.progressPct <= 16 || poi.progressPct >= 84;
+    const categoryWeight =
       poi.category === 'Volcano' || poi.category === 'Glacier' || poi.category === 'Canyon'
-        ? 1.5
-        : poi.category === 'Mountain' || poi.category === 'Coastline' || poi.category === 'Monument'
-        ? 1.25
-        : 1.0;
+        ? 1.4
+        : poi.category === 'Mountain' || poi.category === 'Coastline' || poi.category === 'Island'
+        ? 1.2
+        : 0.95;
 
-    // Live visibility multiplier: clear skies & waterfall rain boost score; heavy cloud/night dims it
+    // Close-range sights fill the window; distant islands (>12nm) contribute less
+    const proximityMultiplier =
+      poi.distanceNm <= 8 ? 1.08 : poi.distanceNm <= 14 ? 0.86 : 0.68;
+
     const visMultiplier =
       vis.status === 'prime'
-        ? 1.25
+        ? 1.05
         : vis.status === 'fair'
-        ? 0.9
-        : 0.38;
+        ? 0.78
+        : 0.4;
 
-    const effective = baseWeight * visMultiplier;
+    const rawEffective = categoryWeight * proximityMultiplier * visMultiplier;
 
-    if (!topPoi || effective > topPoi.weight) {
-      topPoi = { poi, weight: effective };
+    if (!topPoi || rawEffective > topPoi.weight) {
+      topPoi = { poi, weight: rawEffective };
     }
 
     if (poi.side === 'LEFT') {
-      leftPoints += effective;
+      if (isTerminal) {
+        const add = Math.min(0.82, rawEffective * 0.68);
+        leftTerminalBonus = Math.min(1.55, leftTerminalBonus + add);
+      } else {
+        leftCruiseCount += 1;
+        leftPoints += rawEffective;
+      }
       if (leftHighlights.length < 3) leftHighlights.push(poi.name);
     } else if (poi.side === 'RIGHT') {
-      rightPoints += effective;
+      if (isTerminal) {
+        const add = Math.min(0.82, rawEffective * 0.68);
+        rightTerminalBonus = Math.min(1.55, rightTerminalBonus + add);
+      } else {
+        rightCruiseCount += 1;
+        rightPoints += rawEffective;
+      }
       if (rightHighlights.length < 3) rightHighlights.push(poi.name);
     } else {
-      leftPoints += effective * 0.45;
-      rightPoints += effective * 0.45;
+      // 'BOTH' sights (e.g. open channel crossing) add a modest shared lift
+      const shared = isTerminal ? 0.35 : rawEffective * 0.35;
+      leftPoints += shared;
+      rightPoints += shared;
+      if (!isTerminal) {
+        leftCruiseCount += 0.5;
+        rightCruiseCount += 0.5;
+      }
     }
   }
 
-  // Sun glare comfort factor (harsh direct glare gently penalizes that cabin side)
+  leftPoints += leftTerminalBonus;
+  rightPoints += rightTerminalBonus;
+
+  // Open-ocean / empty-cruise realism penalty:
+  // If one side only sees brief takeoff/landing over open water while the other side
+  // tracks a full mountain/island chain, reflect that gap honestly!
+  if (leftCruiseCount === 0) leftPoints -= 0.65;
+  if (rightCruiseCount === 0) rightPoints -= 0.65;
+  if (leftCruiseCount <= 1 && rightCruiseCount >= 3) leftPoints -= 0.55;
+  if (rightCruiseCount <= 1 && leftCruiseCount >= 3) rightPoints -= 0.55;
+
+  // Sun glare comfort & front-lit vivid photography physics
   if (!glare.isFullNight) {
     if (glare.leftSunPct >= 65 && glare.rightSunPct <= 40) {
-      leftPoints -= 0.7;
+      leftPoints -= 0.5;
       rightPoints += 0.4;
     } else if (glare.rightSunPct >= 65 && glare.leftSunPct <= 40) {
-      rightPoints -= 0.7;
+      rightPoints -= 0.5;
       leftPoints += 0.4;
     }
   }
@@ -515,8 +557,8 @@ export function optimizeFlightOverviewLive(
     !glare.isFullNight &&
     /sunrise|sunset|golden/i.test(glare.solarEventLabel);
   if (hasSolarEvent) {
-    if (glare.sunSide === 'LEFT') leftPoints += 0.65;
-    else rightPoints += 0.65;
+    if (glare.sunSide === 'LEFT') leftPoints += 0.6;
+    else rightPoints += 0.6;
   }
 
   // High-latitude night aurora bonus (poleward window side)
@@ -536,11 +578,11 @@ export function optimizeFlightOverviewLive(
 
   const hasLiveAurora = Boolean(aurora && aurora.kpIndex >= 3.5 && maxLat >= 46 && glare.isFullNight);
   if (hasLiveAurora) {
-    if (polewardSide === 'LEFT') leftPoints += 1.1;
-    else rightPoints += 1.1;
+    if (polewardSide === 'LEFT') leftPoints += 1.0;
+    else rightPoints += 1.0;
   }
 
-  const clampRating = (v: number) => Number(Math.max(4.8, Math.min(9.8, v)).toFixed(1));
+  const clampRating = (v: number) => Number(Math.max(2.8, Math.min(9.8, v)).toFixed(1));
   let leftRating = clampRating(leftPoints);
   let rightRating = clampRating(rightPoints);
 
