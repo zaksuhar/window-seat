@@ -122,6 +122,12 @@ interface ScenicToast {
   actionUrl?: string;
 }
 
+// Position the plane JUST BEFORE a landmark so you see it coming into view out the window (never already past it!)
+function getLeadProgressForPoi(poiProgressPct: number): number {
+  const leadOffset = poiProgressPct <= 8 ? 1.5 : 3.5;
+  return Math.max(0.5, Number((poiProgressPct - leadOffset).toFixed(1)));
+}
+
 function pickUpcomingFlight(list: FlightRecord[]): FlightRecord | null {
   if (list.length === 0) return null;
   const sorted = sortUpcomingFlights(list);
@@ -784,29 +790,33 @@ export default function App() {
     triggeredPoisRef.current.clear();
   };
 
-  // Auto-pop floating POI card + auto-pan camera to that POI's window during playback,
-  // then smoothly return to CHASE between landmarks!
+  // Auto-pop floating POI card + auto-pan camera JUST BEFORE the plane reaches each landmark,
+  // then smoothly return to CHASE as soon as the plane passes it!
   useEffect(() => {
     if (!isSimulating || !activeFlight || activeTab !== 'detail') return;
     if (Date.now() < manualPoiLockUntilRef.current) return;
-    let closest: ScenicPOI | null = null;
-    let bestDist = 4.5;
+    let upcoming: ScenicPOI | null = null;
+    let bestScore = Infinity;
     for (const p of activeFlight.pois) {
-      const d = Math.abs(flightProgressPct - p.progressPct);
-      if (d <= bestDist) {
-        bestDist = d;
-        closest = p;
+      // aheadPct > 0 means the landmark is still AHEAD of the plane; allow tiny -1.2% grace while abeam
+      const aheadPct = p.progressPct - flightProgressPct;
+      if (aheadPct >= -1.2 && aheadPct <= 6.0) {
+        const score = aheadPct >= 0 ? aheadPct : Math.abs(aheadPct) + 6.5;
+        if (score < bestScore) {
+          bestScore = score;
+          upcoming = p;
+        }
       }
     }
-    if (closest) {
-      if (closest.id !== selectedPoiId) {
-        setSelectedPoiId(closest.id);
+    if (upcoming) {
+      if (upcoming.id !== selectedPoiId) {
+        setSelectedPoiId(upcoming.id);
       }
       if (!userManualCamRef.current) {
         const targetSide: Camera3DMode =
-          closest.side === 'LEFT'
+          upcoming.side === 'LEFT'
             ? 'LEFT'
-            : closest.side === 'RIGHT'
+            : upcoming.side === 'RIGHT'
             ? 'RIGHT'
             : activeFlight.seat?.confirmedBeforeTakeoff
             ? activeFlight.seat.side
@@ -816,9 +826,10 @@ export default function App() {
         }
       }
     } else if (selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__') {
-      // Once cleanly past the active POI (> 5.5% away), hide card and smoothly return to CHASE
+      // Once cleanly past the active POI (> 1.5% past abeam), hide card and smoothly return to CHASE
       const currentPoi = activeFlight.pois.find((p) => p.id === selectedPoiId);
-      if (!currentPoi || Math.abs(flightProgressPct - currentPoi.progressPct) > 5.5) {
+      const aheadPct = currentPoi ? currentPoi.progressPct - flightProgressPct : -99;
+      if (!currentPoi || aheadPct < -1.5 || aheadPct > 6.5) {
         setSelectedPoiId(null);
         if (!userManualCamRef.current && (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT')) {
           setWindowViewSide('CHASE');
@@ -868,8 +879,11 @@ export default function App() {
           setFlightProgressPct(0);
           triggeredPoisRef.current.clear();
         }
-        // Check if we're starting right near a landmark (within 6%); otherwise begin cleanly in CHASE
-        const nearPoi = activeFlight.pois.find((p) => Math.abs(p.progressPct - startPct) <= 6);
+        // Check if a landmark is just ahead (within 6% ahead of plane); otherwise begin cleanly in CHASE
+        const nearPoi = activeFlight.pois.find((p) => {
+          const aheadPct = p.progressPct - startPct;
+          return aheadPct >= -1.0 && aheadPct <= 6.0;
+        });
         if (nearPoi) {
           setSelectedPoiId(nearPoi.id);
           setWindowViewSide(
@@ -1396,7 +1410,7 @@ export default function App() {
                   setSelectedExplorePoi(null);
                   setSelectedPoiId(scenicToast.poiId);
                   if (targetPoi) {
-                    setFlightProgressPct(targetPoi.progressPct);
+                    setFlightProgressPct(getLeadProgressForPoi(targetPoi.progressPct));
                     if (
                       (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') &&
                       (targetPoi.side === 'LEFT' || targetPoi.side === 'RIGHT')
@@ -1646,7 +1660,7 @@ export default function App() {
                     setFollowPlane(false);
                     setSelectedPoiId(poi.id);
                     if (windowViewSide) {
-                      setFlightProgressPct(poi.progressPct);
+                      setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
                       if (poi.side === 'LEFT' || poi.side === 'RIGHT') {
                         setWindowViewSide(poi.side);
                       }
@@ -1858,7 +1872,7 @@ export default function App() {
               (poi.side === 'LEFT' || poi.side === 'RIGHT')
             ) {
               setWindowViewSide(poi.side);
-              setFlightProgressPct(poi.progressPct);
+              setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
             }
           }}
           onSelectFlight={(f) => {
@@ -2381,7 +2395,7 @@ export default function App() {
               } else {
                 const targetPoi = activeFlight.pois.find((p) => p.id === nextId);
                 if (targetPoi) {
-                  setFlightProgressPct(targetPoi.progressPct);
+                  setFlightProgressPct(getLeadProgressForPoi(targetPoi.progressPct));
                   setWindowViewSide(
                     targetPoi.side === 'LEFT'
                       ? 'LEFT'

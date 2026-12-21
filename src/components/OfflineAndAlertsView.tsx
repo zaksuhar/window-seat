@@ -409,12 +409,12 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
 
             <div className="flex items-center justify-between gap-3 py-1">
               <span className="text-xs text-slate-200">
-                T-30min offline map cache reminder before boarding
+                Reminder to load flight path before takeoff (T-30m)
               </span>
               <IOSToggle
                 checked={notifSettings.offlineCacheReminder ?? true}
                 onChange={(v) => onUpdateNotifSettings({ ...notifSettings, offlineCacheReminder: v })}
-                label="T-30min offline map cache reminder before boarding"
+                label="Reminder to load flight path before takeoff"
               />
             </div>
 

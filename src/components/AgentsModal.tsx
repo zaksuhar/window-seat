@@ -97,18 +97,23 @@ const AGENT_OPTIONS: AgentOption[] = [
     id: 'muse',
     name: 'Muse',
     url: 'https://muse.ai',
-    accent: 'from-[#38BDF8]/20 to-[#818CF8]/15',
+    accent: 'from-[#0055FF]/25 to-[#0088FF]/10',
     renderIcon: () => (
       <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
-        <rect x="2.5" y="4.5" width="19" height="15" rx="4" stroke="#38BDF8" strokeWidth="1.9" />
+        <defs>
+          <linearGradient id="wsMuseBlue" x1="2" y1="6" x2="22" y2="18" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#0044EE" />
+            <stop offset="55%" stopColor="#0066FF" />
+            <stop offset="100%" stopColor="#0A84FF" />
+          </linearGradient>
+        </defs>
         <path
-          d="M7 15V9l3 3.8L13 9v6"
-          stroke="#FFFFFF"
-          strokeWidth="1.9"
+          d="M3.2 11.4C4.7 8.4 6.1 6.3 6.9 6.5C7.6 6.7 6.3 16.5 6.8 16.9C7.4 17.3 10.7 7.6 11.6 7.8C12.4 8.0 11.3 16.7 11.9 17.0C12.6 17.4 15.8 9.2 16.7 9.4C17.5 9.6 16.5 16.9 17.2 17.1C18.0 17.3 19.6 14.2 20.8 12.6"
+          stroke="url(#wsMuseBlue)"
+          strokeWidth="2.45"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <circle cx="17" cy="10" r="1.4" fill="#818CF8" />
       </svg>
     ),
   },
@@ -152,14 +157,8 @@ const AGENT_OPTIONS: AgentOption[] = [
   },
 ];
 
-const AGENT_PROMPT_TEXT = `Whenever I search for a flight or have one booked, check WindowSeat (https://zaksuhar.github.io/window-seat/?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) for that route's flight pass and pull the LEFT vs. RIGHT window seat ratings for both Sleep (shade/low glare) and Sights (landmarks, sunrise/sunset, golden hour).
-
-Proactive Email & Calendar Check:
-• When a flight is booked or detected in my email/calendar, extract the flight number, origin, destination, departure date/time, and my current seat assignment.
-• 48 hours before departure, proactively notify me with:
-  1. Seat Recommendation: Left vs. Right rating for Sleep and Sights, and whether I should switch seats before check-in opens (account for widebody seat letters like A/K when applicable).
-  2. Window Preview: A concise timeline of the top landmarks, sunrise/sunset/moon events, and glare windows to watch for from my side of the plane.
-  3. Direct Link: A link back to the flight in WindowSeat (https://zaksuhar.github.io/window-seat/?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) so I can open the offline pass before boarding.`;
+const AGENT_PROMPT_TEXT =
+  "Before every flight, check WindowSeat (https://zaksuhar.github.io/window-seat/?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) and pull the LEFT (A) vs. RIGHT (F/K) ratings for both Sights (best route views) and Sleep (shade and low glare for that date, time, and direction). For flights I'm searching, recommend the best side and seat to book before I buy; for flights I've booked, check my email and calendar and proactively send one short briefing per flight leading with the verdict (LEFT or RIGHT, sleep or sights, and whether to move)—naming the better seat and why if I'm on the wrong side, or giving a chronological window-sights preview with rough timing and a WindowSeat link if my seat is already right.";
 
 async function copyTextSafe(text: string): Promise<boolean> {
   try {
