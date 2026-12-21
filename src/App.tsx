@@ -1717,6 +1717,7 @@ export default function App() {
                   onSelectFlight={handleSelectFlight}
                   onSelectPastFlight={handleSelectPastFlight}
                   onOpenAddFlight={openSearch}
+                  onOpenAgents={() => setShowAgentsModal(true)}
                   onSelectSampleRoute={(origin, dest) => {
                     const sample = buildRouteGuideFlight({
                       originQuery: origin,
@@ -1746,8 +1747,14 @@ export default function App() {
 
       {/* Interactive Offline Globe & Map */}
       <main className="order-1 lg:order-2 flex-1 h-full relative min-w-0">
-        {/* Dedicated Floating Top Map Search Bar (AirTraffic / FlightDeck Style + Paste-Anything Smart Box) */}
-        {!isFullMobileSheet && !windowViewSide && activeTab === 'flights' && (
+        {/* Dedicated Floating Top Map Search Bar (never stacks over Airport, Discovery, Nearby Plane, or POI cards) */}
+        {!isFullMobileSheet &&
+          !windowViewSide &&
+          activeTab === 'flights' &&
+          !selectedAirport &&
+          !selectedExplorePoi &&
+          !selectedNearbyPlane &&
+          !selectedPoiId && (
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -2725,6 +2732,10 @@ export default function App() {
           onExploreRoute={() => {
             setShowOnboarding(false);
             openSearch();
+          }}
+          onAddToAgent={() => {
+            setShowOnboarding(false);
+            setShowAgentsModal(true);
           }}
           onSelectSampleRoute={(origin, dest) => {
             setShowOnboarding(false);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, Eye, Bell, X } from 'lucide-react';
+import { Search, Eye, Bell, Bot, X } from 'lucide-react';
 import { WindowSeatLogo } from './WindowSeatLogo';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
@@ -27,6 +27,7 @@ export const ONBOARDING_SAMPLE_ROUTES = [
 interface OnboardingExperienceProps {
   mode: 'inline' | 'modal';
   onExploreRoute: () => void;
+  onAddToAgent: () => void;
   onSelectSampleRoute: (origin: string, dest: string) => void;
   onSignInWithGoogle: () => void;
   isConnectingGoogle?: boolean;
@@ -36,6 +37,7 @@ interface OnboardingExperienceProps {
 export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
   mode,
   onExploreRoute,
+  onAddToAgent,
   onSelectSampleRoute,
   onSignInWithGoogle,
   isConnectingGoogle = false,
@@ -117,7 +119,7 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
         </div>
       </div>
 
-      {/* Primary Action Buttons: Explore a Route + Sign in with Google */}
+      {/* Primary Action Buttons: Explore a Route + Add to your agent + Sign in with Google */}
       <div className="space-y-2 pt-1">
         <button
           type="button"
@@ -126,6 +128,15 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
         >
           <Search className="w-4 h-4" />
           <span>Explore a Route</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onAddToAgent}
+          className="w-full min-h-[44px] px-5 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-[13.5px] font-bold flex items-center justify-center gap-2 transition"
+        >
+          <Bot className="w-4 h-4" />
+          <span>Add to your agent</span>
         </button>
 
         <GoogleSignInButton
