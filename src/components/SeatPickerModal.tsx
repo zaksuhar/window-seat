@@ -123,24 +123,46 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
       >
         <div className="sm:hidden w-10 h-1 bg-[#3A3A3C] rounded-full mx-auto mt-3" />
 
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-white/[0.08]">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-[#8E8E93] truncate">
-              {hasRealFlightNumber(flight)
-                ? `${getFlightPrimaryTitle(flight)} · ${flight.origin.iata} → ${flight.destination.iata}`
-                : `${flight.origin.city} → ${flight.destination.city} (${flight.origin.iata} → ${flight.destination.iata})`}
-            </p>
-            <h2 className="text-lg font-bold text-white mt-0.5">Choose Window Seat</h2>
+        {/* Airline-Grade Header (Route Pill + Active Seat Chip) */}
+        <div className="px-5 pt-4 pb-3 border-b border-white/[0.08] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-white tracking-tight">Choose Window Seat</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close seat selector"
+              className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.17] active:scale-95 flex items-center justify-center text-white transition shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close seat selector"
-            className="w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white transition shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="rounded-2xl bg-white/[0.05] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`px-2.5 py-1 rounded-xl font-mono-tabular text-xs font-bold shrink-0 ${
+                  selectedSide === 'LEFT'
+                    ? 'bg-[#0A84FF] text-white'
+                    : 'bg-[#FF9F0A] text-black'
+                }`}
+              >
+                {seatCode}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white truncate">
+                  {flight.origin.iata} → {flight.destination.iata}
+                  <span className="text-white/50 font-normal ml-1.5">
+                    · {Math.floor(flight.durationMinutes / 60) > 0 ? `${Math.floor(flight.durationMinutes / 60)}h ` : ''}{flight.durationMinutes % 60}m
+                  </span>
+                </div>
+                <div className="text-[11px] text-white/55 truncate">
+                  {selectedSide === 'LEFT' ? 'Left Window' : 'Right Window'} · {overWing ? 'Over Wing' : 'Clear View'}
+                </div>
+              </div>
+            </div>
+            <span className="text-[10.5px] font-semibold text-white/60 font-mono-tabular shrink-0">
+              {hasRealFlightNumber(flight) ? getFlightPrimaryTitle(flight) : flight.aircraftCode}
+            </span>
+          </div>
         </div>
 
         {/* Scrollable body */}
@@ -233,6 +255,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
               {rows.map((row) => {
                 const isFirst = row <= layout.firstClassEnd;
                 const isWingRow = row >= layout.wingStart && row <= layout.wingEnd;
+                const isExitRow = row === layout.wingStart + 2 || row === layout.wingStart + 3;
                 const isLeftSelected = selectedSide === 'LEFT' && selectedRow === row;
                 const isRightSelected = selectedSide === 'RIGHT' && selectedRow === row;
 
@@ -246,11 +269,18 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                       </div>
                     )}
                     <div
-                      className={`grid grid-cols-[1fr_48px_1fr] items-center gap-2 px-1.5 py-0.5 rounded-xl ${
-                        isWingRow ? 'bg-white/[0.03] border border-white/[0.04]' : ''
+                      className={`grid grid-cols-[1fr_48px_1fr] items-center gap-2 px-1.5 py-0.5 rounded-xl relative ${
+                        isWingRow
+                          ? 'bg-white/[0.03] border-x-2 border-x-white/25 border-y border-y-white/[0.04]'
+                          : ''
                       }`}
                     >
                       <div className="flex items-center justify-end gap-1">
+                        {isExitRow && (
+                          <span className="text-[8.5px] font-bold tracking-wider text-[#30D158] uppercase mr-0.5">
+                            EXIT
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -260,6 +290,8 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                           className={`h-9 flex-1 max-w-[82px] rounded-lg font-mono-tabular text-xs font-semibold flex items-center justify-center gap-1 transition ${
                             isLeftSelected
                               ? 'bg-[#0A84FF] text-white shadow-sm'
+                              : isExitRow
+                              ? 'bg-[#30D158]/14 border border-[#30D158]/30 text-[#86EFAC] hover:bg-[#30D158]/22'
                               : isFirst
                               ? 'bg-white/[0.09] text-white hover:bg-white/[0.16]'
                               : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.12]'
@@ -300,7 +332,9 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                           }}
                           className={`h-9 flex-1 max-w-[82px] rounded-lg font-mono-tabular text-xs font-semibold flex items-center justify-center gap-1 transition ${
                             isRightSelected
-                              ? 'bg-[#0A84FF] text-white shadow-sm'
+                              ? 'bg-[#FF9F0A] text-black shadow-sm'
+                              : isExitRow
+                              ? 'bg-[#30D158]/14 border border-[#30D158]/30 text-[#86EFAC] hover:bg-[#30D158]/22'
                               : isFirst
                               ? 'bg-white/[0.09] text-white hover:bg-white/[0.16]'
                               : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.12]'
@@ -312,6 +346,11 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                           </span>
                           <Armchair className="w-3 h-3" />
                         </button>
+                        {isExitRow && (
+                          <span className="text-[8.5px] font-bold tracking-wider text-[#30D158] uppercase ml-0.5">
+                            EXIT
+                          </span>
+                        )}
                       </div>
                     </div>
                   </React.Fragment>

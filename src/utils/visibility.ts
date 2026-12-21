@@ -13,6 +13,10 @@ import {
 
 export interface WeatherSnapshot {
   cloudCoverPct: number;
+  cloudLowPct?: number;
+  cloudMidPct?: number;
+  cloudHighPct?: number;
+  cloudDeckNote?: string;
   visibilityMeters: number;
   recentRainMm: number;
   source: 'open-meteo' | 'offline-fallback' | 'preview';
@@ -407,6 +411,9 @@ function writeWeatherToStorage(routeKey: string, report: RouteWeatherReport): vo
 interface OpenMeteoPointPayload {
   current?: {
     cloud_cover?: number;
+    cloud_cover_low?: number;
+    cloud_cover_mid?: number;
+    cloud_cover_high?: number;
     visibility?: number;
     precipitation?: number;
     rain?: number;
@@ -418,11 +425,30 @@ interface OpenMeteoPointPayload {
 
 function parseOpenMeteoSnapshot(item: OpenMeteoPointPayload | undefined): WeatherSnapshot {
   const cloud = Number(item?.current?.cloud_cover ?? 25);
+  const low = Number(item?.current?.cloud_cover_low ?? Math.round(cloud * 0.45));
+  const mid = Number(item?.current?.cloud_cover_mid ?? Math.round(cloud * 0.35));
+  const high = Number(item?.current?.cloud_cover_high ?? Math.round(cloud * 0.25));
   const vis = Number(item?.current?.visibility ?? 18000);
   const currentPrecip = Number(item?.current?.rain ?? item?.current?.precipitation ?? 0);
   const dailyPrecip = Number(item?.daily?.precipitation_sum?.[0] ?? 0);
+
+  let cloudDeckNote = 'Clear air column';
+  if (low >= 60 && mid < 35 && high < 35) {
+    cloudDeckNote = 'Low stratus · clear above 6k ft';
+  } else if (high >= 60 && low < 30) {
+    cloudDeckNote = 'High cirrus · ground clear';
+  } else if (mid >= 55) {
+    cloudDeckNote = 'Mid-level deck (~14k ft)';
+  } else if (cloud <= 25) {
+    cloudDeckNote = 'Clear air · crisp relief';
+  }
+
   return {
     cloudCoverPct: Number.isFinite(cloud) ? Math.max(0, Math.min(100, cloud)) : 25,
+    cloudLowPct: Number.isFinite(low) ? Math.max(0, Math.min(100, low)) : undefined,
+    cloudMidPct: Number.isFinite(mid) ? Math.max(0, Math.min(100, mid)) : undefined,
+    cloudHighPct: Number.isFinite(high) ? Math.max(0, Math.min(100, high)) : undefined,
+    cloudDeckNote,
     visibilityMeters: Number.isFinite(vis) ? Math.max(200, vis) : 18000,
     recentRainMm: Math.max(
       Number.isFinite(currentPrecip) ? currentPrecip : 0,
@@ -461,7 +487,7 @@ export async function fetchRouteWeather(
   const timer = window.setTimeout(() => controller.abort(), 4500);
 
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=cloud_cover,visibility,precipitation,rain&daily=precipitation_sum&forecast_days=1&timezone=auto`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,precipitation,rain&daily=precipitation_sum&forecast_days=1&timezone=auto`;
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) {
       return buildOfflineFallbackWeather(flight);

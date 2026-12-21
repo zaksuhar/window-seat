@@ -1,9 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bot, Check, Copy, ExternalLink, X } from 'lucide-react';
-import type { FlightRecord } from '../types/flight';
 
 interface AgentsModalProps {
-  activeFlight: FlightRecord | null;
   onClose: () => void;
 }
 
@@ -11,34 +9,29 @@ interface AgentOption {
   id: string;
   name: string;
   url: string;
+  accent: string;
   renderIcon: () => React.ReactNode;
 }
 
 const AGENT_OPTIONS: AgentOption[] = [
   {
-    id: 'muse',
-    name: 'Muse',
-    url: 'https://muse.ai',
+    id: 'gemini',
+    name: 'Gemini',
+    url: 'https://gemini.google.com/app',
+    accent: 'from-[#4285F4]/20 to-[#9B72CB]/20',
     renderIcon: () => (
       <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="wsGeminiGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#4285F4" />
+            <stop offset="50%" stopColor="#9B72CB" />
+            <stop offset="100%" stopColor="#D96570" />
+          </linearGradient>
+        </defs>
         <path
-          d="M4 18V6l5.2 6.8L14.4 6v12"
-          stroke="currentColor"
-          strokeWidth="2.1"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          d="M12 1.5C12.7 7.1 16.9 11.3 22.5 12C16.9 12.7 12.7 16.9 12 22.5C11.3 16.9 7.1 12.7 1.5 12C7.1 11.3 11.3 7.1 12 1.5Z"
+          fill="url(#wsGeminiGrad)"
         />
-        <circle cx="19" cy="7.5" r="2.2" fill="#38BDF8" />
-      </svg>
-    ),
-  },
-  {
-    id: 'gemini',
-    name: 'Gemini Agent',
-    url: 'https://gemini.google.com/app',
-    renderIcon: () => (
-      <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor" aria-hidden="true">
-        <path d="M12 2c.6 5.1 4.9 9.4 10 10-5.1.6-9.4 4.9-10 10-.6-5.1-4.9-9.4-10-10 5.1-.6 9.4-4.9 10-10Z" />
       </svg>
     ),
   },
@@ -46,10 +39,10 @@ const AGENT_OPTIONS: AgentOption[] = [
     id: 'chatgpt',
     name: 'ChatGPT',
     url: 'https://chatgpt.com',
+    accent: 'from-[#10A37F]/20 to-[#10A37F]/5',
     renderIcon: () => (
-      <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
-        <circle cx="12" cy="12" r="3.2" />
-        <path d="M12 3.2a4.4 4.4 0 0 1 4.1 6M19.6 7.6a4.4 4.4 0 0 1-3.1 6.6M19.6 16.4a4.4 4.4 0 0 1-7.2.6M12 20.8a4.4 4.4 0 0 1-4.1-6M4.4 16.4a4.4 4.4 0 0 1 3.1-6.6M4.4 7.6a4.4 4.4 0 0 1 7.2-.6" strokeLinecap="round" />
+      <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="currentColor" aria-hidden="true">
+        <path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023l-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z" />
       </svg>
     ),
   },
@@ -57,27 +50,110 @@ const AGENT_OPTIONS: AgentOption[] = [
     id: 'claude',
     name: 'Claude',
     url: 'https://claude.ai/new',
+    accent: 'from-[#D97757]/25 to-[#D97757]/5',
     renderIcon: () => (
-      <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-        <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" />
+      <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#D97757]" fill="currentColor" aria-hidden="true">
+        <path d="M12 2.2l1.35 6.85 5.45-4.3-3.15 6.2 6.85 1.05-6.85 1.05 3.15 6.2-5.45-4.3L12 21.8l-1.35-6.85-5.45 4.3 3.15-6.2L1.5 12l6.85-1.05-3.15-6.2 5.45 4.3L12 2.2z" />
+      </svg>
+    ),
+  },
+  {
+    id: 'perplexity',
+    name: 'Perplexity',
+    url: 'https://www.perplexity.ai',
+    accent: 'from-[#20B8CD]/25 to-[#20B8CD]/5',
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#20B8CD]" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 2v20" />
+        <path d="M12 8L6 3.5V10H3.5v8.5H8V14l4-3.5" />
+        <path d="M12 8l6-4.5V10h2.5v8.5H16V14l-4-3.5" />
+        <path d="M8 18.5v2.5l4-3.5 4 3.5v-2.5" />
       </svg>
     ),
   },
   {
     id: 'grok',
-    name: 'Grok Bot',
+    name: 'Grok',
     url: 'https://grok.com',
+    accent: 'from-white/15 to-white/5',
     renderIcon: () => (
-      <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="8" />
-        <path d="M8.5 15.5 16.5 7.5" />
+      <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" aria-hidden="true">
+        <path
+          d="M17.8 6.2A8.5 8.5 0 1 0 20.5 12c0-1.2-.25-2.35-.7-3.4"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+        />
+        <path
+          d="M6.5 17.5L19.5 4.5"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+  {
+    id: 'muse',
+    name: 'Muse',
+    url: 'https://muse.ai',
+    accent: 'from-[#38BDF8]/20 to-[#818CF8]/15',
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
+        <rect x="2.5" y="4.5" width="19" height="15" rx="4" stroke="#38BDF8" strokeWidth="1.9" />
+        <path
+          d="M7 15V9l3 3.8L13 9v6"
+          stroke="#FFFFFF"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx="17" cy="10" r="1.4" fill="#818CF8" />
+      </svg>
+    ),
+  },
+  {
+    id: 'instinct',
+    name: 'Instinct',
+    url: 'https://instinct.ai',
+    accent: 'from-[#FACC15]/20 to-[#FF9F0A]/10',
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#FACC15]" fill="none" aria-hidden="true">
+        <path
+          d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z"
+          fill="currentColor"
+        />
+      </svg>
+    ),
+  },
+  {
+    id: 'lindy',
+    name: 'Lindy',
+    url: 'https://chat.lindy.ai',
+    accent: 'from-[#A78BFA]/25 to-[#F472B6]/10',
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="wsLindyGrad" x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#A78BFA" />
+            <stop offset="100%" stopColor="#F472B6" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M7 4.5v13a2 2 0 0 0 2 2h8.5"
+          stroke="url(#wsLindyGrad)"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx="16.5" cy="7.5" r="2.6" fill="url(#wsLindyGrad)" />
       </svg>
     ),
   },
 ];
 
-const BASE_AGENT_PROMPT =
-  "Before every single flight, be sure to check WindowSeat for a flight pass on the best side of the plane to sleep on (shade/low glare) and for the best sights. Pull the rating for the LEFT (A) vs. RIGHT (F) side and base your recommendation on that for any flights I'm searching for or already have booked.";
+const AGENT_PROMPT_TEXT =
+  "Before every single flight, be sure to check WindowSeat for a flight pass on the best side of the plane to sleep on (shade/low glare) and for the best sights. Pull the rating for the LEFT (A) vs. RIGHT (F) side and base your recommendation on that for any flights I'm searching for or already have booked. Before every flight, check my email and calendar and proactively tell me about either rebooking seats or a preview of all the sights to look out for before my flight.";
 
 async function copyTextSafe(text: string): Promise<boolean> {
   try {
@@ -103,7 +179,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
   }
 }
 
-export const AgentsModal: React.FC<AgentsModalProps> = ({ activeFlight, onClose }) => {
+export const AgentsModal: React.FC<AgentsModalProps> = ({ onClose }) => {
   const [copiedPrimary, setCopiedPrimary] = useState(false);
   const [copiedPreview, setCopiedPreview] = useState(false);
   const [agentToast, setAgentToast] = useState<string | null>(null);
@@ -116,28 +192,20 @@ export const AgentsModal: React.FC<AgentsModalProps> = ({ activeFlight, onClose 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const fullPrompt = useMemo(() => {
-    if (!activeFlight) return BASE_AGENT_PROMPT;
-    const origin = `${activeFlight.origin.city} (${activeFlight.origin.iata})`;
-    const destination = `${activeFlight.destination.city} (${activeFlight.destination.iata})`;
-    const dateStr = activeFlight.departureDateLabel || activeFlight.departureTimeISO.slice(0, 10);
-    return `${BASE_AGENT_PROMPT} Right now, check my flight from ${origin} to ${destination} on ${dateStr}.`;
-  }, [activeFlight]);
-
   const handleCopyPrimary = async () => {
-    await copyTextSafe(fullPrompt);
+    await copyTextSafe(AGENT_PROMPT_TEXT);
     setCopiedPrimary(true);
     window.setTimeout(() => setCopiedPrimary(false), 2000);
   };
 
   const handleCopyPreview = async () => {
-    await copyTextSafe(fullPrompt);
+    await copyTextSafe(AGENT_PROMPT_TEXT);
     setCopiedPreview(true);
     window.setTimeout(() => setCopiedPreview(false), 2000);
   };
 
   const handleAgentClick = async (agent: AgentOption) => {
-    await copyTextSafe(fullPrompt);
+    await copyTextSafe(AGENT_PROMPT_TEXT);
     setAgentToast(`Prompt copied! Paste in ${agent.name}`);
     window.setTimeout(() => setAgentToast(null), 2600);
   };
@@ -152,7 +220,7 @@ export const AgentsModal: React.FC<AgentsModalProps> = ({ activeFlight, onClose 
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg max-h-[88dvh] overflow-y-auto sheet-scroll rounded-t-[30px] sm:rounded-[28px] bg-[#111319]/92 backdrop-blur-2xl border-t sm:border border-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.85)] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4"
+        className="w-full sm:max-w-xl max-h-[88dvh] overflow-y-auto sheet-scroll rounded-t-[28px] sm:rounded-[28px] bg-[#111319]/92 backdrop-blur-2xl border-t sm:border border-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.85)] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
@@ -194,8 +262,8 @@ export const AgentsModal: React.FC<AgentsModalProps> = ({ activeFlight, onClose 
           </div>
         )}
 
-        {/* 5 AI Agent Cards Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {/* 8 AI Agent Cards Grid */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {AGENT_OPTIONS.map((agent) => (
             <a
               key={agent.id}
@@ -203,10 +271,10 @@ export const AgentsModal: React.FC<AgentsModalProps> = ({ activeFlight, onClose 
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => handleAgentClick(agent)}
-              className="group rounded-2xl bg-white/[0.06] hover:bg-white/[0.13] border border-white/12 hover:border-white/25 p-3 flex items-center justify-between gap-2 transition active:scale-[0.97]"
+              className={`group rounded-2xl bg-gradient-to-br ${agent.accent} hover:brightness-125 border border-white/12 hover:border-white/25 p-2.5 flex items-center justify-between gap-2 transition active:scale-[0.97]`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-8 h-8 rounded-xl bg-white/[0.09] text-white flex items-center justify-center shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-black/45 border border-white/10 flex items-center justify-center shrink-0">
                   {agent.renderIcon()}
                 </span>
                 <span className="text-xs font-semibold text-white truncate">
@@ -266,7 +334,7 @@ export const AgentsModal: React.FC<AgentsModalProps> = ({ activeFlight, onClose 
             </button>
           </div>
           <div className="rounded-2xl bg-black/55 border border-white/12 p-3.5 text-xs text-white/80 leading-relaxed select-all">
-            {fullPrompt}
+            {AGENT_PROMPT_TEXT}
           </div>
         </div>
       </div>

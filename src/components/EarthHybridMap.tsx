@@ -544,6 +544,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const airportOverlayRef = useRef<HTMLDivElement | null>(null);
+  const planeOverlayRef = useRef<HTMLDivElement | null>(null);
+  const planeWrapperRef = useRef<HTMLButtonElement | null>(null);
+  const viewportSizeRef = useRef<{ w: number; h: number }>({ w: 1200, h: 800 });
+  const windowViewSideRef = useRef<Camera3DMode>(windowViewSide);
+  windowViewSideRef.current = windowViewSide;
   const airportDomItemsRef = useRef<Array<{ apt: AirportInfo; el: HTMLButtonElement; isPrimary: boolean }>>([]);
   const mapRef = useRef<MapLibreMap | null>(null);
   const svgInactiveGlowRef = useRef<SVGPathElement | null>(null);
@@ -675,9 +680,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       // Pixel-lock Airport Code Pills onto the exact same map.project() screen coordinates as route endpoints
       const curZoom = map.getZoom();
       const mapBounds = map.getBounds();
-      const mapEl = map.getContainer();
-      const viewW = mapEl.clientWidth || 1200;
-      const viewH = mapEl.clientHeight || 800;
+      const viewW = viewportSizeRef.current.w;
+      const viewH = viewportSizeRef.current.h;
       for (const item of airportDomItemsRef.current) {
         const { apt, el, isPrimary } = item;
         if (!isPrimary && curZoom < 6.0) {
@@ -751,6 +755,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         svgAheadLineRef.current?.setAttribute('d', '');
         svgFlownGlowRef.current?.setAttribute('d', '');
         svgFlownLineRef.current?.setAttribute('d', '');
+        if (planeWrapperRef.current) {
+          planeWrapperRef.current.style.display = 'none';
+        }
         return;
       }
 
@@ -791,13 +798,28 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const planeLiftPx = liftAtPct(pct);
       const nextLiftPx = liftAtPct(Math.min(100, pct + 1));
 
-      if (planeMarkerRef.current) {
-        planeMarkerRef.current.setOffset([0, -Math.round(planeLiftPx)]);
-      }
-
-      // Laser-lock the plane SVG angle directly to the ELEVATED screen-space projected flight line
+      // Laser-lock the plane directly onto the EXACT same screen-space (ptA.x, ptA.y - planeLiftPx) coordinate
+      // as the elevated flight path ribbon — 0.0px drift across mountains, globe tilts, and playback!
       const ptA = map.project(pCoord);
       const ptB = map.project(pNextCoord);
+      const planeOnFront =
+        !is3DGlobe || isPointVisibleOnGlobe(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat);
+      if (planeWrapperRef.current) {
+        const hideForCockpit = windowViewSideRef.current === 'COCKPIT';
+        if (
+          hideForCockpit ||
+          !planeOnFront ||
+          !Number.isFinite(ptA.x) ||
+          !Number.isFinite(ptA.y)
+        ) {
+          planeWrapperRef.current.style.display = 'none';
+        } else {
+          planeWrapperRef.current.style.display = 'flex';
+          planeWrapperRef.current.style.transform = `translate3d(${ptA.x.toFixed(1)}px, ${(
+            ptA.y - planeLiftPx
+          ).toFixed(1)}px, 0) translate(-50%, -50%)`;
+        }
+      }
       if (planeSvgRef.current) {
         const sdx = ptB.x - ptA.x;
         const sdy = (ptB.y - nextLiftPx) - (ptA.y - planeLiftPx);
@@ -863,7 +885,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
   const userLocationMarkerRef = useRef<Marker | null>(null);
   const poiMarkersRef = useRef<Map<string, PoiMarkerRecord>>(new Map());
-  const planeMarkerRef = useRef<Marker | null>(null);
   const planeSvgRef = useRef<SVGSVGElement | null>(null);
   const planeSunDotRef = useRef<SVGCircleElement | null>(null);
   const planeCallsignRef = useRef<HTMLSpanElement | null>(null);
@@ -1335,13 +1356,30 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
       for (const m of exploreMarkersRef.current) m.remove();
       exploreMarkersRef.current = [];
-      planeMarkerRef.current?.remove();
-      planeMarkerRef.current = null;
+      planeWrapperRef.current?.remove();
+      planeWrapperRef.current = null;
       planeSunDotRef.current = null;
       map.remove();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Cache map viewport dimensions via ResizeObserver (zero layout reads during pan/zoom/playback!)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      viewportSizeRef.current = {
+        w: el.clientWidth || window.innerWidth || 1200,
+        h: el.clientHeight || window.innerHeight || 800,
+      };
+    };
+    syncSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   // Toggle between Satellite / FlightDeck Dark Map and 3D / 2D seamlessly without remounting
@@ -1427,19 +1465,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (!map || !mapReady) return;
 
     if (!activeFlight) {
-      planeMarkerRef.current?.remove();
-      planeMarkerRef.current = null;
+      planeWrapperRef.current?.remove();
+      planeWrapperRef.current = null;
       planeSunDotRef.current = null;
+      redrawSvgRoutes();
       return;
     }
 
     const allCoords = tracksById[activeFlight.id] ?? [];
     if (allCoords.length < 2) return;
-
-    const { pos: planeCoord } = getPlanePosition(
-      allCoords,
-      flightProgressPct
-    );
 
     const callsign = getMapCallsign(activeFlight);
     const liveAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
@@ -1469,13 +1503,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     }
 
-    if (!planeMarkerRef.current) {
+    if (!planeWrapperRef.current && planeOverlayRef.current) {
       const wrapper = document.createElement('button');
       wrapper.type = 'button';
       wrapper.setAttribute('aria-label', 'Toggle aircraft info label');
       wrapper.title = 'Tap plane to toggle label (Off · Callsign · Altitude · Full)';
-      wrapper.className = 'relative w-8 h-8 flex items-center justify-center cursor-pointer select-none';
-      wrapper.style.zIndex = '12';
+      wrapper.className =
+        'pointer-events-auto absolute top-0 left-0 w-8 h-8 flex items-center justify-center cursor-pointer select-none will-change-transform';
+      wrapper.style.zIndex = '15';
 
       // Optional tethered dark-glass label positioned cleanly ABOVE the centered plane icon
       const pill = document.createElement('div');
@@ -1543,17 +1578,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       planeLabelPillRef.current = pill;
       planeLabelStemRef.current = stem;
 
-      const marker = new Marker({
-        element: wrapper,
-        anchor: 'center',
-        rotationAlignment: 'viewport',
-        pitchAlignment: 'viewport',
-      })
-        .setLngLat(planeCoord)
-        .addTo(map);
-      planeMarkerRef.current = marker;
-    } else {
-      planeMarkerRef.current.setLngLat(planeCoord);
+      planeOverlayRef.current.appendChild(wrapper);
+      planeWrapperRef.current = wrapper;
     }
 
     if (planeSvgRef.current) {
@@ -2231,10 +2257,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
   }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId]);
 
-  // Continuous smooth 60fps follow during playback — zooms in closer on Climb & Approach!
+  // Continuous smooth 60fps follow during playback (skipped whenever 3D Camera Suite owns the camera!)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !activeFlight || !followPlane) return;
+    if (!map || !mapReady || !activeFlight || !followPlane || windowViewSide) return;
     if (isProgrammaticMoveRef.current) return;
     const coords = tracksById[activeFlight.id] ?? [];
     if (coords.length < 2) return;
@@ -2415,6 +2441,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       <div
         ref={airportOverlayRef}
         className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-[14]"
+      />
+      {/* Screen-locked Aircraft Icon aligned 1:1 with SVG elevated flight ribbon (0.0px drift!) */}
+      <div
+        ref={planeOverlayRef}
+        className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-[15]"
       />
     </div>
   );

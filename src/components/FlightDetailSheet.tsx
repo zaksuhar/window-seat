@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   X,
   ArrowUpRight,
@@ -57,6 +58,7 @@ import {
 } from '../utils/aerialPhysics';
 import { AirlineEmblem } from './AirlineEmblem';
 import { MorphIcon } from './MorphIcon';
+import { RollingNumber } from './RollingNumber';
 import { AircraftLiveryRender } from './AircraftLiveryRender';
 import { CabinSunDial } from './CabinSunDial';
 import type { Camera3DMode } from './EarthHybridMap';
@@ -469,11 +471,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               isPreview={Boolean(flight.isRoutePreview) || !hasRealFlightNumber(flight)}
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <h1 className="text-[20px] font-bold text-white tracking-tight leading-tight truncate">
-                  {getFlightCompactTitle(flight)}
-                </h1>
-                {/* Raylie-inspired Compact LIVE Status Pill */}
+              <h1 className="text-[20px] font-bold text-white tracking-tight leading-tight truncate">
+                {getFlightCompactTitle(flight)}
+              </h1>
+              <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                {/* Raylie-inspired Compact LIVE Status Pill (always visible, never truncated!) */}
                 <span
                   title={
                     flight.status === 'In Flight' && !isOffline
@@ -482,23 +484,23 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       ? 'Offline Airplane Mode'
                       : 'Scheduled · Live tracking activates at takeoff'
                   }
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider shrink-0 border ${
+                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-bold uppercase tracking-wider shrink-0 border ${
                     flight.status === 'In Flight' && !isOffline
-                      ? 'bg-[#30D158]/16 border-[#30D158]/40 text-[#30D158]'
-                      : 'bg-white/[0.06] border-white/[0.1] text-white/45'
+                      ? 'bg-[#30D158]/18 border-[#30D158]/45 text-[#30D158]'
+                      : 'bg-white/[0.08] border-white/[0.14] text-white/60'
                   }`}
                 >
                   <Radio
                     className={`w-2.5 h-2.5 shrink-0 ${
-                      flight.status === 'In Flight' && !isOffline ? 'animate-pulse' : 'opacity-65'
+                      flight.status === 'In Flight' && !isOffline ? 'animate-pulse' : 'opacity-70'
                     }`}
                   />
                   <span>LIVE</span>
                 </span>
+                <p className="text-[12px] text-white/55 truncate">
+                  {getFlightSubtitle(flight)}
+                </p>
               </div>
-              <p className="text-[12px] text-white/55 truncate mt-0.5">
-                {getFlightSubtitle(flight)}
-              </p>
             </div>
           </div>
 
@@ -623,7 +625,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     leftRating
                   )}`}
                 >
-                  {leftRating.toFixed(1)}
+                  <RollingNumber value={leftRating.toFixed(1)} />
                 </span>
               </div>
               <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
@@ -688,7 +690,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     rightRating
                   )}`}
                 >
-                  {rightRating.toFixed(1)}
+                  <RollingNumber value={rightRating.toFixed(1)} />
                 </span>
               </div>
               <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
@@ -793,22 +795,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
 
-            {/* Single Clean Playback Bar with Hoverable & Clickable Key-Moments Dots (No Halo) */}
+            {/* Single Clean Playback Bar: White Thumb Rides Cleanly Over Colored POI Dots (Zero Overlap!) */}
             <div className="flex-1 min-w-0 relative flex items-center h-6">
               <div
-                className="absolute left-0 right-0 h-1.5 rounded-full bg-white/[0.14] pointer-events-none"
+                className="absolute left-0 right-0 h-1.5 rounded-full bg-white/[0.14] pointer-events-none overflow-hidden"
                 aria-hidden="true"
-              />
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step="any"
-                value={flightProgressPct}
-                onChange={(e) => onChangeProgress(Number(e.target.value))}
-                className="scenic-ombre-slider relative z-10 w-full cursor-pointer"
-                aria-label="Flight path progress"
-              />
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FACC15] via-[#38BDF8] to-[#6366F1]"
+                  style={{ width: `${Math.max(0, Math.min(100, flightProgressPct))}%` }}
+                />
+              </div>
               {flight.pois.map((p) => {
                 const leftPct = Math.max(3, Math.min(97, p.progressPct));
                 const dotColor =
@@ -818,27 +815,24 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     ? 'bg-[#FF9F0A]'
                     : 'bg-[#30D158]';
                 return (
-                  <button
+                  <span
                     key={p.id}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onChangeProgress(p.progressPct);
-                      onSelectPoi(p);
-                    }}
-                    aria-label={`Jump to ${p.name} (+${p.etaMinutes}m)`}
+                    aria-hidden="true"
                     style={{ left: `${leftPct}%` }}
-                    className="group absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-4 h-4 flex items-center justify-center cursor-pointer focus:outline-none"
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full transition-transform duration-150 group-hover:scale-150 ${dotColor}`}
-                    />
-                    <span className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150 absolute bottom-[calc(100%+6px)] left-1/2 -translate-x-1/2 px-2 py-1 rounded-lg bg-[#12141A]/95 border border-white/15 shadow-xl text-[10px] font-semibold text-white whitespace-nowrap z-30">
-                      {shortBulletName(p.name)} · +{p.etaMinutes}m
-                    </span>
-                  </button>
+                    className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-2 h-2 rounded-full ring-1 ring-black/60 ${dotColor}`}
+                  />
                 );
               })}
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step="any"
+                value={flightProgressPct}
+                onChange={(e) => onChangeProgress(Number(e.target.value))}
+                className="scenic-ombre-slider relative z-20 w-full cursor-pointer"
+                aria-label="Flight path progress"
+              />
             </div>
 
             {/* 3D Camera Suite Toggle Button right beside the Plane Follow button */}
@@ -969,7 +963,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <h2 className="text-xs font-bold uppercase tracking-wider text-white/60 shrink-0">
               Timeline ({flight.pois.length})
             </h2>
-            <div className="flex items-center gap-1 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] shrink-0">
+            <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] shrink-0">
               {[
                 { id: 'all', label: 'All' },
                 ...(userSide
@@ -977,20 +971,28 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   : []),
                 { id: 'LEFT', label: 'Left' },
                 { id: 'RIGHT', label: 'Right' },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setPoiFilter(tab.id as typeof poiFilter)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition whitespace-nowrap ${
-                    poiFilter === tab.id
-                      ? 'bg-white/[0.18] text-white'
-                      : 'text-white/55 hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+              ].map((tab) => {
+                const isActiveTab = poiFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setPoiFilter(tab.id as typeof poiFilter)}
+                    className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      isActiveTab ? 'text-white' : 'text-white/55 hover:text-white'
+                    }`}
+                  >
+                    {isActiveTab && (
+                      <motion.span
+                        layoutId="ws-timeline-filter-pill"
+                        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                        className="absolute inset-0 rounded-full bg-white/[0.18]"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1459,7 +1461,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <div className="text-[10px] text-white/55 leading-snug">
                   {sunGlare.isFullNight
                     ? `Kp ${auroraForecast.kpIndex.toFixed(1)} · City lights`
-                    : `Shade ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
+                    : routeWeather.midpoint.cloudDeckNote ??
+                      `Shade ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
                 </div>
               </div>
 
@@ -1523,13 +1526,57 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
             {expandedSections.flightInfo && (
             <>
+            {/* Whisper-Thin 32px Live Altitude Profile Sparkline (Climb -> Cruise -> Descent + POI Dots) */}
+            <div className="ios-glass-card rounded-[18px] px-3 py-2.5 space-y-1">
+              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-white/50">
+                <span>Altitude Profile</span>
+                <span className="font-mono-tabular text-white/75">
+                  Peak {Math.round(flight.cruiseAltitudeFt / 1000)}k ft
+                </span>
+              </div>
+              {(() => {
+                const maxAlt = Math.max(10000, flight.cruiseAltitudeFt || 35000);
+                const pts: string[] = [];
+                for (let i = 0; i <= 24; i++) {
+                  const p = (i / 24) * 100;
+                  const a = estimateFlightAltitude(flight, p).altitudeFt;
+                  const x = (p / 100) * 260;
+                  const y = 30 - Math.min(1, a / maxAlt) * 24;
+                  pts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
+                }
+                const curAlt = estimateFlightAltitude(flight, flightProgressPct).altitudeFt;
+                const curX = (flightProgressPct / 100) * 260;
+                const curY = 30 - Math.min(1, curAlt / maxAlt) * 24;
+                return (
+                  <svg viewBox="0 0 260 34" className="w-full h-8 overflow-visible">
+                    <defs>
+                      <linearGradient id="wsAltSparkFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.32" />
+                        <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+                      </linearGradient>
+                    </defs>
+                    <path d={`${pts.join(' ')} L260,32 L0,32 Z`} fill="url(#wsAltSparkFill)" />
+                    <path d={pts.join(' ')} fill="none" stroke="#38BDF8" strokeWidth="1.6" strokeLinecap="round" />
+                    {flight.pois.map((poi) => {
+                      const px = (poi.progressPct / 100) * 260;
+                      const pa = estimateFlightAltitude(flight, poi.progressPct).altitudeFt;
+                      const py = 30 - Math.min(1, pa / maxAlt) * 24;
+                      const fill = poi.side === 'LEFT' ? '#38BDF8' : poi.side === 'RIGHT' ? '#FF9F0A' : '#30D158';
+                      return <circle key={poi.id} cx={px} cy={py} r="2.2" fill={fill} stroke="#0B0D12" strokeWidth="0.7" />;
+                    })}
+                    <circle cx={curX} cy={curY} r="3.4" fill="#FFFFFF" stroke="#0B0D12" strokeWidth="1.2" />
+                  </svg>
+                );
+              })()}
+            </div>
+
             <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
               <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
                   Altitude
                 </span>
                 <div className="text-[12px] font-bold text-white font-mono-tabular leading-tight">
-                  {altEstimate.formattedFt}
+                  <RollingNumber value={altEstimate.formattedFt} />
                 </div>
                 <div className="text-[10px] text-white/55 leading-snug">
                   {altEstimate.phase} · Max {Math.round(flight.cruiseAltitudeFt / 1000)}k ft
@@ -1553,11 +1600,12 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   Distance
                 </span>
                 <div className="text-[12px] font-bold text-white font-mono-tabular leading-tight">
-                  {Math.max(
-                    0,
-                    Math.round(flight.distanceMiles * (1 - flightProgressPct / 100))
-                  ).toLocaleString()}{' '}
-                  mi
+                  <RollingNumber
+                    value={`${Math.max(
+                      0,
+                      Math.round(flight.distanceMiles * (1 - flightProgressPct / 100))
+                    ).toLocaleString()} mi`}
+                  />
                 </div>
                 <div className="text-[10px] text-white/55 leading-snug">
                   of {flight.distanceMiles.toLocaleString()} mi left

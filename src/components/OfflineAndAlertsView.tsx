@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { User } from 'firebase/auth';
+import { motion } from 'motion/react';
 import {
   Download,
   CheckCircle2,
@@ -313,26 +314,34 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
           </div>
 
           <div className="space-y-3 pt-3 border-t border-white/[0.07]">
-            {/* Compact Lead Time Picker (Raylie-style 2m / 5m / 10m before) */}
+            {/* Compact Lead Time Picker with Benji Taylor layoutId Liquid-Gliding Pill */}
             <div className="flex items-center justify-between gap-3 pb-1">
               <span className="text-xs text-slate-200">Alert timing</span>
-              <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-white/[0.06] border border-white/10">
-                {[2, 5, 10].map((mins) => (
-                  <button
-                    key={mins}
-                    type="button"
-                    onClick={() =>
-                      onUpdateNotifSettings({ ...notifSettings, leadMinutes: mins })
-                    }
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold font-mono-tabular transition ${
-                      notifSettings.leadMinutes === mins
-                        ? 'bg-white text-black'
-                        : 'text-white/65 hover:text-white'
-                    }`}
-                  >
-                    {mins}m
-                  </button>
-                ))}
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/10">
+                {[2, 5, 10].map((mins) => {
+                  const active = notifSettings.leadMinutes === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() =>
+                        onUpdateNotifSettings({ ...notifSettings, leadMinutes: mins })
+                      }
+                      className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold font-mono-tabular transition-colors ${
+                        active ? 'text-black' : 'text-white/65 hover:text-white'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="ws-alert-timing-pill"
+                          transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                          className="absolute inset-0 rounded-full bg-white"
+                        />
+                      )}
+                      <span className="relative z-10">{mins}m</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
