@@ -117,21 +117,21 @@ export async function dispatchScenicPushNotification(
   lastGlobalNotifAt = now;
 
   const dirArrow = poi.side === 'LEFT' ? '←' : poi.side === 'RIGHT' ? '→' : '↔';
-  const shortPoiName =
-    poi.name.length > 28
-      ? poi.name.split(/\s+[&–—(]\s*/)[0].trim().slice(0, 28)
-      : poi.name;
+  const basePoiName = poi.name.split(/\s*[&–—/(]\s*/)[0].trim();
+  const shortPoiName = basePoiName.length > 24 ? basePoiName.slice(0, 24).trim() : basePoiName;
 
   const sidePhrase =
     poi.side === 'BOTH'
-      ? 'Visible both sides'
+      ? 'Both windows'
       : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}${flight.seat ? ` (${flight.seat.code})` : ''}`;
-  const timingPhrase = leadMinutes > 0 ? `in ${leadMinutes} min` : 'outside now';
-  const flightTag = flight.flightNumber ? ` · ${flight.flightNumber}` : '';
+  const timingPhrase = leadMinutes > 0 ? `in ${leadMinutes}m` : 'now';
 
+  // Crisp 1-line title + concise 1-2 line description (zero essay wrapping on iOS lock screen)
   const title = `${dirArrow} ${shortPoiName}`;
-  const cleanTip = poi.photographyTip.trim().replace(/\.?$/, '.');
-  const body = `${sidePhrase} ${timingPhrase}${flightTag}. ${cleanTip}`;
+  const firstClause = poi.photographyTip.split(/[.!?]/)[0].trim();
+  const shortTip =
+    firstClause.length > 62 ? `${firstClause.slice(0, 60).replace(/\s+\S*$/, '')}.` : `${firstClause}.`;
+  const body = `${sidePhrase} ${timingPhrase} · ${shortTip}`;
 
   const base = import.meta.env.BASE_URL || '/';
   const iconUrl = `${base}pwa-192x192.png`;

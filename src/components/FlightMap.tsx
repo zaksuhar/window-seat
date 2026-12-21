@@ -13,6 +13,7 @@ import {
   Navigation,
   Route,
   Search,
+  Bot,
   Settings,
   Layers,
   Info,
@@ -90,6 +91,7 @@ interface FlightMapProps {
   onSelectExplorePoi?: (poi: ExploreMapPoi) => void;
   onOpenMyFlights: () => void;
   onOpenSearch: () => void;
+  onOpenAgents?: () => void;
   onOpenSettings: () => void;
   onShowHint?: (title: string, subtitle: string) => void;
   onZoomSpeedFactorChange?: (factor: number) => void;
@@ -135,6 +137,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   onSelectExplorePoi,
   onOpenMyFlights,
   onOpenSearch,
+  onOpenAgents,
   onOpenSettings,
   onShowHint,
   onZoomSpeedFactorChange,
@@ -1225,14 +1228,14 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                 {/* On Full-Screen Mobile, surface ALL navigation & view controls right inside the expanded menu */}
                 {isMobileExpanded && (
                   <>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-4 gap-1">
                       <button
                         type="button"
                         onClick={() => {
                           setShowMapMenu(false);
                           onOpenMyFlights();
                         }}
-                        className={`py-1.5 rounded-xl border text-[10.5px] font-semibold flex flex-col items-center gap-1 transition ${
+                        className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
                           activeTab === 'flights'
                             ? 'bg-white/20 text-white border-white/25'
                             : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
@@ -1247,7 +1250,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                           setShowMapMenu(false);
                           onOpenSearch();
                         }}
-                        className={`py-1.5 rounded-xl border text-[10.5px] font-semibold flex flex-col items-center gap-1 transition ${
+                        className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
                           activeTab === 'search'
                             ? 'bg-white/20 text-white border-white/25'
                             : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
@@ -1260,9 +1263,21 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                         type="button"
                         onClick={() => {
                           setShowMapMenu(false);
+                          onOpenAgents?.();
+                        }}
+                        aria-label="Window Seat for Agents"
+                        className="py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white"
+                      >
+                        <Bot className="w-3.5 h-3.5" />
+                        <span>Agents</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMapMenu(false);
                           onOpenSettings();
                         }}
-                        className={`py-1.5 rounded-xl border text-[10.5px] font-semibold flex flex-col items-center gap-1 transition ${
+                        className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
                           activeTab === 'settings'
                             ? 'bg-white/20 text-white border-white/25'
                             : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
@@ -1438,7 +1453,23 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     <Search className="w-[15px] h-[15px]" />
                   </button>
 
-                  {/* 3. Settings */}
+                  {/* 3. Window Seat for Agents (Directly below Search, above Settings) */}
+                  {onOpenAgents && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMapMenu(false);
+                        onOpenAgents();
+                      }}
+                      aria-label="Window Seat for Agents"
+                      title="Window Seat for Agents"
+                      className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 active:scale-95 transition"
+                    >
+                      <Bot className="w-[15px] h-[15px]" />
+                    </button>
+                  )}
+
+                  {/* 4. Settings */}
                   <button
                     type="button"
                     onClick={() => {

@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Search,
+  Bot,
   ExternalLink,
   Bell,
   X,
@@ -94,7 +95,9 @@ import { WindowSeatLogo } from './components/WindowSeatLogo';
 import type { Camera3DMode, ExploreMapPoi } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
 import { OnboardingExperience } from './components/OnboardingExperience';
+import { AgentsModal } from './components/AgentsModal';
 import { lookupLiveFlightCallsign, parsePastedFlightText } from './utils/flightImport';
+import { findScenicRoutesNearLocation } from './utils/celestial';
 
 const OfflineAndAlertsView = React.lazy(() =>
   import('./components/OfflineAndAlertsView').then((m) => ({ default: m.OfflineAndAlertsView }))
@@ -173,11 +176,13 @@ export default function App() {
   const [loadingMetar, setLoadingMetar] = useState<boolean>(false);
   const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+  const [showAgentsModal, setShowAgentsModal] = useState<boolean>(false);
   const [mapQuickSearch, setMapQuickSearch] = useState<string>('');
   const [selectedNearbyRoute, setSelectedNearbyRoute] = useState<NearbyRouteInfo | null>(null);
   const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
+  const [showCameraPicker, setShowCameraPicker] = useState(false);
 
   // Gmail Workspace Auth (token kept strictly in memory)
   const [gmailUser, setGmailUser] = useState<User | null>(null);
@@ -636,21 +641,22 @@ export default function App() {
 
   const triggerPoiAlert = async (flight: FlightRecord, poi: ScenicPOI, leadMinutes = 0) => {
     const dirArrow = poi.side === 'LEFT' ? '←' : poi.side === 'RIGHT' ? '→' : '↔';
-    const shortName =
-      poi.name.length > 28
-        ? poi.name.split(/\s+[&–—(]\s*/)[0].trim().slice(0, 28)
-        : poi.name;
+    const baseName = poi.name.split(/\s*[&–—/(]\s*/)[0].trim();
+    const shortName = baseName.length > 24 ? baseName.slice(0, 24).trim() : baseName;
     const sideLabel =
       poi.side === 'BOTH'
-        ? 'Both Windows'
+        ? 'Both windows'
         : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}${
             flight.seat?.side === poi.side ? ` (${flight.seat.code})` : ''
           }`;
+    const firstClause = poi.photographyTip.split(/[.!?]/)[0].trim();
+    const shortTip =
+      firstClause.length > 62 ? `${firstClause.slice(0, 60).replace(/\s+\S*$/, '')}.` : `${firstClause}.`;
 
     setScenicToast({
       id: `${flight.id}-${poi.id}-${Date.now()}`,
       title: `${dirArrow} ${shortName}`,
-      subtitle: `${sideLabel}${leadMinutes > 0 ? ` in ${leadMinutes}m` : ' now'}. ${poi.photographyTip}`,
+      subtitle: `${sideLabel}${leadMinutes > 0 ? ` in ${leadMinutes}m` : ' now'} · ${shortTip}`,
       side: poi.side,
       poiId: poi.id,
     });
@@ -781,20 +787,27 @@ export default function App() {
   const handleToggleSimulate = () => {
     setIsSimulating((prev) => {
       const next = !prev;
-      if (next) {
+      if (next && activeFlight) {
         // If at the end of the route, smoothly restart from takeoff
+        const startPct = flightProgressPct >= 99 ? 0 : flightProgressPct;
         if (flightProgressPct >= 99) {
           setFlightProgressPct(0);
           triggeredPoisRef.current.clear();
         }
+        // Clean unified camera default: your confirmed seat's window (LEFT/RIGHT), or CHASE if no seat picked yet!
+        const defaultCam: Camera3DMode = activeFlight.seat?.confirmedBeforeTakeoff
+          ? activeFlight.seat.side
+          : 'CHASE';
+        setWindowViewSide((cur) => cur ?? defaultCam);
+        setShowCameraPicker(false);
         setFollowPlane(true);
-        if (!isWideScreen && activeFlight) {
+        if (!isWideScreen) {
           setDockDetent('pill');
-          const nextPoi =
-            activeFlight.pois.find((p) => p.progressPct >= (flightProgressPct >= 99 ? 0 : flightProgressPct)) ??
-            activeFlight.pois[0];
-          if (nextPoi) setSelectedPoiId(nextPoi.id);
         }
+        const nextPoi =
+          activeFlight.pois.find((p) => p.progressPct >= startPct) ??
+          activeFlight.pois[0];
+        if (nextPoi) setSelectedPoiId(nextPoi.id);
       }
       return next;
     });
@@ -1275,7 +1288,7 @@ export default function App() {
   return (
     <div className="h-[100dvh] w-full bg-black text-white overflow-hidden flex flex-col lg:flex-row relative">
 
-      {/* Slim, Clean Top Pop-Up Notification Toast (Title + Max 2-Line Description) */}
+      {/* Slim, Clean Top Pop-Up Notification Toast (1-Line Title + Max 2-Line Description; Tap Snaps Straight to POI) */}
       <AnimatePresence>
         {scenicToast && (
           <motion.div
@@ -1284,16 +1297,34 @@ export default function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 440, damping: 32, mass: 0.8 }}
-            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 w-[min(300px,calc(100vw-82px))] sm:left-1/2 sm:-translate-x-1/2 sm:w-[330px] lg:top-4 lg:left-auto lg:right-[76px] lg:translate-x-0 z-50"
+            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 w-[min(320px,calc(100vw-78px))] sm:left-1/2 sm:-translate-x-1/2 sm:w-[360px] lg:top-4 lg:left-auto lg:right-[76px] lg:translate-x-0 z-50"
           >
             <div
               onClick={() => {
-                if (scenicToast.poiId) setSelectedPoiId(scenicToast.poiId);
+                if (scenicToast.poiId && activeFlight) {
+                  const targetPoi = activeFlight.pois.find((p) => p.id === scenicToast.poiId);
+                  setActiveTab('detail');
+                  setFollowPlane(false);
+                  setHasPannedAway(false);
+                  setSelectedAirport(null);
+                  setSelectedExplorePoi(null);
+                  setSelectedPoiId(scenicToast.poiId);
+                  if (targetPoi) {
+                    setFlightProgressPct(targetPoi.progressPct);
+                    if (
+                      (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') &&
+                      (targetPoi.side === 'LEFT' || targetPoi.side === 'RIGHT')
+                    ) {
+                      setWindowViewSide(targetPoi.side);
+                    }
+                  }
+                  if (!isWideScreen) setDockDetent('pill');
+                }
                 setScenicToast(null);
               }}
               role="button"
               tabIndex={0}
-              className="bg-[#12141A]/95 backdrop-blur-2xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.72)] rounded-[18px] px-3 py-2 flex items-center gap-2.5 cursor-pointer"
+              className="bg-[#12141A]/95 backdrop-blur-2xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.72)] rounded-[18px] px-3 py-2 flex items-center gap-2.5 cursor-pointer hover:bg-[#171A22]/95 transition"
             >
               <div
                 className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
@@ -1307,7 +1338,7 @@ export default function App() {
                 <Bell className="w-3.5 h-3.5" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-[11.5px] font-bold text-white leading-tight">
+                <div className="text-[11.5px] font-bold text-white leading-tight whitespace-nowrap truncate">
                   {scenicToast.title}
                 </div>
                 <p className="text-[10.5px] text-white/70 leading-snug line-clamp-2 mt-0.5">
@@ -1344,15 +1375,21 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* FlightDeck-Style Floating Desktop Sidebar (Single Optimal Width) / Mobile & Tablet 3-Stage Frosted Glass Dock */}
+      {/* FlightDeck-Style Floating Desktop Sidebar / GPU-Accelerated Mobile & Tablet 3-Stage Frosted Glass Dock */}
       <aside
-        style={{ ['--sheet-h' as string]: isPillMode ? '68px' : `${activeMobileVh}dvh` }}
-        className={`order-2 lg:order-1 h-[var(--sheet-h)] lg:w-[490px] xl:w-[520px] lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col z-30 shrink-0 overflow-hidden ${
+        style={
+          isWideScreen || isPillMode
+            ? undefined
+            : {
+                transform: `translate3d(0, ${Math.max(0, 86 - activeMobileVh)}dvh, 0)`,
+              }
+        }
+        className={`order-2 lg:order-1 lg:w-[490px] xl:w-[520px] lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col z-30 shrink-0 overflow-hidden will-change-transform ${
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
-            ? 'ios-glass-pill bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 rounded-full'
-            : 'ios-glass-sheet bottom-0 left-0 right-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t'
+            ? 'h-[68px] ios-glass-pill bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 sm:max-w-[460px] sm:mx-auto rounded-full'
+            : 'h-[86dvh] max-h-[calc(100dvh-env(safe-area-inset-top)-14px)] ios-glass-sheet bottom-0 left-0 right-0 sm:max-w-[560px] sm:mx-auto lg:max-w-none lg:mx-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t pb-[env(safe-area-inset-bottom)] lg:pb-0'
         }`}
       >
         {/* Desktop Brand Header with Clickable Plane-Window Logo (Quick Check & Guide) + Primary Search CTA */}
@@ -1380,6 +1417,15 @@ export default function App() {
             >
               <Search className="w-3 h-3 shrink-0" />
               <span>Check Route</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAgentsModal(true)}
+              aria-label="Window Seat for Agents"
+              title="Window Seat for Agents"
+              className="w-[30px] h-[30px] rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition shrink-0"
+            >
+              <Bot className="w-3.5 h-3.5" />
             </button>
             {activeFlight && activeTab !== 'detail' && (
               <button
@@ -1652,16 +1698,16 @@ export default function App() {
               }
               openSearch();
             }}
-            className="absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[72px] sm:left-4 sm:right-auto sm:w-[336px] z-20"
+            className="pointer-events-auto absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[66px] sm:left-4 sm:right-auto sm:w-[336px] z-[35] max-w-[calc(100vw-78px)]"
           >
-            <div className="relative flex items-center ios-glass-rail rounded-full shadow-lg">
+            <div className="relative flex items-center ios-glass-rail rounded-full shadow-lg overflow-hidden">
               <Search className="w-4 h-4 text-white/55 absolute left-3.5 pointer-events-none" />
               <input
                 type="text"
                 value={mapQuickSearch}
                 onChange={(e) => setMapQuickSearch(e.target.value)}
                 placeholder="Paste flight # or search route"
-                className="w-full h-[46px] pl-10 pr-8 bg-transparent text-[16px] sm:text-[13px] text-white placeholder:text-white/45 focus:outline-none"
+                className="w-full h-[44px] sm:h-[46px] pl-10 pr-8 bg-transparent text-[16px] sm:text-[13px] placeholder:text-[13px] text-white placeholder:text-white/45 focus:outline-none truncate"
               />
               {mapQuickSearch && (
                 <button
@@ -1747,6 +1793,7 @@ export default function App() {
           }}
           onOpenMyFlights={openPassportFlights}
           onOpenSearch={openSearch}
+          onOpenAgents={() => setShowAgentsModal(true)}
           onOpenSettings={openSettings}
           onShowHint={(title, subtitle) =>
             setScenicToast({
@@ -1868,47 +1915,81 @@ export default function App() {
 
             return (
               <>
-                {/* Interactive Top Compass Heading Tape (Visible in 3D & POI Card Modes — Tap to cycle 3D views) */}
-                <motion.button
-                  key="compass-heading-tape"
-                  type="button"
-                  onClick={() => {
-                    const order: Array<Exclude<Camera3DMode, null>> = [
-                      'RIGHT',
-                      'LEFT',
-                      'COCKPIT',
-                      'CHASE',
-                      'AUTO',
-                    ];
-                    if (!windowViewSide) {
-                      setWindowViewSide(activeLookMode);
-                    } else {
-                      const nextIdx = (order.indexOf(windowViewSide) + 1) % order.length;
-                      setWindowViewSide(order[nextIdx]);
-                    }
-                  }}
-                  title="Tap to switch 3D view (Right · Left · Cockpit · Chase · Auto)"
-                  initial={{ opacity: 0, y: -8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  className="pointer-events-auto cursor-pointer active:scale-95 transition absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-20 ios-glass-pill hover:bg-white/[0.12] rounded-full px-4 py-1.5 flex items-center gap-2.5 whitespace-nowrap"
-                >
-                  <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
-                    {String(lookHeading).padStart(3, '0')}° {cardinal}
-                  </span>
-                  <span className="w-px h-3 bg-white/20" />
-                  <Eye className="w-3.5 h-3.5 text-white/90 shrink-0" />
-                  <span className="text-[10.5px] font-semibold text-white/90 uppercase tracking-wider">
-                    {activeLookMode === 'AUTO'
-                      ? 'Auto 3D Pan'
-                      : activeLookMode === 'COCKPIT'
-                      ? 'Cockpit View'
-                      : activeLookMode === 'CHASE'
-                      ? 'Chase View'
-                      : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
-                  </span>
-                </motion.button>
+                {/* Unified Compact Top Compass + 1-Tap Camera Switcher Pill (Never collides with bottom POI carousel!) */}
+                <div className="absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[calc(100vw-118px)]">
+                  <motion.button
+                    key="compass-heading-tape"
+                    type="button"
+                    onClick={() => setShowCameraPicker((v) => !v)}
+                    title="Tap to switch 3D camera view"
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="pointer-events-auto cursor-pointer active:scale-95 transition ios-glass-pill hover:bg-white/[0.12] rounded-full px-3.5 py-1.5 flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
+                      {String(lookHeading).padStart(3, '0')}° {cardinal}
+                    </span>
+                    <span className="w-px h-3 bg-white/20" />
+                    <Eye className="w-3.5 h-3.5 text-white/90 shrink-0" />
+                    <span className="text-[10.5px] font-semibold text-white/90 uppercase tracking-wider">
+                      {activeLookMode === 'AUTO'
+                        ? 'Auto Pan'
+                        : activeLookMode === 'COCKPIT'
+                        ? 'Cockpit'
+                        : activeLookMode === 'CHASE'
+                        ? 'Chase'
+                        : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
+                    </span>
+                    <span className="text-[10px] text-white/55">{showCameraPicker ? '▴' : '▾'}</span>
+                  </motion.button>
+
+                  {/* Compact Expandable 1-Tap Camera Picker directly under the Top Pill */}
+                  <AnimatePresence>
+                    {showCameraPicker && (
+                      <motion.div
+                        key="compact-camera-picker"
+                        initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                        className="ios-glass-pill rounded-full p-1 flex items-center gap-1 shadow-2xl"
+                      >
+                        {cameraModes.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => {
+                              setWindowViewSide(m.id);
+                              setShowCameraPicker(false);
+                            }}
+                            className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold whitespace-nowrap transition ${
+                              windowViewSide === m.id
+                                ? 'bg-white text-black'
+                                : 'text-white/75 hover:text-white hover:bg-white/[0.12]'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                        {windowViewSide && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWindowViewSide(null);
+                              setShowCameraPicker(false);
+                            }}
+                            aria-label="Exit 3D camera"
+                            className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/18 flex items-center justify-center text-white/75 shrink-0"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
 
                 {/* Whisper-Thin OSIRIS-Style Monochrome Cockpit Horizon Reticle (Cockpit View Only) */}
                 {windowViewSide === 'COCKPIT' && (
@@ -1924,44 +2005,17 @@ export default function App() {
                   </div>
                 )}
 
-                {windowViewSide && (
+                {/* Desktop-only Compact Telemetry Bar when in 3D Camera Mode (Mobile stays 100% uncluttered for POI Carousel!) */}
+                {windowViewSide && isWideScreen && (
                   <motion.div
                     key="window-cockpit-hud"
-                    initial={{ opacity: 0, y: isWideScreen ? -8 : 10 }}
+                    initial={{ opacity: 0, y: -8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: isWideScreen ? -6 : 8 }}
+                    exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                    style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-                    className="absolute left-3 right-3 lg:left-4 lg:right-auto lg:top-4 lg:bottom-auto z-20 lg:w-[420px] ios-glass-pill rounded-[24px] p-3.5 space-y-2.5"
+                    className="hidden lg:block absolute left-4 top-4 z-20 w-[420px] ios-glass-pill rounded-[22px] p-3.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {cameraModes.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => setWindowViewSide(m.id)}
-                            className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${
-                              windowViewSide === m.id
-                                ? 'bg-white/24 text-white ring-1 ring-white/25'
-                                : 'bg-white/[0.06] text-white/65 hover:text-white hover:bg-white/[0.14]'
-                            }`}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setWindowViewSide(null)}
-                        aria-label="Exit 3D Camera View"
-                        className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/15 flex items-center justify-center text-white/75 shrink-0"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10">
+                    <div className="grid grid-cols-3 gap-2">
                       <div>
                         <div className="text-[9.5px] uppercase tracking-wider text-white/45">Altitude</div>
                         <div className="text-xs font-bold text-white font-mono-tabular">
@@ -1989,7 +2043,7 @@ export default function App() {
                         <div className="text-[9.5px] uppercase tracking-wider text-white/45">
                           Next Sight {nextSight ? '↗' : ''}
                         </div>
-                        <div className="text-[11px] font-semibold text-white leading-snug">
+                        <div className="text-[11px] font-semibold text-white leading-snug truncate">
                           {nextSight ? nextSight.name : 'Open Horizon'}
                         </div>
                       </button>
@@ -2011,7 +2065,7 @@ export default function App() {
               exit={{ opacity: 0, y: isWideScreen ? -6 : 8, scale: 0.97 }}
               transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-              className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[360px] ios-glass-pill rounded-[22px] p-3.5 gap-3 items-start"
+              className="flex absolute left-3 right-3 sm:max-w-[440px] sm:mx-auto lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto lg:mx-0 z-20 lg:w-[360px] ios-glass-pill rounded-[22px] p-3.5 gap-3 items-start"
             >
               {selectedExplorePoi.thumbnailUrl && (
                 <img
@@ -2062,6 +2116,42 @@ export default function App() {
                 <p className="text-xs text-white/75 leading-relaxed">
                   {selectedExplorePoi.summary}
                 </p>
+                {/* Reverse Discovery (Raylie-style): Scenic flights passing near this landmark */}
+                {(() => {
+                  const nearbyRoutes = findScenicRoutesNearLocation(
+                    selectedExplorePoi.lat,
+                    selectedExplorePoi.lon,
+                    3
+                  );
+                  if (nearbyRoutes.length === 0) return null;
+                  return (
+                    <div className="pt-2 mt-1 border-t border-white/10 space-y-1.5">
+                      <div className="text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                        Flights Passing Nearby
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {nearbyRoutes.map((r) => (
+                          <button
+                            key={r.label}
+                            type="button"
+                            onClick={() => {
+                              const built = buildRouteGuideFlight({
+                                originQuery: r.originIata,
+                                destinationQuery: r.destIata,
+                              });
+                              setSelectedExplorePoi(null);
+                              handleAddFlight(built);
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-[10.5px] font-semibold text-white whitespace-nowrap transition"
+                          >
+                            {r.label}{' '}
+                            <span className="text-white/50 font-normal">· {r.closestPassMiles} mi</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </motion.div>
           )}
@@ -2077,7 +2167,7 @@ export default function App() {
               exit={{ opacity: 0, y: isWideScreen ? -8 : 8, scale: 0.97 }}
               transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-              className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[370px] ios-glass-pill rounded-[24px] p-4 flex-col gap-3"
+              className="flex absolute left-3 right-3 sm:max-w-[440px] sm:mx-auto lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto lg:mx-0 z-20 lg:w-[370px] ios-glass-pill rounded-[24px] p-4 flex-col gap-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -2350,7 +2440,7 @@ export default function App() {
                 exit={{ opacity: 0, y: isWideScreen ? -6 : 8, scale: 0.98 }}
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-                className={`flex absolute left-3 right-3 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[420px] ios-glass-pill rounded-[26px] p-4 lg:p-5 flex-col gap-3 ${
+                className={`flex absolute left-3 right-3 sm:max-w-[460px] sm:mx-auto lg:left-4 lg:bottom-auto lg:right-auto lg:mx-0 z-20 lg:w-[420px] ios-glass-pill rounded-[26px] p-4 lg:p-5 flex-col gap-3 ${
                   windowViewSide ? 'lg:top-[152px]' : 'lg:top-4'
                 }`}
               >
@@ -2580,6 +2670,14 @@ export default function App() {
         <QuickCheckModal
           onSelectRoute={(flight) => handleAddFlight(flight)}
           onClose={() => setShowQuickCheck(false)}
+        />
+      )}
+
+      {/* Window Seat for Agents Modal */}
+      {showAgentsModal && (
+        <AgentsModal
+          activeFlight={activeFlight}
+          onClose={() => setShowAgentsModal(false)}
         />
       )}
 

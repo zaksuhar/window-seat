@@ -312,7 +312,30 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
             )}
           </div>
 
-          <div className="space-y-3.5 pt-3 border-t border-white/[0.07]">
+          <div className="space-y-3 pt-3 border-t border-white/[0.07]">
+            {/* Compact Lead Time Picker (Raylie-style 2m / 5m / 10m before) */}
+            <div className="flex items-center justify-between gap-3 pb-1">
+              <span className="text-xs text-slate-200">Alert timing</span>
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-white/[0.06] border border-white/10">
+                {[2, 5, 10].map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() =>
+                      onUpdateNotifSettings({ ...notifSettings, leadMinutes: mins })
+                    }
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold font-mono-tabular transition ${
+                      notifSettings.leadMinutes === mins
+                        ? 'bg-white text-black'
+                        : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    {mins}m
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex items-center justify-between gap-3 py-1">
               <span className="text-xs text-slate-200">
                 Alert for all scenic POIs along route

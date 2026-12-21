@@ -24,6 +24,9 @@ import {
   Plus,
   Eye,
   Globe,
+  ChevronDown,
+  Radio,
+  Sunrise,
 } from 'lucide-react';
 import type {
   FlightRecord,
@@ -31,6 +34,7 @@ import type {
 } from '../types/flight';
 import { getPoiThumbnailUrl } from '../data/poiImages';
 import { estimateFlightAltitude } from '../utils/altitude';
+import { computeRouteCelestialMoments } from '../utils/celestial';
 import { buildFlightTrackCoords, getPlanePosition } from '../utils/flightTrack';
 import {
   formatWhenToLook,
@@ -248,6 +252,12 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 }) => {
   const [poiFilter, setPoiFilter] = useState<'all' | 'mine' | 'LEFT' | 'RIGHT'>('all');
   const weatherDetailsRef = useRef<HTMLElement | null>(null);
+  const [expandedSections, setExpandedSections] = useState<{
+    sun: boolean;
+    conditions: boolean;
+    flightInfo: boolean;
+  }>({ sun: false, conditions: false, flightInfo: false });
+  const celestial = useMemo(() => computeRouteCelestialMoments(flight), [flight]);
 
   const seatConfirmed = !!flight.seat?.confirmedBeforeTakeoff;
   const userSide = flight.seat?.side ?? null;
@@ -411,32 +421,22 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {onToggleWindowView &&
-          (isSimulating ||
-            flight.status === 'In Flight' ||
-            Boolean(windowViewSide) ||
-            Boolean(selectedPoiId)) ? (
+          {isSimulating || flight.status === 'In Flight' || Boolean(windowViewSide) ? (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                const cycle: Array<Camera3DMode> = ['RIGHT', 'LEFT', 'COCKPIT', 'CHASE', 'AUTO', null];
-                if (!windowViewSide) {
-                  onToggleWindowView(userSide ?? recommendedSide);
-                } else {
-                  const nextIdx = (cycle.indexOf(windowViewSide) + 1) % cycle.length;
-                  onToggleWindowView(cycle[nextIdx]);
-                }
+                onToggleSimulate();
               }}
-              aria-label="Toggle 3D window camera view"
-              title="Toggle 3D Camera View"
-              className={`w-9 h-9 rounded-full active:scale-95 flex items-center justify-center transition shrink-0 ${
-                windowViewSide
-                  ? 'bg-white text-black shadow-sm'
-                  : 'bg-white/[0.14] hover:bg-white/[0.22] text-white'
-              }`}
+              aria-label={isSimulating ? 'Pause flight playback' : 'Resume flight playback'}
+              title={isSimulating ? 'Pause' : 'Play'}
+              className="w-9 h-9 rounded-full bg-white text-black active:scale-95 flex items-center justify-center shadow-sm transition shrink-0"
             >
-              <Eye className="w-4 h-4" />
+              {isSimulating ? (
+                <Pause className="w-4 h-4 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
             </button>
           ) : (
             <button
@@ -469,9 +469,33 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               isPreview={Boolean(flight.isRoutePreview) || !hasRealFlightNumber(flight)}
             />
             <div className="min-w-0">
-              <h1 className="text-[20px] font-bold text-white tracking-tight leading-tight truncate">
-                {getFlightCompactTitle(flight)}
-              </h1>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-[20px] font-bold text-white tracking-tight leading-tight truncate">
+                  {getFlightCompactTitle(flight)}
+                </h1>
+                {/* Raylie-inspired Compact LIVE Status Pill */}
+                <span
+                  title={
+                    flight.status === 'In Flight' && !isOffline
+                      ? 'Live airborne tracking active'
+                      : isOffline
+                      ? 'Offline Airplane Mode'
+                      : 'Scheduled · Live tracking activates at takeoff'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider shrink-0 border ${
+                    flight.status === 'In Flight' && !isOffline
+                      ? 'bg-[#30D158]/16 border-[#30D158]/40 text-[#30D158]'
+                      : 'bg-white/[0.06] border-white/[0.1] text-white/45'
+                  }`}
+                >
+                  <Radio
+                    className={`w-2.5 h-2.5 shrink-0 ${
+                      flight.status === 'In Flight' && !isOffline ? 'animate-pulse' : 'opacity-65'
+                    }`}
+                  />
+                  <span>LIVE</span>
+                </span>
+              </div>
               <p className="text-[12px] text-white/55 truncate mt-0.5">
                 {getFlightSubtitle(flight)}
               </p>
@@ -973,46 +997,83 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           <div className="relative pl-5 space-y-2.5">
             <div className="absolute left-[7px] top-3 bottom-3 w-px bg-white/15" />
 
-            {/* Dynamic Mid-Flight Phenomena (Triggered only when today's conditions qualify) */}
-            {!sunGlare.isFullNight && sunGlare.solarEventLabel.includes('+') && (
-              <div className="relative rounded-[18px] p-3 ios-glass-card !border-[#FF9F0A]/35 bg-[#FF9F0A]/[0.06]">
-                <span className="absolute -left-[18px] top-4 w-3 h-3 rounded-full ring-4 ring-[#161619] bg-[#FF9F0A]" />
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#FDE68A]">
-                    <Sunset className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
-                    <span>{sunGlare.solarEventLabel}</span>
-                  </div>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#FF9F0A]">
-                    Golden Hour
-                  </span>
-                </div>
-                <p className="text-[11px] text-white/75 mt-1">
-                  {sunGlare.solarEventDetail} — golden light sweeps the horizon and cloud tops.
-                </p>
-              </div>
-            )}
+            {/* Inline Chronological Timeline: Scenic POIs + Compact Raylie-Style Celestial Moments (Sunrise/Sunset/Moonrise/Moonset) */}
+            {(() => {
+              const timelineItems: Array<
+                | { kind: 'poi'; progressPct: number; poi: ScenicPOI }
+                | { kind: 'celestial'; progressPct: number; moment: (typeof celestial.moments)[number] }
+              > = [
+                ...filteredPois.map((poi) => ({
+                  kind: 'poi' as const,
+                  progressPct: poi.progressPct,
+                  poi,
+                })),
+                ...celestial.moments
+                  .filter((m) => {
+                    if (poiFilter === 'LEFT') return m.side === 'LEFT' || m.side === 'AHEAD';
+                    if (poiFilter === 'RIGHT') return m.side === 'RIGHT' || m.side === 'AHEAD';
+                    return true;
+                  })
+                  .map((moment) => ({
+                    kind: 'celestial' as const,
+                    progressPct: moment.progressPct,
+                    moment,
+                  })),
+              ].sort((a, b) => a.progressPct - b.progressPct);
 
-            {sunGlare.isHighLatitude &&
-              (sunGlare.isFullNight || flightConditions.lighting === 'night') &&
-              auroraForecast.kpIndex >= 3.5 && (
-                <div className="relative rounded-[18px] p-3 ios-glass-card !border-[#30D158]/40 bg-[#30D158]/[0.07]">
-                  <span className="absolute -left-[18px] top-4 w-3 h-3 rounded-full ring-4 ring-[#161619] bg-[#30D158]" />
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#86EFAC]">
-                      <Sparkles className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
-                      <span>Aurora Window · Kp {auroraForecast.kpIndex.toFixed(1)}</span>
+              return timelineItems.map((entry) => {
+                if (entry.kind === 'celestial') {
+                  const m = entry.moment;
+                  const sideTag =
+                    m.side === 'LEFT' ? '← Left' : m.side === 'RIGHT' ? 'Right →' : 'Ahead';
+                  return (
+                    <div
+                      key={m.id}
+                      onClick={() => onChangeProgress(m.progressPct)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onChangeProgress(m.progressPct);
+                        }
+                      }}
+                      className={`relative rounded-[14px] px-3 py-2 flex items-center justify-between gap-2 transition cursor-pointer ${
+                        m.isHorizonHighlight
+                          ? 'bg-[#FF9F0A]/[0.09] border border-[#FF9F0A]/30 hover:bg-[#FF9F0A]/[0.14]'
+                          : 'bg-white/[0.035] border border-white/[0.07] hover:bg-white/[0.07]'
+                      }`}
+                    >
+                      <span
+                        className={`absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
+                          m.kind === 'sunrise' || m.kind === 'sunset'
+                            ? 'bg-[#FF9F0A]'
+                            : 'bg-[#A5B4FC]'
+                        }`}
+                      />
+                      <div className="flex items-center gap-2 min-w-0">
+                        {m.kind === 'sunrise' ? (
+                          <Sunrise className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+                        ) : m.kind === 'sunset' ? (
+                          <Sunset className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
+                        ) : (
+                          <Moon className="w-3.5 h-3.5 text-[#A5B4FC] shrink-0" />
+                        )}
+                        <span className="text-xs font-semibold text-white truncate">
+                          {m.label}
+                        </span>
+                        <span className="text-[10.5px] font-medium text-white/55 whitespace-nowrap">
+                          · {sideTag}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
+                        +{m.etaMinutes}m
+                      </span>
                     </div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#30D158]">
-                      Active Tonight
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-white/75 mt-1">
-                    Elevated geomagnetic activity along this high-latitude night corridor — cup your hands against the glass to spot green/violet ribbons.
-                  </p>
-                </div>
-              )}
+                  );
+                }
 
-            {filteredPois.map((poi) => {
+                const poi = entry.poi;
               const isSelected = selectedPoiId === poi.id;
               const isMySide = userSide ? poi.side === userSide || poi.side === 'BOTH' : true;
               const windowHalfPct =
@@ -1212,26 +1273,48 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   </div>
                 </div>
               );
-            })}
+            });
+            })()}
           </div>
         </section>
 
-        {/* 6. Symmetric 3 + 3 + 3 Bottom Details: Sun & Sky Details -> Flight Conditions -> Aviation Information */}
-        <section ref={weatherDetailsRef} className="space-y-4 pt-2">
-          {/* Block 1: SUN & SKY DETAILS (Live Cabin Sun Path at top -> 3 equal boxes below) */}
+        {/* 6. Always-Visible Live Moving Cabin Sun Dial + 3 Clean Tap-to-Expand Detail Rows */}
+        <section ref={weatherDetailsRef} className="space-y-3 pt-2">
+          {/* Always-Visible Live Moving Cabin Sun Path + Sleep / Views / Avoid Wing Rows */}
+          <CabinSunDial
+            flight={flight}
+            flightProgressPct={flightProgressPct}
+            sunGlare={sunGlare}
+            recommendedSide={recommendedSide}
+          />
+
+          {/* Expandable Row 1: SUN & SKY DETAILS */}
           <div className="space-y-2">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
-              Sun &amp; Sky Details
-            </h2>
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedSections((prev) => ({ ...prev, sun: !prev.sun }))
+              }
+              className="w-full ios-glass-card rounded-[18px] px-3.5 py-3 flex items-center justify-between gap-2 hover:bg-white/[0.08] transition text-left"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold uppercase tracking-wider text-white/85">
+                  Sun &amp; Sky Details
+                </div>
+                <div className="text-[11px] text-white/55 mt-0.5 truncate">
+                  {sunGlare.isFullNight
+                    ? `${celestial.moon.phaseName} (${celestial.moon.illuminationPct}%) · Kp ${auroraForecast.kpIndex.toFixed(1)}`
+                    : `Shade ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'} · ${sunGlare.solarEventLabel} · Kp ${auroraForecast.kpIndex.toFixed(1)}`}
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-white/55 shrink-0 transition-transform duration-200 ${
+                  expandedSections.sun ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
 
-            {/* Full-Width Live Moving Cabin Sun Path + Sleep / Views / Avoid Wing Rows */}
-            <CabinSunDial
-              flight={flight}
-              flightProgressPct={flightProgressPct}
-              sunGlare={sunGlare}
-              recommendedSide={recommendedSide}
-            />
-
+            {expandedSections.sun && (
             <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
               <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
@@ -1283,17 +1366,44 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   </span>
                 </div>
                 <div className="text-[10px] text-white/55 leading-snug">
-                  {sunGlare.isHighLatitude ? 'High-lat route' : 'NOAA live Kp'}
+                  {sunGlare.isFullNight
+                    ? `${celestial.moon.phaseName} · ${celestial.moon.illuminationPct}%`
+                    : sunGlare.isHighLatitude
+                    ? 'High-lat route'
+                    : 'NOAA live Kp'}
                 </div>
               </div>
             </div>
+            )}
           </div>
 
-          {/* Block 2: FLIGHT CONDITIONS (Monochrome icons so POI timeline colors stand out) */}
+          {/* Expandable Row 2: FLIGHT CONDITIONS */}
           <div className="space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
-              Flight Conditions
-            </h3>
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedSections((prev) => ({ ...prev, conditions: !prev.conditions }))
+              }
+              className="w-full ios-glass-card rounded-[18px] px-3.5 py-3 flex items-center justify-between gap-2 hover:bg-white/[0.08] transition text-left"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold uppercase tracking-wider text-white/85">
+                  Flight Conditions
+                </div>
+                <div className="text-[11px] text-white/55 mt-0.5 truncate">
+                  {routeWeather.origin.cloudCoverPct <= 25 ? 'Clear Skies' : 'Partly Cloudy'} ·{' '}
+                  {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi vis
+                  {windApproach ? ` · ${windApproach.runwayLabel.split(' (')[0]}` : ''}
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-white/55 shrink-0 transition-transform duration-200 ${
+                  expandedSections.conditions ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {expandedSections.conditions && (
             <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
               <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                 <div className="flex items-center justify-between gap-1">
@@ -1383,13 +1493,36 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </div>
               </div>
             </div>
+            )}
           </div>
 
-          {/* Block 3: FLIGHT INFORMATION (3 equal-size boxes, ZERO "..." truncation) */}
+          {/* Expandable Row 3: FLIGHT INFORMATION */}
           <div className="space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 px-1">
-              Flight Information
-            </h3>
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedSections((prev) => ({ ...prev, flightInfo: !prev.flightInfo }))
+              }
+              className="w-full ios-glass-card rounded-[18px] px-3.5 py-3 flex items-center justify-between gap-2 hover:bg-white/[0.08] transition text-left"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold uppercase tracking-wider text-white/85">
+                  Flight Information
+                </div>
+                <div className="text-[11px] text-white/55 mt-0.5 truncate">
+                  {flight.aircraftType} · {flight.distanceMiles.toLocaleString()} mi
+                  {cabinSpecs.hasStarlink ? ' · Starlink Wi-Fi' : ''}
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-white/55 shrink-0 transition-transform duration-200 ${
+                  expandedSections.flightInfo ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {expandedSections.flightInfo && (
+            <>
             <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
               <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1 h-full">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
@@ -1535,6 +1668,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </a>
               </div>
             </div>
+            </>
+            )}
           </div>
 
           {/* Dedicated Maps Pill Section (No Title, Guaranteed 1 Single Line on Mobile & Desktop; Live Coords Bottom-Right) */}

@@ -174,7 +174,7 @@ function buildHybridStyle(
         data: buildNightTerminatorGeoJSON(),
       },
     },
-    terrain: is3D && initialSatellite ? { source: 'terrain-dem', exaggeration: 1.65 } : undefined,
+    terrain: is3D ? { source: 'terrain-dem', exaggeration: 1.6 } : undefined,
     layers: [
       {
         id: 'background',
@@ -192,8 +192,9 @@ function buildHybridStyle(
         },
         paint: {
           'raster-opacity': 1,
-          'raster-contrast': 0.12,
-          'raster-brightness-max': 0.9,
+          'raster-contrast': 0.18,
+          'raster-brightness-max': 0.72,
+          'raster-saturation': 0.25,
         },
       },
       {
@@ -227,8 +228,8 @@ function buildHybridStyle(
         type: 'hillshade',
         source: 'terrain-dem',
         layout: {
-          // Skip redundant real-time DEM hillshade on mobile (Esri imagery already has photographic relief shadows)
-          visibility: is3D && initialSatellite && !isMobile ? 'visible' : 'none',
+          // Enable crisp 3D relief hillshade in Dark 3D mode (FlightDeck look) and Desktop Satellite
+          visibility: is3D && (!initialSatellite || !isMobile) ? 'visible' : 'none',
         },
         paint: {
           'hillshade-exaggeration': 0.5,
@@ -313,6 +314,61 @@ function buildHybridStyle(
         },
       },
       {
+        id: 'night-city-roads-glow',
+        type: 'line',
+        source: 'openfreemap-vector',
+        'source-layer': 'transportation',
+        minzoom: 6,
+        filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]],
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': '#F59E0B',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.18, 10, 0.36, 13, 0.45],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 10, 3.2, 14, 7],
+          'line-blur': 3.5,
+        },
+      },
+      {
+        id: 'night-minor-roads-glow',
+        type: 'line',
+        source: 'openfreemap-vector',
+        'source-layer': 'transportation',
+        minzoom: 11,
+        filter: ['in', ['get', 'class'], ['literal', ['tertiary', 'minor', 'service']]],
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#FCD34D',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0.14, 13.5, 0.32],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 14, 2.2],
+          'line-blur': 1.2,
+        },
+      },
+      {
+        id: 'night-city-streetlights',
+        type: 'line',
+        source: 'openfreemap-vector',
+        'source-layer': 'transportation',
+        minzoom: 8.5,
+        filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]],
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#FFFBEB',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 8.5, 0.45, 11.5, 0.88],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8.5, 1.0, 12, 1.9, 15, 3.2],
+          'line-dasharray': [0.35, 2.4],
+        },
+      },
+      {
         id: 'airport-taxiways-layer',
         type: 'line',
         source: 'openfreemap-vector',
@@ -346,15 +402,15 @@ function buildHybridStyle(
         type: 'fill-extrusion',
         source: 'openfreemap-vector',
         'source-layer': 'building',
-        minzoom: 11.5,
+        minzoom: 10.5,
         layout: {
           visibility: is3D ? 'visible' : 'none',
         },
         paint: {
-          'fill-extrusion-color': initialSatellite ? '#273449' : '#1D2430',
+          'fill-extrusion-color': initialSatellite ? '#273449' : '#B57B34',
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 16],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': 0.82,
+          'fill-extrusion-opacity': initialSatellite ? 0.82 : 0.78,
         },
       },
       {
@@ -1309,12 +1365,35 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (map.getLayer('dark-labels-layer')) {
         map.setLayoutProperty('dark-labels-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
       }
+      for (const nightId of ['night-city-roads-glow', 'night-minor-roads-glow', 'night-city-streetlights']) {
+        if (map.getLayer(nightId)) {
+          map.setLayoutProperty(nightId, 'visibility', satelliteEnabled ? 'none' : 'visible');
+        }
+      }
+      if (map.getLayer('city-3d-buildings')) {
+        map.setLayoutProperty('city-3d-buildings', 'visibility', use3D ? 'visible' : 'none');
+        map.setPaintProperty(
+          'city-3d-buildings',
+          'fill-extrusion-color',
+          satelliteEnabled ? '#273449' : '#B57B34'
+        );
+        map.setPaintProperty(
+          'city-3d-buildings',
+          'fill-extrusion-opacity',
+          satelliteEnabled ? 0.82 : 0.78
+        );
+      }
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
-      if (use3D && satelliteEnabled) {
-        map.setTerrain({ source: 'terrain-dem', exaggeration: 1.65 });
+      if (use3D) {
+        map.setTerrain({ source: 'terrain-dem', exaggeration: satelliteEnabled ? 1.65 : 1.55 });
         terrainActiveRef.current = true;
         if (map.getLayer('terrain-hillshade')) {
-          map.setLayoutProperty('terrain-hillshade', 'visibility', isSideBySide ? 'visible' : 'none');
+          // Show subtle relief hillshade on 3D Dark Mode (FlightDeck style) and Desktop Satellite
+          map.setLayoutProperty(
+            'terrain-hillshade',
+            'visibility',
+            !satelliteEnabled || isSideBySide ? 'visible' : 'none'
+          );
         }
       } else {
         map.setTerrain(null);
@@ -1930,7 +2009,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const z = map.getZoom();
       const enableTerrain =
         mode === '3d' &&
-        satelliteEnabled &&
         !terrainUnavailableRef.current &&
         qualityMode !== 'eco' &&
         (z >= 4.0 || Boolean(windowViewSide));
@@ -1952,9 +2030,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       // Google Earth-inspired deep space + glowing blue atmospheric rim when zoomed out,
       // smoothly transitioning into crisp daylight / golden-hour / starlit sky in 3D Window views.
       try {
-        let skyColor = '#02050E';
-        let horizonColor = '#1E3A68';
-        let fogColor = '#0A1324';
+        let skyColor = '#0A1328';
+        let horizonColor = '#1E345E';
+        let fogColor = '#0F1D38';
 
         if (satelliteEnabled && mode === '3d') {
           if (z < 7.2 && !windowViewSide) {
@@ -1994,7 +2072,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           'horizon-color': horizonColor,
           'horizon-fog-blend': 0.72,
           'fog-color': fogColor,
-          'fog-ground-blend': satelliteEnabled && mode === '3d' ? 0.42 : 0.2,
+          'fog-ground-blend': mode === '3d' ? (satelliteEnabled ? 0.42 : 0.36) : 0.2,
           'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.9, 9, 0.38],
         });
       } catch {
@@ -2088,22 +2166,29 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : sideBearing;
 
     const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
+    // Keep the aircraft ALWAYS cleanly in view for Chase, Left, and Right views (Cockpit looks forward out the windshield)
+    const rawSideTarget: [number, number] = sidePoi
+      ? [sidePoi.lon, sidePoi.lat]
+      : offsetPoint(0.085, sideBearing);
+    const blendedWindowCenter: [number, number] = [
+      pos[0] + (rawSideTarget[0] - pos[0]) * 0.35,
+      pos[1] + (rawSideTarget[1] - pos[1]) * 0.35,
+    ];
+
     const targetCenter: [number, number] =
       windowViewSide === 'COCKPIT'
-        ? offsetPoint(0.115, heading) // look far ahead out the front cockpit windshield toward the horizon
+        ? offsetPoint(0.11, heading) // look far ahead out the front cockpit windshield toward the horizon
         : windowViewSide === 'CHASE'
-        ? offsetPoint(0.038, heading) // InboundAir-style 3D tail-chase behind the plane
-        : sidePoi
-        ? [sidePoi.lon, sidePoi.lat] // crisp zoomed-in 3D horizon vista of the same-side POI
-        : offsetPoint(0.095, sideBearing); // sweeping 90° horizon vista straight out the Left or Right window
+        ? offsetPoint(0.025, heading) // InboundAir-style 3D tail-chase keeping the plane framed cleanly in view
+        : blendedWindowCenter; // keeps the plane AND the 3D landmark/coastline out your window both visible!
 
-    // Globe-native high-oblique 3D camera geometry (forward windshield for Cockpit, 90° horizon sweep for Left/Right!)
+    // Globe-native high-oblique 3D camera geometry
     const targetPitch =
       windowViewSide === 'COCKPIT'
         ? 76
         : windowViewSide === 'CHASE'
-        ? 66
-        : 72;
+        ? 64
+        : 68;
     const targetZoom =
       windowViewSide === 'COCKPIT'
         ? isTerminalPhase
@@ -2112,10 +2197,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : windowViewSide === 'CHASE'
         ? isTerminalPhase
           ? 12.2
-          : 11.5
+          : 11.4
         : sidePoi
-        ? 12.8
-        : 11.8;
+        ? 11.6
+        : 11.2;
 
     // Suppress unused variable warning for hdgRad
     void hdgRad;
