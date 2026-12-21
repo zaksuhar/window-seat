@@ -1951,16 +1951,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       lastFocusedPoiRef.current = selectedPoiId;
       return;
     }
-    if (!selectedPoiId || lastFocusedPoiRef.current === selectedPoiId) {
-      lastFocusedPoiRef.current = selectedPoiId;
+    if (!selectedPoiId) {
+      lastFocusedPoiRef.current = null;
       return;
     }
-    lastFocusedPoiRef.current = selectedPoiId;
     // When a 3D window camera (LEFT / RIGHT / CHASE / COCKPIT / AUTO) is active,
-    // let the unified 3D camera effect smoothly ease to frame both plane + POI without fighting flyTo!
+    // let the unified 3D camera effect smoothly ease without fighting flyTo (and don't mark focused yet!).
     if (windowViewSide) {
       return;
     }
+    if (lastFocusedPoiRef.current === selectedPoiId) {
+      return;
+    }
+    lastFocusedPoiRef.current = selectedPoiId;
     if (selectedPoiId === '__origin__' || selectedPoiId === '__dest__') {
       const apt = selectedPoiId === '__origin__' ? activeFlight.origin : activeFlight.destination;
       isProgrammaticMoveRef.current = true;
@@ -1997,12 +2000,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       essential: true,
     });
 
-    // In 3D mode (outside manual 3D window camera), smoothly orbit 36° around the landmark's peak/terrain
+    // In 3D mode (outside active 3D window camera), smoothly orbit 36° around the landmark's peak/terrain over ~8.5s
     if (modeRef.current === '3d' && !terrainUnavailableRef.current && !windowViewSide) {
       const orbitDelay = window.setTimeout(() => {
         if (lastFocusedPoiRef.current !== selectedPoiId) return;
         const orbitStart = performance.now();
-        const orbitDurationMs = 4600;
+        const orbitDurationMs = 8500;
         const stepOrbit = (now: number) => {
           const t = Math.min(1, (now - orbitStart) / orbitDurationMs);
           // Smooth ease-in-out sine curve through 36° around the landmark

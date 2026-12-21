@@ -839,6 +839,22 @@ export default function App() {
     }
   }, [isSimulating, flightProgressPct, activeFlight, activeTab, selectedPoiId, windowViewSide]);
 
+  // Google Earth 3D POI Pan Auto-Return: after panning onto a clicked landmark,
+  // hold the 3D terrain orbit for 10 seconds, then smoothly jump back to the plane on the route
+  // (unless the user taps another stop, pans manually, hits Play, or clicks the Plane icon first).
+  useEffect(() => {
+    if (!selectedPoiId || isSimulating || windowViewSide || hasPannedAway || !activeFlight || activeTab !== 'detail') {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSelectedPoiId(null);
+      setHasPannedAway(false);
+      setFollowPlane(true);
+      setWindowViewSide('CHASE');
+    }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [selectedPoiId, isSimulating, windowViewSide, hasPannedAway, activeFlight, activeTab]);
+
   // Real App Zero-Latency Prefetch: idle-warm lazy Search/Settings/Seat chunks + top 3 POI thumbnails
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1658,14 +1674,13 @@ export default function App() {
                   onRestartFlight={handleRestartFlight}
                   onToggleFollowPlane={() => setFollowPlane((f) => !f)}
                   onSelectPoi={(poi) => {
+                    manualPoiLockUntilRef.current = Date.now() + 11000;
+                    setIsSimulating(false);
                     setFollowPlane(false);
+                    setHasPannedAway(false);
+                    setWindowViewSide(null);
+                    setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
                     setSelectedPoiId(poi.id);
-                    if (windowViewSide) {
-                      setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
-                      if (poi.side === 'LEFT' || poi.side === 'RIGHT') {
-                        setWindowViewSide(poi.side);
-                      }
-                    }
                     if (!isWideScreen && dockDetent !== 'pill') {
                       setDockDetent('pill');
                     }
@@ -1862,19 +1877,16 @@ export default function App() {
             setHasPannedAway(true);
           }}
           onSelectPoi={(poi) => {
+            manualPoiLockUntilRef.current = Date.now() + 11000;
+            setIsSimulating(false);
             setFollowPlane(false);
             setHasPannedAway(false);
+            setWindowViewSide(null);
             setSelectedNearbyPlane(null);
             setSelectedAirport(null);
             setSelectedExplorePoi(null);
+            setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
             setSelectedPoiId(poi.id);
-            if (
-              (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') &&
-              (poi.side === 'LEFT' || poi.side === 'RIGHT')
-            ) {
-              setWindowViewSide(poi.side);
-              setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
-            }
           }}
           onSelectFlight={(f) => {
             setWindowViewSide(null);
@@ -2373,15 +2385,16 @@ export default function App() {
             const activeStopIdx = selectedPoiId ? stopIds.indexOf(selectedPoiId) : -1;
 
             const stepStop = (delta: number) => {
-              manualPoiLockUntilRef.current = Date.now() + 10000;
+              manualPoiLockUntilRef.current = Date.now() + 11000;
               setIsSimulating(false);
               setFollowPlane(false);
               setHasPannedAway(false);
+              // Clear 3D window camera so Google Earth 3D flyTo + 36° terrain orbit pans directly onto the site!
+              setWindowViewSide(null);
               if (activeStopIdx === -1) {
                 const startId = delta > 0 ? '__origin__' : '__dest__';
                 setSelectedPoiId(startId);
                 setFlightProgressPct(startId === '__origin__' ? 0 : 100);
-                setWindowViewSide('CHASE');
                 return;
               }
               const nextIdx = (activeStopIdx + delta + totalStops) % totalStops;
@@ -2389,21 +2402,12 @@ export default function App() {
               setSelectedPoiId(nextId);
               if (nextId === '__origin__') {
                 setFlightProgressPct(0);
-                setWindowViewSide('CHASE');
               } else if (nextId === '__dest__') {
                 setFlightProgressPct(100);
-                setWindowViewSide('CHASE');
               } else {
                 const targetPoi = activeFlight.pois.find((p) => p.id === nextId);
                 if (targetPoi) {
                   setFlightProgressPct(getLeadProgressForPoi(targetPoi.progressPct));
-                  setWindowViewSide(
-                    targetPoi.side === 'LEFT'
-                      ? 'LEFT'
-                      : targetPoi.side === 'RIGHT'
-                      ? 'RIGHT'
-                      : 'CHASE'
-                  );
                 }
               }
             };
