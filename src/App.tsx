@@ -15,7 +15,7 @@ import {
   Globe,
   Plane,
 } from 'lucide-react';
-import { findAirport, formatFullAirportName, getAirportNearbyHighlights } from './data/airports';
+import { formatFullAirportName, getAirportNearbyHighlights } from './data/airports';
 import { estimateFlightAltitude } from './utils/altitude';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
@@ -97,7 +97,6 @@ import type { Camera3DMode, ExploreMapPoi } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
 import { OnboardingExperience } from './components/OnboardingExperience';
 import { AgentsModal } from './components/AgentsModal';
-import { lookupLiveFlightCallsign, parsePastedFlightText } from './utils/flightImport';
 import { findScenicRoutesNearLocation } from './utils/celestial';
 import { syncRouteSeoMetadata } from './utils/routeSeo';
 
@@ -185,7 +184,6 @@ export default function App() {
   const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [showAgentsModal, setShowAgentsModal] = useState<boolean>(false);
-  const [mapQuickSearch, setMapQuickSearch] = useState<string>('');
   const [selectedNearbyRoute, setSelectedNearbyRoute] = useState<NearbyRouteInfo | null>(null);
   const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
@@ -1747,108 +1745,6 @@ export default function App() {
 
       {/* Interactive Offline Globe & Map */}
       <main className="order-1 lg:order-2 flex-1 h-full relative min-w-0">
-        {/* Dedicated Floating Top Map Search Bar (never stacks over Airport, Discovery, Nearby Plane, or POI cards) */}
-        {!isFullMobileSheet &&
-          !windowViewSide &&
-          activeTab === 'flights' &&
-          !selectedAirport &&
-          !selectedExplorePoi &&
-          !selectedNearbyPlane &&
-          !selectedPoiId && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const raw = mapQuickSearch.trim();
-              if (!raw) {
-                openSearch();
-                return;
-              }
-              // 1. Smart Paste (confirmation email, text, seat, boarding pass payload, or route)
-              const pasted = parsePastedFlightText(raw);
-              if (pasted) {
-                const built = buildRouteGuideFlight({
-                  flightNumber: pasted.flightNumber,
-                  originQuery: pasted.origin.iata,
-                  destinationQuery: pasted.destination.iata,
-                  departureDate: pasted.departureDate,
-                  departureTime: pasted.departureTime,
-                  seatCode: pasted.seatCode,
-                  bookingCode: pasted.bookingCode,
-                });
-                setMapQuickSearch('');
-                handleAddFlight(built);
-                return;
-              }
-              // 2. Live Flight Number Lookup (e.g. "AS 1067", "NZ 615")
-              if (/^[A-Za-z]{2,3}\s?\d{1,4}$/.test(raw) && !effectivelyOffline) {
-                const liveMatch = await lookupLiveFlightCallsign(raw);
-                if (liveMatch) {
-                  const built = buildRouteGuideFlight({
-                    flightNumber: liveMatch.flightNumber,
-                    originQuery: liveMatch.origin.iata,
-                    destinationQuery: liveMatch.destination.iata,
-                  });
-                  setMapQuickSearch('');
-                  handleAddFlight(built);
-                  return;
-                }
-              }
-              let origin: AirportInfo | undefined;
-              let dest: AirportInfo | undefined;
-              const toSplit = raw.split(/\s*(?:->|→|-|to)\s*/i).filter(Boolean);
-              const spaceTokens = raw.split(/\s+/).filter(Boolean);
-              if (toSplit.length === 2) {
-                origin = findAirport(toSplit[0]);
-                dest = findAirport(toSplit[1]);
-              } else if (spaceTokens.length === 2) {
-                origin = findAirport(spaceTokens[0]);
-                dest = findAirport(spaceTokens[1]);
-              } else if (/^[a-zA-Z]{6}$/.test(raw)) {
-                origin = findAirport(raw.slice(0, 3));
-                dest = findAirport(raw.slice(3, 6));
-              }
-              if (origin && dest && origin.iata !== dest.iata) {
-                const built = buildRouteGuideFlight({
-                  originQuery: origin.iata,
-                  destinationQuery: dest.iata,
-                });
-                setMapQuickSearch('');
-                handleAddFlight(built);
-                return;
-              }
-              const singleAirport = findAirport(raw);
-              if (singleAirport) {
-                setMapQuickSearch('');
-                handleSelectAirport(singleAirport);
-                return;
-              }
-              openSearch();
-            }}
-            className="pointer-events-auto absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[66px] sm:left-4 sm:right-auto sm:w-[336px] z-[35] max-w-[calc(100vw-78px)]"
-          >
-            <div className="relative flex items-center ios-glass-rail rounded-full shadow-lg overflow-hidden">
-              <Search className="w-4 h-4 text-white/55 absolute left-3.5 pointer-events-none" />
-              <input
-                type="text"
-                value={mapQuickSearch}
-                onChange={(e) => setMapQuickSearch(e.target.value)}
-                placeholder="Paste flight # or search route"
-                className="w-full h-[44px] sm:h-[46px] pl-10 pr-8 bg-transparent text-[16px] sm:text-[13px] placeholder:text-[13px] text-white placeholder:text-white/45 focus:outline-none truncate"
-              />
-              {mapQuickSearch && (
-                <button
-                  type="button"
-                  onClick={() => setMapQuickSearch('')}
-                  aria-label="Clear quick search"
-                  className="absolute right-2.5 w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/55"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </form>
-        )}
-
         <FlightMap
           flights={allMapFlights}
           activeFlight={activeTab === 'detail' ? activeFlight : null}
