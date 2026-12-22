@@ -235,7 +235,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   dockDetent,
   flightProgressPct,
   isSimulating,
-  followPlane,
   selectedPoiId,
   routeWeather,
   windApproach = null,
@@ -248,7 +247,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onChangeProgress,
   onToggleSimulate,
   onRestartFlight,
-  onToggleFollowPlane,
   onSelectPoi,
   onExpandPhoto,
   onOpenSeatPicker,
@@ -267,13 +265,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 }) => {
   const [poiFilter, setPoiFilter] = useState<'all' | 'mine' | 'LEFT' | 'RIGHT'>('all');
   const [timelineCompact, setTimelineCompact] = useState<boolean>(false);
-  const timelineRef = useRef<HTMLElement | null>(null);
   const weatherDetailsRef = useRef<HTMLElement | null>(null);
-  const [expandedSections, setExpandedSections] = useState<{
-    sun: boolean;
-    conditions: boolean;
-    flightInfo: boolean;
-  }>({ sun: true, conditions: true, flightInfo: true });
+  const [flightInfoExpanded, setFlightInfoExpanded] = useState<boolean>(true);
   const celestial = useMemo(() => computeRouteCelestialMoments(flight), [flight]);
 
   const seatConfirmed = !!flight.seat?.confirmedBeforeTakeoff;
@@ -379,11 +372,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const remainingMin = Math.max(0, flight.durationMinutes - elapsedMin);
   const remH = Math.floor(remainingMin / 60);
   const remM = remainingMin % 60;
-
-  // Neutral monochrome phase pill so ONLY Visibility is colored in the telemetry pill row
-  const phaseBadgeClass = 'bg-white/[0.06] text-white/80 border-white/12';
-  const lightingBadgeClass =
-    'bg-white/[0.06] text-white/80 border-white/12 hover:bg-white/[0.14] hover:text-white cursor-pointer active:scale-95 transition';
 
   // DOCK STATE 1: Minimal Optimal Mobile Pill with Dedicated Best Side & Sights Columns on Far Right
   if (dockDetent === 'pill') {
@@ -492,11 +480,62 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <h1 className="text-[20px] font-bold text-white tracking-tight leading-tight whitespace-nowrap">
                 {getFlightCompactTitle(flight)}
               </h1>
-              <p className="text-[12px] text-white/55 mt-0.5 leading-tight whitespace-nowrap">
-                {flight.isRoutePreview || !hasRealFlightNumber(flight)
-                  ? 'Sample Flight'
-                  : getFlightSubtitle(flight)}
-              </p>
+              <div className="mt-0.5 flex items-center gap-1.5 min-w-0">
+                <p className="text-[12px] text-white/55 leading-tight whitespace-nowrap">
+                  {flight.isRoutePreview || !hasRealFlightNumber(flight)
+                    ? 'Sample Flight'
+                    : getFlightSubtitle(flight)}
+                </p>
+                {(() => {
+                  const isGpsLive = liveTrack?.syncKind === 'gps-live';
+                  const isAdsbLive =
+                    liveTrack?.syncKind === 'adsb-live' || (flight.status === 'In Flight' && !isOffline);
+                  const isOfflineSynced = isOffline || liveTrack?.syncKind === 'offline-synced';
+                  const isEstimated = liveTrack?.syncKind === 'estimated';
+                  const statusText = isGpsLive
+                    ? 'GPS Live'
+                    : isAdsbLive
+                    ? 'ADS-B Live'
+                    : isOfflineSynced
+                    ? 'Offline'
+                    : isEstimated
+                    ? 'Estimated'
+                    : liveTrack?.phase === 'TAXI' || liveTrack?.phase === 'TAKEOFF_ROLL'
+                    ? 'Taxiing'
+                    : 'Live Sync';
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onSnapToLive?.()}
+                      title={
+                        isGpsLive
+                          ? 'Live Phone GPS lock — tap to snap to current plane position'
+                          : isAdsbLive
+                          ? `Live ADS-B (${liveTrack?.providerName || 'adsb.lol'}) — tap to snap to live position`
+                          : isOfflineSynced
+                          ? 'Cached offline for Airplane Mode — GPS auto-locks near window'
+                          : 'Waiting for takeoff — auto-starts live tracking at liftoff'
+                      }
+                      className={`h-5 px-2 rounded-full text-[9.5px] font-semibold inline-flex items-center gap-1 shrink-0 border active:scale-95 transition whitespace-nowrap ${
+                        isGpsLive || isAdsbLive
+                          ? 'bg-[#30D158]/18 border-[#30D158]/45 text-[#30D158] hover:bg-[#30D158]/25'
+                          : isOfflineSynced
+                          ? 'bg-[#38BDF8]/14 border-[#38BDF8]/35 text-[#7DD3FC] hover:bg-[#38BDF8]/22'
+                          : isEstimated
+                          ? 'bg-[#FF9F0A]/14 border-[#FF9F0A]/35 text-[#FDE68A]'
+                          : 'bg-white/[0.08] border-white/14 text-white/70 hover:bg-white/[0.14]'
+                      }`}
+                    >
+                      <Radio
+                        className={`w-2.5 h-2.5 shrink-0 ${
+                          isGpsLive || isAdsbLive ? 'animate-pulse' : 'opacity-75'
+                        }`}
+                      />
+                      <span>{statusText}</span>
+                    </button>
+                  );
+                })()}
+              </div>
             </div>
           </div>
 
@@ -566,9 +605,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </div>
 
-        {/* Secondary Header Row: Pre-Booking CTAs (left) + Compact LIVE Status Pill (right, beneath Share & X) */}
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+        {/* Pre-Booking CTAs (only rendered when seat unpicked or preview flight — zero wasted space otherwise!) */}
+        {(!seatConfirmed || (flight.isRoutePreview && onLogPreviewFlight)) && (
+          <div className="mt-2 flex items-center gap-1.5">
             {!seatConfirmed && (
               <button
                 type="button"
@@ -590,57 +629,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </button>
             )}
           </div>
-
-          {(() => {
-            const isGpsLive = liveTrack?.syncKind === 'gps-live';
-            const isAdsbLive =
-              liveTrack?.syncKind === 'adsb-live' || (flight.status === 'In Flight' && !isOffline);
-            const isOfflineSynced = isOffline || liveTrack?.syncKind === 'offline-synced';
-            const isEstimated = liveTrack?.syncKind === 'estimated';
-            const statusText = isGpsLive
-              ? 'GPS Live'
-              : isAdsbLive
-              ? 'ADS-B Live'
-              : isOfflineSynced
-              ? 'Offline Synced'
-              : isEstimated
-              ? 'Estimated'
-              : liveTrack?.phase === 'TAXI' || liveTrack?.phase === 'TAKEOFF_ROLL'
-              ? 'Taxiing'
-              : 'Live Sync';
-            return (
-              <button
-                type="button"
-                onClick={() => onSnapToLive?.()}
-                title={
-                  isGpsLive
-                    ? 'Live Phone GPS lock — tap to snap to current plane position'
-                    : isAdsbLive
-                    ? `Live ADS-B (${liveTrack?.providerName || 'adsb.lol'}) — tap to snap to live position`
-                    : isOfflineSynced
-                    ? 'Cached offline for Airplane Mode — GPS auto-locks near window'
-                    : 'Waiting for takeoff — auto-starts live tracking at liftoff'
-                }
-                className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 border active:scale-95 transition whitespace-nowrap ${
-                  isGpsLive || isAdsbLive
-                    ? 'bg-[#30D158]/18 border-[#30D158]/45 text-[#30D158] hover:bg-[#30D158]/25'
-                    : isOfflineSynced
-                    ? 'bg-[#38BDF8]/14 border-[#38BDF8]/35 text-[#7DD3FC] hover:bg-[#38BDF8]/22'
-                    : isEstimated
-                    ? 'bg-[#FF9F0A]/14 border-[#FF9F0A]/35 text-[#FDE68A]'
-                    : 'bg-white/[0.08] border-white/14 text-white/75 hover:bg-white/[0.14]'
-                }`}
-              >
-                <Radio
-                  className={`w-3 h-3 shrink-0 ${
-                    isGpsLive || isAdsbLive ? 'animate-pulse' : 'opacity-75'
-                  }`}
-                />
-                <span>{statusText}</span>
-              </button>
-            );
-          })()}
-        </div>
+        )}
       </div>
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
@@ -698,7 +687,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   .slice(0, 3);
                 if (leftSights.length === 0) return null;
                 return (
-                  <ul className="hidden lg:block pt-2 border-t border-white/[0.08] space-y-1 overflow-hidden">
+                  <ul className="hidden lg:block pt-2 border-t border-white/[0.08] space-y-1 min-h-[58px] overflow-hidden">
                     {leftSights.map((p) => (
                       <li
                         key={p.id}
@@ -763,7 +752,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   .slice(0, 3);
                 if (rightSights.length === 0) return null;
                 return (
-                  <ul className="hidden lg:block pt-2 border-t border-white/[0.08] space-y-1 overflow-hidden">
+                  <ul className="hidden lg:block pt-2 border-t border-white/[0.08] space-y-1 min-h-[58px] overflow-hidden">
                     {rightSights.map((p) => (
                       <li
                         key={p.id}
@@ -806,43 +795,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           )}
         </section>
 
-        {/* 3. Unified Route & Flight Playback Card (Origin <> Dest + Play + 3D Camera + Phase/Vis/Lighting) */}
-        <div className="ios-glass-card rounded-[20px] p-3.5 space-y-3">
-          {/* Origin <> Duration & Times <> Destination inside the Playback Card */}
-          <div className="flex items-end justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
-            <div>
-              <div className="text-[22px] font-bold text-white tracking-tight leading-none">
-                {flight.origin.iata}
-              </div>
-              <div className="text-[11px] text-white/55 mt-1">{flight.origin.city}</div>
-            </div>
-
-            <div className="text-center flex flex-col items-center">
-              <div className="flex items-center gap-1.5">
-                {flight.status === 'In Flight' && (
-                  <span className="relative flex h-2 w-2 shrink-0" title="Live Airborne">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#30D158]" />
-                  </span>
-                )}
-                <span className="text-[12px] font-medium text-white/80 tabular-nums">
-                  {flight.status === 'In Flight' ? 'Live · ' : ''}
-                  {remH > 0 ? `${remH}h ` : ''}{remM}m left
-                </span>
-              </div>
-              <div className="text-[10.5px] text-white/45 font-mono-tabular mt-0.5">
-                {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
-              </div>
-            </div>
-
-            <div className="text-right">
-              <div className="text-[22px] font-bold text-white tracking-tight leading-none">
-                {flight.destination.iata}
-              </div>
-              <div className="text-[11px] text-white/55 mt-1">{flight.destination.city}</div>
-            </div>
-          </div>
-
+        {/* 3. Unified Route & Flight Playback Card: Play + Scrubber ABOVE Airport Codes (Always Above-the-Fold!) */}
+        <div className="ios-glass-card rounded-[20px] p-3.5 space-y-2.5">
+          {/* Primary Playback Row on Top: Play · (Restart if underway) · Wide Scrubber · (Now) · 3D Eye */}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -851,7 +806,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               className={`w-9 h-9 rounded-full active:scale-95 flex items-center justify-center transition shrink-0 ${
                 isSimulating
                   ? 'bg-white text-black shadow-sm'
-                  : 'bg-white/[0.1] hover:bg-white/[0.18] text-white'
+                  : 'bg-white/[0.12] hover:bg-white/[0.2] text-white'
               }`}
             >
               <MorphIcon stateKey={isSimulating ? 'pause' : 'play'}>
@@ -863,17 +818,19 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </MorphIcon>
             </button>
 
-            <button
-              type="button"
-              onClick={onRestartFlight}
-              aria-label="Restart flight from takeoff"
-              title="Restart flight (t = 0)"
-              className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 text-white/85 flex items-center justify-center transition shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            {flightProgressPct > 1 && (
+              <button
+                type="button"
+                onClick={onRestartFlight}
+                aria-label="Restart flight from takeoff"
+                title="Restart flight (t = 0)"
+                className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 text-white/85 flex items-center justify-center transition shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
 
-            {/* Single Clean Playback Bar: White Thumb Rides Cleanly Over Colored POI Dots (Zero Overlap!) */}
+            {/* Wide Clean Playback Bar: White Thumb Rides Cleanly Over Colored POI Dots */}
             <div className="flex-1 min-w-0 relative isolate flex items-center h-6">
               <div
                 className="absolute left-0 right-0 h-1.5 rounded-full bg-white/[0.14] pointer-events-none overflow-hidden"
@@ -928,7 +885,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </button>
               )}
 
-            {/* Clean 3-Mode Camera Toggle: Chase (Follow) · Right · Left */}
+            {/* Single Clean 3-Mode Camera Toggle: Chase · Right · Left */}
             {onToggleWindowView && (
               <button
                 type="button"
@@ -962,80 +919,74 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <Eye className="w-4 h-4" />
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={onToggleFollowPlane}
-              aria-label={followPlane ? 'Stop following plane' : 'Follow plane'}
-              title={followPlane ? 'Following plane' : 'Follow plane'}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition shrink-0 active:scale-95 ${
-                followPlane
-                  ? 'bg-white text-black shadow-sm'
-                  : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/85'
-              }`}
-            >
-              <Plane className="w-4 h-4" />
-            </button>
           </div>
 
-          <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-white/60 font-mono-tabular px-0.5 whitespace-nowrap">
-            <div className="flex items-center gap-1 shrink-0">
-              {(() => {
-                const visTier =
-                  avgCloudPct <= 35
-                    ? { label: 'High Vis', dot: 'bg-[#30D158]', cls: 'text-[#86EFAC] border-[#30D158]/30 bg-[#30D158]/10' }
-                    : avgCloudPct <= 70
-                    ? { label: 'Med Vis', dot: 'bg-[#FACC15]', cls: 'text-[#FDE68A] border-[#FACC15]/30 bg-[#FACC15]/10' }
-                    : { label: 'Low Vis', dot: 'bg-white/50', cls: 'text-white/75 border-white/15 bg-white/[0.07]' };
-                return (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    }
-                    title="Jump to Flight Conditions"
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border font-sans text-[9.5px] font-semibold hover:brightness-110 active:scale-95 transition cursor-pointer shrink-0 ${visTier.cls}`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
-                    <span>{visTier.label}</span>
-                  </button>
-                );
-              })()}
-              <span
-                className={`px-1.5 py-0.5 rounded-full border font-sans text-[9.5px] font-semibold shrink-0 transition-colors ${
-                  altEstimate.phase === 'Climb' || altEstimate.phase === 'Descent'
-                    ? 'bg-[#30D158]/16 border-[#30D158]/40 text-[#86EFAC]'
-                    : 'bg-[#38BDF8]/14 border-[#38BDF8]/35 text-[#7DD3FC]'
-                }`}
-              >
-                {altEstimate.phase}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                }
-                title="Jump to Sun & Sky Details"
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border font-sans text-[9.5px] font-semibold shrink-0 ${lightingBadgeClass}`}
-              >
-                {flightConditions.lighting === 'night' ? (
-                  <Moon className="w-2.5 h-2.5" />
-                ) : flightConditions.lighting === 'twilight' ? (
-                  <Sunset className="w-2.5 h-2.5" />
-                ) : (
-                  <Sun className="w-2.5 h-2.5" />
-                )}
-                <span>{flightConditions.lightingLabel}</span>
-              </button>
+          {/* Origin <> Duration & Times <> Destination Anchored Cleanly Below Play */}
+          <div className="flex items-end justify-between gap-2 pt-2 border-t border-white/[0.08]">
+            <div>
+              <div className="text-[20px] font-bold text-white tracking-tight leading-none">
+                {flight.origin.iata}
+              </div>
+              <div className="text-[11px] text-white/55 mt-1">{flight.origin.city}</div>
             </div>
-            <span className="shrink-0 tabular-nums">
-              {formatDurationHM(elapsedMin)} ·{' '}
-              <span className="text-white/90 font-semibold">
+
+            <div className="text-center flex flex-col items-center">
+              <div className="flex items-center gap-1.5">
+                {flight.status === 'In Flight' && (
+                  <span className="relative flex h-2 w-2 shrink-0" title="Live Airborne">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#30D158]" />
+                  </span>
+                )}
+                <span className="text-[12px] font-medium text-white/80 tabular-nums">
+                  {flight.status === 'In Flight' ? 'Live · ' : ''}
+                  {remH > 0 ? `${remH}h ` : ''}{remM}m left
+                </span>
+              </div>
+              <div className="text-[10.5px] text-white/45 font-mono-tabular mt-0.5">
+                {flight.departureLocalLabel} → {flight.arrivalLocalLabel}
+              </div>
+            </div>
+
+            <div className="text-right">
+              <div className="text-[20px] font-bold text-white tracking-tight leading-none">
+                {flight.destination.iata}
+              </div>
+              <div className="text-[11px] text-white/55 mt-1">{flight.destination.city}</div>
+            </div>
+          </div>
+
+          {/* Calm Single-Pill Telemetry Line: 1 Vis Pill + Quiet Phase / Lighting / Altitude / Elapsed */}
+          <div className="flex items-center justify-between gap-2 text-[10.5px] text-white/55 px-0.5 whitespace-nowrap">
+            {(() => {
+              const visTier =
+                avgCloudPct <= 35
+                  ? { label: 'High Vis', dot: 'bg-[#30D158]', cls: 'text-[#86EFAC] border-[#30D158]/30 bg-[#30D158]/10' }
+                  : avgCloudPct <= 70
+                  ? { label: 'Med Vis', dot: 'bg-[#FACC15]', cls: 'text-[#FDE68A] border-[#FACC15]/30 bg-[#FACC15]/10' }
+                  : { label: 'Low Vis', dot: 'bg-white/50', cls: 'text-white/75 border-white/15 bg-white/[0.07]' };
+              return (
+                <button
+                  type="button"
+                  onClick={() =>
+                    weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  title="Jump to Flight Information"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold hover:brightness-110 active:scale-95 transition cursor-pointer shrink-0 ${visTier.cls}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
+                  <span>{visTier.label}</span>
+                </button>
+              );
+            })()}
+            <span className="font-mono-tabular tabular-nums truncate">
+              {altEstimate.phase} · {flightConditions.lightingLabel} ·{' '}
+              <span className="text-white/85 font-semibold">
                 {altEstimate.altitudeFt >= 10000
                   ? `${Math.round(altEstimate.altitudeFt / 1000)}k ft`
                   : altEstimate.formattedFt}
               </span>{' '}
-              · {flight.distanceMiles.toLocaleString()} mi
+              · {formatDurationHM(elapsedMin)}
             </span>
           </div>
 
@@ -1056,31 +1007,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           )}
         </div>
 
-        {/* Clean Quick Jump Row: Go to Timeline | Go to Flight Info */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              timelineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-            className="h-8 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.08] text-[11px] font-semibold text-white/85 flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
-          >
-            <span>Go to Timeline</span>
-            <span className="text-white/45 font-mono-tabular">({flight.pois.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-            className="h-8 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.08] text-[11px] font-semibold text-white/85 flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
-          >
-            <span>Go to Flight Info</span>
-          </button>
-        </div>
-
         {/* 5. Timeline Section (Clean Header: TIMELINE + Compact/Cards Toggle + Filter Pills) */}
-        <section ref={timelineRef} className="space-y-3 pt-1">
+        <section className="space-y-3 pt-1">
           <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
             <div className="flex items-center gap-2 shrink-0">
               <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
@@ -1554,337 +1482,272 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </section>
 
-        {/* 6. Always-Visible Live Moving Cabin Sun Dial + 3 Clean Tap-to-Expand Detail Rows */}
-        <section ref={weatherDetailsRef} className="space-y-3 pt-2">
-          {/* Always-Visible Live Moving Cabin Sun Path + Sleep / Views / Avoid Wing Rows */}
-          <CabinSunDial
-            flight={flight}
-            flightProgressPct={flightProgressPct}
-            sunGlare={sunGlare}
-            recommendedSide={recommendedSide}
-          />
+        {/* 6. Unified Single Toggleable FLIGHT INFORMATION Section (Auto-Expanded by Default) */}
+        <section ref={weatherDetailsRef} className="space-y-2.5 pt-2">
+          <button
+            type="button"
+            onClick={() => setFlightInfoExpanded((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 px-1 py-1 text-left group"
+          >
+            <span className="text-[11px] font-bold uppercase tracking-wider text-white/60 group-hover:text-white/85 transition">
+              Flight Information
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-white/50 group-hover:text-white/80 shrink-0 transition-transform duration-200 ${
+                flightInfoExpanded ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
 
-          {/* Expandable Row 1: SUN & SKY DETAILS */}
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedSections((prev) => ({ ...prev, sun: !prev.sun }))
-              }
-              className="w-full ios-glass-card rounded-[18px] px-3.5 py-3 flex items-center justify-between gap-2 hover:bg-white/[0.08] transition text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-bold uppercase tracking-wider text-white/85">
-                  Sun &amp; Sky Details
-                </div>
-                <div className="text-[11px] text-white/55 mt-0.5 truncate">
-                  {sunGlare.isFullNight
-                    ? `${celestial.moon.phaseName} (${celestial.moon.illuminationPct}%) · Kp ${auroraForecast.kpIndex.toFixed(1)}`
-                    : `Shade ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'} · ${sunGlare.solarEventLabel} · Kp ${auroraForecast.kpIndex.toFixed(1)}`}
-                </div>
-              </div>
-              <ChevronDown
-                className={`w-4 h-4 text-white/55 shrink-0 transition-transform duration-200 ${
-                  expandedSections.sun ? 'rotate-180' : ''
-                }`}
+          {flightInfoExpanded && (
+            <div className="space-y-2.5">
+              {/* 1. Draggable Live Cabin Sun Path + 2. Sleep / Views / Avoid */}
+              <CabinSunDial
+                flight={flight}
+                flightProgressPct={flightProgressPct}
+                sunGlare={sunGlare}
+                recommendedSide={recommendedSide}
+                onChangeProgress={onChangeProgress}
               />
-            </button>
 
-            {expandedSections.sun && (
-            <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
-                    Sun Glare
-                  </span>
-                  <Sun className="w-3.5 h-3.5 text-white/55 shrink-0" />
-                </div>
-                <div className="text-[11px] font-bold text-white font-mono-tabular leading-tight">
-                  {sunGlare.isFullNight
-                    ? 'Night · 0%'
-                    : `L ${sunGlare.leftSunPct}% · R ${sunGlare.rightSunPct}%`}
-                </div>
-                <div className="text-[10px] text-white/55 leading-snug">
-                  {sunGlare.isFullNight
-                    ? 'No sun glare'
-                    : `Shade on ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
-                </div>
-              </div>
-
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
-                    Solar
-                  </span>
-                  <Sunset className="w-3.5 h-3.5 text-white/55 shrink-0" />
-                </div>
-                <div className="text-[11px] font-bold text-white leading-tight">
-                  {sunGlare.solarEventLabel}
-                </div>
-                <div className="text-[10px] text-white/55 leading-snug">
-                  {sunGlare.solarEventDetail}
-                </div>
-              </div>
-
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
-                    Aurora
-                  </span>
-                  <Sparkles className="w-3.5 h-3.5 text-white/55 shrink-0" />
-                </div>
-                <div className="flex items-center gap-1 flex-wrap">
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-white/85">
-                    {auroraForecast.level}
-                  </span>
-                  <span className="text-[10px] font-mono-tabular text-white/75">
-                    Kp {auroraForecast.kpIndex.toFixed(1)}
-                  </span>
-                </div>
-                <div className="text-[10px] text-white/55 leading-snug">
-                  {sunGlare.isFullNight
-                    ? `${celestial.moon.phaseName} · ${celestial.moon.illuminationPct}%`
-                    : sunGlare.isHighLatitude
-                    ? 'High-lat route'
-                    : 'NOAA live Kp'}
-                </div>
-              </div>
-            </div>
-            )}
-          </div>
-
-          {/* Expandable Row 2: FLIGHT CONDITIONS */}
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedSections((prev) => ({ ...prev, conditions: !prev.conditions }))
-              }
-              className="w-full ios-glass-card rounded-[18px] px-3.5 py-3 flex items-center justify-between gap-2 hover:bg-white/[0.08] transition text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-bold uppercase tracking-wider text-white/85">
-                  Flight Conditions
-                </div>
-                <div className="text-[11px] text-white/55 mt-0.5 truncate">
-                  {routeWeather.origin.cloudCoverPct <= 25 ? 'Clear Skies' : 'Partly Cloudy'} ·{' '}
-                  {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi vis
-                  {windApproach ? ` · ${windApproach.runwayLabel.split(' (')[0]}` : ''}
-                </div>
-              </div>
-              <ChevronDown
-                className={`w-4 h-4 text-white/55 shrink-0 transition-transform duration-200 ${
-                  expandedSections.conditions ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {expandedSections.conditions && (
-            <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
-                    {flight.origin.iata} Climb
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {routeWeather.origin.recentRainMm > 0.5 ? (
-                      <CloudRain className="w-3.5 h-3.5 text-white/55" />
-                    ) : routeWeather.origin.cloudCoverPct <= 25 ? (
-                      <Sun className="w-3.5 h-3.5 text-white/55" />
-                    ) : (
-                      <Cloud className="w-3.5 h-3.5 text-white/55" />
-                    )}
-                    <ArrowUpRight className="w-3 h-3 text-white/45" />
+              {/* 3. Sun Glare · Solar · Aurora */}
+              <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
+                <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                      Sun Glare
+                    </span>
+                    <Sun className="w-3.5 h-3.5 text-white/55 shrink-0" />
+                  </div>
+                  <div className="text-[11px] font-bold text-white font-mono-tabular leading-tight">
+                    {sunGlare.isFullNight
+                      ? 'Night · 0%'
+                      : `L ${sunGlare.leftSunPct}% · R ${sunGlare.rightSunPct}%`}
+                  </div>
+                  <div className="text-[10px] text-white/55 leading-snug">
+                    {sunGlare.isFullNight
+                      ? 'No sun glare'
+                      : `Shade on ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
                   </div>
                 </div>
-                <div className="text-[11.5px] font-bold text-white leading-tight">
-                  {routeWeather.origin.recentRainMm > 0.5
-                    ? 'Light Rain'
-                    : routeWeather.origin.cloudCoverPct <= 25
-                    ? 'Clear Skies'
-                    : 'Partly Cloudy'}
+
+                <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                      Solar
+                    </span>
+                    <Sunset className="w-3.5 h-3.5 text-white/55 shrink-0" />
+                  </div>
+                  <div className="text-[11px] font-bold text-white leading-tight">
+                    {sunGlare.solarEventLabel}
+                  </div>
+                  <div className="text-[10px] text-white/55 leading-snug">
+                    {sunGlare.solarEventDetail}
+                  </div>
                 </div>
-                <div className="text-[10px] text-white/55 font-mono-tabular leading-snug">
-                  {routeWeather.origin.cloudCoverPct}% cld · {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi
+
+                <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                      Aurora
+                    </span>
+                    <Sparkles className="w-3.5 h-3.5 text-white/55 shrink-0" />
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-white/85">
+                      {auroraForecast.level}
+                    </span>
+                    <span className="text-[10px] font-mono-tabular text-white/75">
+                      Kp {auroraForecast.kpIndex.toFixed(1)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-white/55 leading-snug">
+                    {sunGlare.isFullNight
+                      ? `${celestial.moon.phaseName} · ${celestial.moon.illuminationPct}%`
+                      : sunGlare.isHighLatitude
+                      ? 'High-lat route'
+                      : 'NOAA live Kp'}
+                  </div>
                 </div>
               </div>
 
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
-                    Cruise
+              {/* 4. Climb · Cruise · Land */}
+              <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
+                <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                      {flight.origin.iata} Climb
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {routeWeather.origin.recentRainMm > 0.5 ? (
+                        <CloudRain className="w-3.5 h-3.5 text-white/55" />
+                      ) : routeWeather.origin.cloudCoverPct <= 25 ? (
+                        <Sun className="w-3.5 h-3.5 text-white/55" />
+                      ) : (
+                        <Cloud className="w-3.5 h-3.5 text-white/55" />
+                      )}
+                      <ArrowUpRight className="w-3 h-3 text-white/45" />
+                    </div>
+                  </div>
+                  <div className="text-[11.5px] font-bold text-white leading-tight">
+                    {routeWeather.origin.recentRainMm > 0.5
+                      ? 'Light Rain'
+                      : routeWeather.origin.cloudCoverPct <= 25
+                      ? 'Clear Skies'
+                      : 'Partly Cloudy'}
+                  </div>
+                  <div className="text-[10px] text-white/55 font-mono-tabular leading-snug">
+                    {routeWeather.origin.cloudCoverPct}% cld · {Math.round(routeWeather.origin.visibilityMeters / 1609)} mi
+                  </div>
+                </div>
+
+                <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                      Cruise
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {sunGlare.isFullNight ? (
+                        <Moon className="w-3.5 h-3.5 text-white/55" />
+                      ) : routeWeather.midpoint.cloudCoverPct <= 30 ? (
+                        <Sun className="w-3.5 h-3.5 text-white/55" />
+                      ) : (
+                        <Cloud className="w-3.5 h-3.5 text-white/55" />
+                      )}
+                      <ArrowRight className="w-3 h-3 text-white/45" />
+                    </div>
+                  </div>
+                  <div className="text-[11.5px] font-bold text-white leading-tight">
+                    {sunGlare.isFullNight
+                      ? 'Night Sky'
+                      : routeWeather.midpoint.cloudCoverPct <= 30
+                      ? 'Clear View'
+                      : 'Scattered'}
+                  </div>
+                  <div className="text-[10px] text-white/55 leading-snug">
+                    {sunGlare.isFullNight
+                      ? `Kp ${auroraForecast.kpIndex.toFixed(1)} · City lights`
+                      : routeWeather.midpoint.cloudDeckNote ??
+                        `Shade ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
+                  </div>
+                </div>
+
+                <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                      {flight.destination.iata} Land
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {routeWeather.destination.recentRainMm > 0.5 ? (
+                        <CloudRain className="w-3.5 h-3.5 text-white/55" />
+                      ) : routeWeather.destination.cloudCoverPct <= 25 ? (
+                        <Sun className="w-3.5 h-3.5 text-white/55" />
+                      ) : (
+                        <Cloud className="w-3.5 h-3.5 text-white/55" />
+                      )}
+                      <ArrowDownRight className="w-3 h-3 text-white/45" />
+                    </div>
+                  </div>
+                  <div className="text-[11.5px] font-bold text-white leading-tight">
+                    {routeWeather.destination.recentRainMm > 0.5
+                      ? 'Showers'
+                      : routeWeather.destination.cloudCoverPct <= 25
+                      ? 'Clear View'
+                      : 'Partly Cloudy'}
+                  </div>
+                  <div className="text-[10px] text-white/55 font-mono-tabular leading-snug">
+                    {windApproach
+                      ? windApproach.runwayLabel.split(' (')[0]
+                      : `${routeWeather.destination.cloudCoverPct}% cld · ${Math.round(routeWeather.destination.visibilityMeters / 1609)} mi`}
+                  </div>
+                </div>
+              </div>
+
+              {/* 5. Aircraft / Flight Name + Draggable 3D Livery Render */}
+              <div className="ios-glass-card rounded-[20px] p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center flex-wrap gap-2">
+                      <div className="text-sm font-bold text-white">{flight.aircraftType}</div>
+                      {hasRealFlightNumber(flight) && (
+                        <span className="px-2 py-0.5 rounded-lg bg-white/[0.1] font-mono-tabular text-[10.5px] font-semibold text-white shrink-0">
+                          {flight.aircraftCode}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-white/55 font-mono-tabular mt-0.5">
+                      {getRealRegistration(flight)
+                        ? `${getRealRegistration(flight)} · ${flight.distanceMiles.toLocaleString()} mi`
+                        : `${flight.distanceMiles.toLocaleString()} mi route`}
+                      {cabinSpecs.hasStarlink ? ' · Starlink Wi-Fi' : ''}
+                    </div>
+                  </div>
+                  <AircraftLiveryRender
+                    airlineCode={flight.airlineCode}
+                    brandColor={flight.brandColor}
+                  />
+                </div>
+              </div>
+
+              {/* 6. Altitude Profile (Directly Beneath Aircraft Card) */}
+              <div className="ios-glass-card rounded-[18px] px-3.5 py-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-white/55">
+                  <span>Altitude Profile</span>
+                  <span className="font-mono-tabular text-white/80">
+                    {altEstimate.formattedFt} · Cruise {Math.round(flight.cruiseAltitudeFt / 1000)}k ft
                   </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {sunGlare.isFullNight ? (
-                      <Moon className="w-3.5 h-3.5 text-white/55" />
-                    ) : routeWeather.midpoint.cloudCoverPct <= 30 ? (
-                      <Sun className="w-3.5 h-3.5 text-white/55" />
-                    ) : (
-                      <Cloud className="w-3.5 h-3.5 text-white/55" />
-                    )}
-                    <ArrowRight className="w-3 h-3 text-white/45" />
-                  </div>
                 </div>
-                <div className="text-[11.5px] font-bold text-white leading-tight">
-                  {sunGlare.isFullNight
-                    ? 'Night Sky'
-                    : routeWeather.midpoint.cloudCoverPct <= 30
-                    ? 'Clear View'
-                    : 'Scattered'}
-                </div>
-                <div className="text-[10px] text-white/55 leading-snug">
-                  {sunGlare.isFullNight
-                    ? `Kp ${auroraForecast.kpIndex.toFixed(1)} · City lights`
-                    : routeWeather.midpoint.cloudDeckNote ??
-                      `Shade ${sunGlare.shadeSide === 'LEFT' ? 'Left' : 'Right'}`}
-                </div>
+                {(() => {
+                  const cruiseAlt = Math.max(10000, flight.cruiseAltitudeFt || 35000);
+                  const ceilAlt = Math.max(42000, Math.round(cruiseAlt * 1.48));
+                  const pts: string[] = [];
+                  for (let i = 0; i <= 32; i++) {
+                    const p = (i / 32) * 100;
+                    const a = estimateFlightAltitude(flight, p).altitudeFt;
+                    const x = (p / 100) * 260;
+                    const y = 56 - Math.min(1, a / ceilAlt) * 44;
+                    pts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
+                  }
+                  const curAlt = estimateFlightAltitude(flight, flightProgressPct).altitudeFt;
+                  const curX = (flightProgressPct / 100) * 260;
+                  const curY = 56 - Math.min(1, curAlt / ceilAlt) * 44;
+                  const cruiseY = 56 - Math.min(1, cruiseAlt / ceilAlt) * 44;
+                  return (
+                    <svg viewBox="0 0 260 62" className="w-full h-14 overflow-visible">
+                      <defs>
+                        <linearGradient id="wsAltSparkStroke" x1="0" y1="0" x2="1" y2="0">
+                          <stop offset="0%" stopColor="#30D158" />
+                          <stop offset="20%" stopColor="#30D158" />
+                          <stop offset="35%" stopColor="#38BDF8" />
+                          <stop offset="65%" stopColor="#E2F1FF" />
+                          <stop offset="80%" stopColor="#30D158" />
+                          <stop offset="100%" stopColor="#30D158" />
+                        </linearGradient>
+                        <linearGradient id="wsAltSparkFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.28" />
+                          <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+                        </linearGradient>
+                      </defs>
+                      <line x1="0" y1="12" x2="260" y2="12" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 4" />
+                      <line x1="0" y1={cruiseY.toFixed(1)} x2="260" y2={cruiseY.toFixed(1)} stroke="rgba(255,255,255,0.10)" strokeDasharray="2 3" />
+                      <line x1="0" y1="56" x2="260" y2="56" stroke="rgba(255,255,255,0.12)" />
+                      <path d={`${pts.join(' ')} L260,56 L0,56 Z`} fill="url(#wsAltSparkFill)" />
+                      <path d={pts.join(' ')} fill="none" stroke="url(#wsAltSparkStroke)" strokeWidth="2.1" strokeLinecap="round" />
+                      {flight.pois.map((poi) => {
+                        const px = (poi.progressPct / 100) * 260;
+                        const pa = estimateFlightAltitude(flight, poi.progressPct).altitudeFt;
+                        const py = 56 - Math.min(1, pa / ceilAlt) * 44;
+                        const fill = poi.side === 'LEFT' ? '#38BDF8' : poi.side === 'RIGHT' ? '#FF9F0A' : '#30D158';
+                        return <circle key={poi.id} cx={px} cy={py} r="2.6" fill={fill} stroke="#0B0D12" strokeWidth="0.9" />;
+                      })}
+                      <circle cx={curX} cy={curY} r="3.8" fill="#FFFFFF" stroke="#0B0D12" strokeWidth="1.4" />
+                    </svg>
+                  );
+                })()}
               </div>
 
-              <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">
-                    {flight.destination.iata} Land
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {routeWeather.destination.recentRainMm > 0.5 ? (
-                      <CloudRain className="w-3.5 h-3.5 text-white/55" />
-                    ) : routeWeather.destination.cloudCoverPct <= 25 ? (
-                      <Sun className="w-3.5 h-3.5 text-white/55" />
-                    ) : (
-                      <Cloud className="w-3.5 h-3.5 text-white/55" />
-                    )}
-                    <ArrowDownRight className="w-3 h-3 text-white/45" />
-                  </div>
-                </div>
-                <div className="text-[11.5px] font-bold text-white leading-tight">
-                  {routeWeather.destination.recentRainMm > 0.5
-                    ? 'Showers'
-                    : routeWeather.destination.cloudCoverPct <= 25
-                    ? 'Clear View'
-                    : 'Partly Cloudy'}
-                </div>
-                <div className="text-[10px] text-white/55 font-mono-tabular leading-snug">
-                  {windApproach
-                    ? windApproach.runwayLabel.split(' (')[0]
-                    : `${routeWeather.destination.cloudCoverPct}% cld · ${Math.round(routeWeather.destination.visibilityMeters / 1609)} mi`}
-                </div>
-              </div>
-            </div>
-            )}
-          </div>
-
-          {/* Expandable Row 3: FLIGHT INFORMATION */}
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedSections((prev) => ({ ...prev, flightInfo: !prev.flightInfo }))
-              }
-              className="w-full ios-glass-card rounded-[18px] px-3.5 py-3 flex items-center justify-between gap-2 hover:bg-white/[0.08] transition text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-bold uppercase tracking-wider text-white/85">
-                  Flight Information
-                </div>
-                <div className="text-[11px] text-white/55 mt-0.5 truncate">
-                  {flight.aircraftType} · {flight.distanceMiles.toLocaleString()} mi
-                  {cabinSpecs.hasStarlink ? ' · Starlink Wi-Fi' : ''}
-                </div>
-              </div>
-              <ChevronDown
-                className={`w-4 h-4 text-white/55 shrink-0 transition-transform duration-200 ${
-                  expandedSections.flightInfo ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {expandedSections.flightInfo && (
-            <>
-            {/* Elevated 56px Live Altitude Profile Sparkline with Generous Sky Headroom & Green Prime-Viewing Flanks */}
-            <div className="ios-glass-card rounded-[18px] px-3.5 py-3 space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-white/55">
-                <span>Altitude Profile</span>
-                <span className="font-mono-tabular text-white/80">
-                  {altEstimate.formattedFt} · Cruise {Math.round(flight.cruiseAltitudeFt / 1000)}k ft
-                </span>
-              </div>
-              {(() => {
-                const cruiseAlt = Math.max(10000, flight.cruiseAltitudeFt || 35000);
-                // Keep generous sky headroom (~38% above cruise line) so the altitude profile breathes cleanly
-                const ceilAlt = Math.max(42000, Math.round(cruiseAlt * 1.48));
-                const pts: string[] = [];
-                for (let i = 0; i <= 32; i++) {
-                  const p = (i / 32) * 100;
-                  const a = estimateFlightAltitude(flight, p).altitudeFt;
-                  const x = (p / 100) * 260;
-                  const y = 56 - Math.min(1, a / ceilAlt) * 44;
-                  pts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
-                }
-                const curAlt = estimateFlightAltitude(flight, flightProgressPct).altitudeFt;
-                const curX = (flightProgressPct / 100) * 260;
-                const curY = 56 - Math.min(1, curAlt / ceilAlt) * 44;
-                const cruiseY = 56 - Math.min(1, cruiseAlt / ceilAlt) * 44;
-                return (
-                  <svg viewBox="0 0 260 62" className="w-full h-14 overflow-visible">
-                    <defs>
-                      <linearGradient id="wsAltSparkStroke" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#30D158" />
-                        <stop offset="20%" stopColor="#30D158" />
-                        <stop offset="35%" stopColor="#38BDF8" />
-                        <stop offset="65%" stopColor="#E2F1FF" />
-                        <stop offset="80%" stopColor="#30D158" />
-                        <stop offset="100%" stopColor="#30D158" />
-                      </linearGradient>
-                      <linearGradient id="wsAltSparkFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.28" />
-                        <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
-                      </linearGradient>
-                    </defs>
-                    {/* Subtle ceiling & cruise reference gridlines */}
-                    <line x1="0" y1="12" x2="260" y2="12" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 4" />
-                    <line x1="0" y1={cruiseY.toFixed(1)} x2="260" y2={cruiseY.toFixed(1)} stroke="rgba(255,255,255,0.10)" strokeDasharray="2 3" />
-                    <line x1="0" y1="56" x2="260" y2="56" stroke="rgba(255,255,255,0.12)" />
-                    <path d={`${pts.join(' ')} L260,56 L0,56 Z`} fill="url(#wsAltSparkFill)" />
-                    <path d={pts.join(' ')} fill="none" stroke="url(#wsAltSparkStroke)" strokeWidth="2.1" strokeLinecap="round" />
-                    {flight.pois.map((poi) => {
-                      const px = (poi.progressPct / 100) * 260;
-                      const pa = estimateFlightAltitude(flight, poi.progressPct).altitudeFt;
-                      const py = 56 - Math.min(1, pa / ceilAlt) * 44;
-                      const fill = poi.side === 'LEFT' ? '#38BDF8' : poi.side === 'RIGHT' ? '#FF9F0A' : '#30D158';
-                      return <circle key={poi.id} cx={px} cy={py} r="2.6" fill={fill} stroke="#0B0D12" strokeWidth="0.9" />;
-                    })}
-                    <circle cx={curX} cy={curY} r="3.8" fill="#FFFFFF" stroke="#0B0D12" strokeWidth="1.4" />
-                  </svg>
-                );
-              })()}
-            </div>
-
-            {/* Aircraft with Interactive Draggable 3D Airline-Livery Render & Crisp Tracker Links */}
-            <div className="ios-glass-card rounded-[20px] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center flex-wrap gap-2">
-                    <div className="text-sm font-bold text-white">{flight.aircraftType}</div>
-                    {hasRealFlightNumber(flight) && (
-                      <span className="px-2 py-0.5 rounded-lg bg-white/[0.1] font-mono-tabular text-[10.5px] font-semibold text-white shrink-0">
-                        {flight.aircraftCode}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-white/55 font-mono-tabular mt-0.5">
-                    {getRealRegistration(flight)
-                      ? `${getRealRegistration(flight)} · ${flight.distanceMiles.toLocaleString()} mi`
-                      : `${flight.distanceMiles.toLocaleString()} mi route`}
-                  </div>
-                </div>
-                <AircraftLiveryRender
-                  airlineCode={flight.airlineCode}
-                  brandColor={flight.brandColor}
-                />
-              </div>
-
-              {/* Shortened Tracker & Google AI Overview Links — Always 1 Single Line */}
-              <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-1 flex-nowrap">
+              {/* 7. Tracker & Google AI Overview Links — Always 1 Single Line */}
+              <div className="ios-glass-card rounded-full px-3 sm:px-3.5 py-2 flex items-center justify-between gap-1 flex-nowrap overflow-hidden">
                 <a
                   href={flightAwareUrl}
                   target="_blank"
@@ -1923,9 +1786,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </a>
               </div>
             </div>
-            </>
-            )}
-          </div>
+          )}
 
           {/* Dedicated Maps Pill Section (No Title, Guaranteed 1 Single Line on Mobile & Desktop; Live Coords Bottom-Right) */}
           <div className="space-y-1.5">

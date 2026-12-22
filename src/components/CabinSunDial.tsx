@@ -14,6 +14,7 @@ interface CabinSunDialProps {
   flightProgressPct: number;
   sunGlare: RouteSunGlareSummary;
   recommendedSide: 'LEFT' | 'RIGHT';
+  onChangeProgress?: (pct: number) => void;
 }
 
 interface SunSample {
@@ -28,6 +29,7 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
   flightProgressPct,
   sunGlare,
   recommendedSide,
+  onChangeProgress,
 }) => {
   const trackCoords = useMemo(() => buildFlightTrackCoords(flight), [flight]);
 
@@ -193,27 +195,43 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
           </div>
         </div>
 
-        {/* Full-Width Day / Twilight / Night Strip with Live Playhead */}
+        {/* Draggable Day / Twilight / Night Strip — Same White Circular Dot Thumb as Timeline Playback! */}
         <div className="space-y-1">
-          <div className="relative h-2 rounded-full overflow-hidden flex bg-white/[0.06]">
-            {samples.map((s, idx) => (
-              <div
-                key={idx}
-                className="flex-1 h-full"
-                style={{
-                  backgroundColor:
-                    s.phase === 'day'
-                      ? '#38BDF8'
-                      : s.phase === 'twilight'
-                      ? '#FF9F0A'
-                      : '#3F3F46',
-                }}
+          <div className="relative isolate flex items-center h-6">
+            <div className="absolute left-0 right-0 h-2 rounded-full overflow-hidden flex bg-white/[0.06] pointer-events-none">
+              {samples.map((s, idx) => (
+                <div
+                  key={idx}
+                  className="flex-1 h-full"
+                  style={{
+                    backgroundColor:
+                      s.phase === 'day'
+                        ? '#38BDF8'
+                        : s.phase === 'twilight'
+                        ? '#FF9F0A'
+                        : '#3F3F46',
+                  }}
+                />
+              ))}
+            </div>
+            {onChangeProgress ? (
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step="any"
+                value={flightProgressPct}
+                onChange={(e) => onChangeProgress(Number(e.target.value))}
+                aria-label="Scrub cabin sun path"
+                title="Drag to watch the sun angle move across the cabin"
+                className="scenic-ombre-slider relative z-20 w-full cursor-pointer"
               />
-            ))}
-            <span
-              style={{ left: `${Math.max(1, Math.min(99, flightProgressPct))}%` }}
-              className="absolute top-0 bottom-0 w-1 -ml-0.5 bg-white shadow-[0_0_6px_#FFFFFF] rounded-full transition-[left] duration-75"
-            />
+            ) : (
+              <span
+                style={{ left: `${Math.max(2, Math.min(98, flightProgressPct))}%` }}
+                className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white shadow-[0_1px_6px_rgba(0,0,0,0.65)] transition-[left] duration-75"
+              />
+            )}
           </div>
           <div className="flex items-center justify-between text-[10px] text-white/50 font-medium">
             <span>Takeoff</span>

@@ -1671,6 +1671,23 @@ export default function App() {
     ? 'calc(96px + env(safe-area-inset-bottom))'
     : `calc(${activeMobileVh}dvh + 16px)`;
 
+  const handleSnapToLive = () => {
+    if (!activeFlight) return;
+    manualPoiLockUntilRef.current = 0;
+    userManualCamRef.current = false;
+    setSelectedPoiId(null);
+    setHasPannedAway(false);
+    const lt = liveTrackByFlight[activeFlight.id];
+    if (
+      lt &&
+      (lt.syncKind === 'gps-live' || lt.syncKind === 'adsb-live' || lt.progressPct > 0)
+    ) {
+      setFlightProgressPct(lt.progressPct);
+    }
+    setFollowPlane(true);
+    setWindowViewSide('CHASE');
+  };
+
   return (
     <div className="h-[100dvh] w-full bg-black text-white overflow-hidden flex flex-col lg:flex-row relative">
 
@@ -1968,18 +1985,7 @@ export default function App() {
                   }}
                   windowViewSide={windowViewSide}
                   liveTrack={liveTrackByFlight[activeFlight.id] ?? null}
-                  onSnapToLive={() => {
-                    manualPoiLockUntilRef.current = 0;
-                    setSelectedPoiId(null);
-                    setHasPannedAway(false);
-                    const lt = liveTrackByFlight[activeFlight.id];
-                    if (lt && (lt.syncKind === 'gps-live' || lt.syncKind === 'adsb-live' || lt.progressPct > 0)) {
-                      setFlightProgressPct(lt.progressPct);
-                    }
-                    setFollowPlane(true);
-                    setWindowViewSide('CHASE');
-                    setRecenterNonce((n) => n + 1);
-                  }}
+                  onSnapToLive={handleSnapToLive}
                   onToggleWindowView={(side) => {
                     setWindowViewSide(side);
                     if (side) {
@@ -2048,6 +2054,16 @@ export default function App() {
           onFocusPlane={() => {
             if (activeTab === 'flights' && activeFlight) {
               setActiveTab('detail');
+            }
+            manualPoiLockUntilRef.current = 0;
+            userManualCamRef.current = false;
+            setSelectedPoiId(null);
+            setHasPannedAway(false);
+            if (activeFlight) {
+              const lt = liveTrackByFlight[activeFlight.id];
+              if (lt && (lt.syncKind === 'gps-live' || lt.syncKind === 'adsb-live')) {
+                setFlightProgressPct(lt.progressPct);
+              }
             }
             setFollowPlane(true);
             setIsSimulating(true);

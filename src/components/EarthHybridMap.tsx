@@ -81,7 +81,6 @@ export interface EarthHybridMapProps {
   userLocationRequest?: { lat: number; lon: number; nonce: number } | null;
   liveTrack?: LiveTrackState | null;
   onTapMap?: () => void;
-  radarEnabled?: boolean;
 }
 
 const EMPTY_FC: GeoJSON.FeatureCollection = {
@@ -569,7 +568,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   userLocationRequest = null,
   liveTrack = null,
   onTapMap,
-  radarEnabled = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const airportOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -1576,83 +1574,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
   }, [mode, satelliteEnabled, mapReady, terrainUnavailable]);
 
-  // Optional Free RainViewer Live Weather Radar Overlay (OFF by default, 4s timeout, cached 10 min)
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    let cancelled = false;
-
-    if (!radarEnabled) {
-      try {
-        if (map.getLayer('rainviewer-radar-layer')) {
-          map.setLayoutProperty('rainviewer-radar-layer', 'visibility', 'none');
-        }
-      } catch {
-        // ignore if style reloading
-      }
-      return;
-    }
-
-    (async () => {
-      try {
-        const w = window as unknown as {
-          __wsRainViewerCache?: { tileUrl: string; fetchedAt: number };
-        };
-        let tileUrl = w.__wsRainViewerCache?.tileUrl;
-        if (!tileUrl || Date.now() - (w.__wsRainViewerCache?.fetchedAt ?? 0) > 10 * 60_000) {
-          const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 4000);
-          const res = await fetch('https://api.rainviewer.com/public/weather-maps.json', {
-            signal: ctrl.signal,
-          });
-          window.clearTimeout(timer);
-          if (!res.ok || cancelled) return;
-          const json = (await res.json()) as {
-            host?: string;
-            radar?: { past?: Array<{ path?: string }> };
-          };
-          const past = json.radar?.past;
-          const latest = past && past.length > 0 ? past[past.length - 1]?.path : null;
-          if (!json.host || !latest) return;
-          tileUrl = `${json.host}${latest}/256/{z}/{x}/{y}/6/1_1.png`;
-          w.__wsRainViewerCache = { tileUrl, fetchedAt: Date.now() };
-        }
-        if (cancelled || !tileUrl) return;
-        if (!map.getSource('rainviewer-radar')) {
-          map.addSource('rainviewer-radar', {
-            type: 'raster',
-            tiles: [tileUrl],
-            tileSize: 256,
-            maxzoom: 12,
-          });
-        }
-        if (!map.getLayer('rainviewer-radar-layer')) {
-          const beforeId = map.getLayer('vector-parks-labels') ? 'vector-parks-labels' : undefined;
-          map.addLayer(
-            {
-              id: 'rainviewer-radar-layer',
-              type: 'raster',
-              source: 'rainviewer-radar',
-              paint: {
-                'raster-opacity': 0.62,
-                'raster-fade-duration': 200,
-              },
-            },
-            beforeId
-          );
-        } else {
-          map.setLayoutProperty('rainviewer-radar-layer', 'visibility', 'visible');
-        }
-      } catch {
-        // Gracefully ignore radar fetch failures
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [radarEnabled, mapReady, styleRevision]);
-
   // Redraw SVG routes whenever flights or activeFlight changes (hidden WebGL route sources skip expensive setData)
   useEffect(() => {
     const map = mapRef.current;
@@ -2128,13 +2049,29 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (handledFocusNonceRef.current === focusPlaneNonce) return;
     handledFocusNonceRef.current = focusPlaneNonce;
 
+    // Immediately cancel any landmark orbit animation so camera snaps cleanly onto the plane!
+    if (orbitRafRef.current !== null) {
+      cancelAnimationFrame(orbitRafRef.current);
+      orbitRafRef.current = null;
+    }
+
+    const curLive =
+      liveTrackRef.current && liveTrackRef.current.flightId === activeFlight.id
+        ? liveTrackRef.current
+        : null;
     const coords = tracksById[activeFlight.id] ?? [];
-    if (coords.length < 2) return;
-    const { pos } = getPlanePosition(coords, progressRef.current);
+    let targetPos: [number, number] | null = null;
+    if (curLive && curLive.currentLat !== null && curLive.currentLon !== null) {
+      targetPos = [curLive.currentLon, curLive.currentLat];
+    } else if (coords.length >= 2) {
+      targetPos = getPlanePosition(coords, progressRef.current).pos;
+    }
+    if (!targetPos) return;
 
     isProgrammaticMoveRef.current = true;
+    map.stop();
     map.flyTo({
-      center: pos,
+      center: targetPos,
       zoom: Math.max(map.getZoom(), 10.6),
       pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 56 : 0,
       duration: 720,
