@@ -7,7 +7,7 @@ interface CompareFeaturesModalProps {
   onExploreRoute?: () => void;
 }
 
-type CellState = 'yes' | 'basic' | 'no';
+type CellState = 'yes' | 'basic' | 'some' | 'no';
 
 const COMPARISON_ROWS: Array<{
   label: string;
@@ -15,11 +15,11 @@ const COMPARISON_ROWS: Array<{
   flighty: CellState;
   seatSites: CellState;
 }> = [
-  { label: 'Left vs. right scores', windowSeat: 'yes', flighty: 'no', seatSites: 'basic' },
-  { label: 'Curated landmark timeline', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
+  { label: 'Left vs. right scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Curated landmark timeline', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
   { label: '3D panned view of sights', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
-  { label: 'Shade & sleep scores', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
-  { label: 'MCP guidance for agents', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
+  { label: 'Shade & sleep scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'MCP guidance for agents', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
   { label: 'Offline Airplane-Mode guide', windowSeat: 'yes', flighty: 'yes', seatSites: 'no' },
   { label: 'Flight tracking & delays', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
   { label: 'Cabin seat & legroom maps', windowSeat: 'basic', flighty: 'no', seatSites: 'yes' },
@@ -61,13 +61,14 @@ export const CompareFeaturesModal: React.FC<CompareFeaturesModalProps> = ({
         </span>
       );
     }
-    if (state === 'basic') {
+    if (state === 'basic' || state === 'some') {
+      const text = state === 'some' ? 'Some' : 'Basic';
       return (
         <span
           className="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-white/[0.08] text-white/65 text-[10px] font-semibold"
-          aria-label="Basic"
+          aria-label={text}
         >
-          Basic
+          {text}
         </span>
       );
     }
