@@ -1183,13 +1183,12 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   })),
               ].sort((a, b) => a.progressPct - b.progressPct);
 
-              // Map aircraft progress piecewise-linearly against each card's ACTUAL dot position (top-5 ≈ 14% down
-              // each card in Cards view, 50% in Compact view) so when a sight says "In 6m", the little plane sits
-              // cleanly ABOVE (just before) that POI's dot, reaches the dot at "Now", and passes below only after!
+              // Always position the timeline plane indicator using flightProgressPct so it smoothly tracks
+              // Start/Play, timeline scrubbing, AND live GPS/ADS-B position (never frozen at 0% when scrubbed!)
               const isLiveLock = Boolean(
                 liveTrack && (liveTrack.syncKind === 'gps-live' || liveTrack.syncKind === 'adsb-live')
               );
-              const livePct = isLiveLock ? liveTrack!.progressPct : flightProgressPct;
+              const livePct = flightProgressPct;
               const showLivePlane =
                 timelineItems.length > 0 && (isLiveLock || isSimulating || flightProgressPct > 0.5);
               let planeTopPct = Math.max(2, Math.min(97, livePct));
