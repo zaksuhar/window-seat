@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Plus,
   ArrowUpRight,
@@ -9,7 +9,7 @@ import {
   History,
   Trash2,
   Compass,
-  Layers,
+  Home,
 } from 'lucide-react';
 import type { FlightRecord, PassportHistoryEntry } from '../types/flight';
 import { getFlightPrimaryTitle, hasRealFlightNumber } from '../utils/flightDisplay';
@@ -17,7 +17,6 @@ import { computeDaysUntil } from '../utils/flightSchedule';
 import { AirlineEmblem } from './AirlineEmblem';
 import type { DockDetent } from './FlightDetailSheet';
 import { OnboardingExperience } from './OnboardingExperience';
-import { CompareFeaturesModal } from './CompareFeaturesModal';
 import { PassportIcon } from './PassportIcon';
 
 interface MyFlightsSheetProps {
@@ -32,6 +31,7 @@ interface MyFlightsSheetProps {
   onSignInWithGoogle: () => void;
   isConnectingGoogle?: boolean;
   onStartOnboarding: () => void;
+  onGoHome: () => void;
   onQuickSelectSeat: (flight: FlightRecord) => void;
   onDeleteFlight?: (flightId: string) => void;
   onDeletePastFlight?: (flightId: string) => void;
@@ -51,13 +51,13 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
   onSignInWithGoogle,
   isConnectingGoogle = false,
   onStartOnboarding,
+  onGoHome,
   onQuickSelectSeat,
   onDeleteFlight,
   onDeletePastFlight,
   onExpandToHalf,
   onClose,
 }) => {
-  const [showCompareModal, setShowCompareModal] = useState(false);
   const pastEntries = passportHistory.filter(
     (entry) => !flights.some((f) => f.id === entry.flightId)
   );
@@ -153,6 +153,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
               onAddToAgent={onOpenAgents}
               onSelectSampleRoute={onSelectSampleRoute}
               onSignInWithGoogle={onSignInWithGoogle}
+              onGoHome={onGoHome}
               isConnectingGoogle={isConnectingGoogle}
             />
           ) : (
@@ -460,7 +461,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
           </div>
         )}
 
-        {/* Start Onboarding + Full-Width Compare Features Footer Pills */}
+        {/* Start Onboarding + Full-Width Go to Homepage Footer Pills */}
         {flights.length > 0 && (
           <div className="px-5 py-4 border-t border-white/[0.08] space-y-2">
             <button
@@ -473,22 +474,15 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setShowCompareModal(true)}
+              onClick={onGoHome}
               className="w-full min-h-[40px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-white/75 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
             >
-              <Layers className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>Compare Features</span>
+              <Home className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span>Go to Homepage</span>
             </button>
           </div>
         )}
       </div>
-
-      {showCompareModal && (
-        <CompareFeaturesModal
-          onClose={() => setShowCompareModal(false)}
-          onExploreRoute={onOpenAddFlight}
-        />
-      )}
     </div>
   );
 };

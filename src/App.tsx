@@ -104,7 +104,6 @@ import { type WindApproachPrediction } from './utils/aerialPhysics';
 import { loadGlobalAirports } from './utils/geoDataLoader';
 import { WindowSeatLogo } from './components/WindowSeatLogo';
 import type { Camera3DMode, ExploreMapPoi } from './components/EarthHybridMap';
-import { QuickCheckModal } from './components/QuickCheckModal';
 import { OnboardingExperience } from './components/OnboardingExperience';
 import { AgentsModal } from './components/AgentsModal';
 import { LandingPage } from './components/LandingPage';
@@ -199,8 +198,8 @@ export default function App() {
   const [selectedExplorePoi, setSelectedExplorePoi] = useState<ExploreMapPoi | null>(null);
   const [airportMetar, setAirportMetar] = useState<AirportMetarReport | null>(null);
   const [loadingMetar, setLoadingMetar] = useState<boolean>(false);
-  const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+  const [landingSection, setLandingSection] = useState<'overview' | 'routes' | 'compare' | 'agents'>('overview');
   const [showLandingPage, setShowLandingPage] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
@@ -945,16 +944,13 @@ export default function App() {
         const realTimePctPerSec =
           100 / Math.max(600, (activeFlight.durationMinutes || 60) * 60);
         const previewSpeedPctPerSec =
-          Math.min(1.5, APP_CONFIG.defaults.basePlaybackPctPerSec * 0.58) *
-          zoomSpeedFactorRef.current *
-          (windowViewSide ? 0.35 : 1);
+          Math.min(1.6, APP_CONFIG.defaults.basePlaybackPctPerSec * 0.72) *
+          Math.max(0.65, zoomSpeedFactorRef.current) *
+          (windowViewSide ? 0.75 : 1);
         const speedPctPerSec = isLiveAirborne ? realTimePctPerSec : previewSpeedPctPerSec;
         let reachedEnd = false;
         setFlightProgressPct((prev) => {
           const next = prev + speedPctPerSec * elapsed;
-          if (prev < 1.8 && next >= 1.8 && selectedPoiIdRef.current === '__origin__') {
-            setSelectedPoiId(null);
-          }
           if (next >= 100) {
             reachedEnd = true;
             return 100;
@@ -1043,6 +1039,9 @@ export default function App() {
   useEffect(() => {
     if (!isSimulating || !activeFlight || activeTab !== 'detail') return;
     if (Date.now() < manualPoiLockUntilRef.current) return;
+    if (selectedPoiId === '__origin__' && flightProgressPct >= 1.8) {
+      setSelectedPoiId(null);
+    }
     if (flightProgressPct >= 98.5) {
       if (selectedPoiId !== '__dest__') {
         setSelectedExplorePoi(null);
@@ -1073,28 +1072,13 @@ export default function App() {
         setSelectedAirport(null);
         setSelectedPoiId(upcoming.id);
       }
-      if (!userManualCamRef.current) {
-        const targetSide: Camera3DMode =
-          upcoming.side === 'LEFT'
-            ? 'LEFT'
-            : upcoming.side === 'RIGHT'
-            ? 'RIGHT'
-            : activeFlight.seat?.confirmedBeforeTakeoff
-            ? activeFlight.seat.side
-            : 'CHASE';
-        if (windowViewSide !== targetSide) {
-          setWindowViewSide(targetSide);
-        }
-      }
+      // Keep Chase locked on the plane during active Start playback; only angle Left/Right if user chose a window view
     } else if (selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__') {
-      // Once cleanly past the active POI (> 1.5% past abeam), hide card and smoothly return to CHASE
+      // Once cleanly past the active POI (> 1.5% past abeam), hide card cleanly
       const currentPoi = activeFlight.pois.find((p) => p.id === selectedPoiId);
       const aheadPct = currentPoi ? currentPoi.progressPct - flightProgressPct : -99;
       if (!currentPoi || aheadPct < -1.5 || aheadPct > 6.5) {
         setSelectedPoiId(null);
-        if (!userManualCamRef.current && (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT')) {
-          setWindowViewSide('CHASE');
-        }
       }
     }
   }, [isSimulating, flightProgressPct, activeFlight, activeTab, selectedPoiId, windowViewSide]);
@@ -1156,29 +1140,17 @@ export default function App() {
           setFlightProgressPct(0);
           triggeredPoisRef.current.clear();
         }
-        // Starting at takeoff shows stop #1 (Departure Airport) while Chase camera immediately locks onto & follows the plane!
+        // Starting playback ALWAYS locks Chase onto the moving plane and shows the departure stop if at takeoff
         if (startPct <= 1.5) {
           setSelectedPoiId('__origin__');
-          setWindowViewSide('CHASE');
         } else {
           const nearPoi = activeFlight.pois.find((p) => {
             const aheadPct = p.progressPct - startPct;
             return aheadPct >= -1.0 && aheadPct <= 6.0;
           });
-          if (nearPoi) {
-            setSelectedPoiId(nearPoi.id);
-            setWindowViewSide(
-              nearPoi.side === 'LEFT'
-                ? 'LEFT'
-                : nearPoi.side === 'RIGHT'
-                ? 'RIGHT'
-                : 'CHASE'
-            );
-          } else {
-            setSelectedPoiId(null);
-            setWindowViewSide('CHASE');
-          }
+          setSelectedPoiId(nearPoi ? nearPoi.id : null);
         }
+        setWindowViewSide('CHASE');
         setFollowPlane(true);
         if (!isWideScreen) {
           setDockDetent('pill');
@@ -1693,10 +1665,18 @@ export default function App() {
     setShowLandingPage(false);
   };
 
+  const handleGoHome = (section: 'overview' | 'routes' | 'compare' | 'agents' = 'overview') => {
+    setShowOnboarding(false);
+    setIsSimulating(false);
+    setLandingSection(section);
+    setShowLandingPage(true);
+  };
+
   if (showLandingPage) {
     return (
       <>
         <LandingPage
+          initialSection={landingSection}
           onExploreMap={handleEnterMap}
           onSelectRoute={(origin, dest) => {
             handleEnterMap();
@@ -1832,12 +1812,12 @@ export default function App() {
             : 'h-[86dvh] max-h-[calc(100dvh-env(safe-area-inset-top)-14px)] ios-glass-sheet bottom-0 left-0 right-0 sm:max-w-[560px] sm:mx-auto lg:max-w-none lg:mx-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t pb-[env(safe-area-inset-bottom)] lg:pb-0'
         }`}
       >
-        {/* Desktop Brand Header with Clickable Plane-Window Logo (Quick Check & Guide) + Primary Search CTA */}
+        {/* Desktop Brand Header with Clickable Plane-Window Logo (Return to Homepage) + Primary Search CTA */}
         <div className="hidden lg:flex items-center justify-between gap-2 px-5 py-3 border-b border-white/[0.08] overflow-hidden">
           <button
             type="button"
-            onClick={() => setShowQuickCheck(true)}
-            title="Quick Window Seat Check & Guide"
+            onClick={() => handleGoHome('overview')}
+            title="Back to Window Seat Homepage"
             className="flex items-center gap-2 min-w-0 hover:opacity-85 active:scale-[0.98] transition cursor-pointer"
           >
             <WindowSeatLogo className="w-6 h-6 text-white shrink-0" />
@@ -2111,6 +2091,7 @@ export default function App() {
                   }}
                   isConnectingGoogle={isConnectingGmail}
                   onStartOnboarding={() => setShowOnboarding(true)}
+                  onGoHome={() => handleGoHome('overview')}
                   onQuickSelectSeat={(f) => setSeatPickerFlightId(f.id)}
                   onDeleteFlight={handleDeleteFlight}
                   onExpandToHalf={() => setDockDetent('half')}
@@ -2132,6 +2113,7 @@ export default function App() {
           flightProgressPct={flightProgressPct}
           selectedPoiId={selectedPoiId}
           followPlane={followPlane}
+          isSimulating={isSimulating}
           isSideBySide={isWideScreen}
           isOffline={effectivelyOffline}
           controlsBottomOffset={controlsBottomOffset}
@@ -3173,14 +3155,6 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Quick Window Seat Check & Learn More Guide Modal */}
-      {showQuickCheck && (
-        <QuickCheckModal
-          onSelectRoute={(flight) => handleAddFlight(flight)}
-          onClose={() => setShowQuickCheck(false)}
-        />
-      )}
-
       {/* Window Seat for Agents Modal */}
       {showAgentsModal && (
         <AgentsModal onClose={() => setShowAgentsModal(false)} />
@@ -3214,6 +3188,7 @@ export default function App() {
               setDockDetent('half');
             }
           }}
+          onGoHome={() => handleGoHome('overview')}
           isConnectingGoogle={isConnectingGmail}
           onClose={() => setShowOnboarding(false)}
         />

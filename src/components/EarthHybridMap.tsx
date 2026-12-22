@@ -61,6 +61,7 @@ export interface EarthHybridMapProps {
   flightProgressPct: number;
   selectedPoiId: string | null;
   followPlane: boolean;
+  isSimulating?: boolean;
   mode: '3d' | '2d';
   satelliteEnabled: boolean;
   fitRouteNonce: number;
@@ -918,6 +919,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   flightProgressPct,
   selectedPoiId,
   followPlane,
+  isSimulating = false,
   mode,
   satelliteEnabled,
   fitRouteNonce,
@@ -1004,6 +1006,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   terrainUnavailableRef.current = terrainUnavailable;
   const activeFlightRef = useRef(activeFlight);
   activeFlightRef.current = activeFlight;
+  const isSimulatingRef = useRef(isSimulating);
+  isSimulatingRef.current = isSimulating;
   const tracksByIdRef = useRef(tracksById);
   tracksByIdRef.current = tracksById;
 
@@ -2360,6 +2364,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
     lastFocusedPoiRef.current = selectedPoiId;
 
+    // During active Start/Play simulation, keep Chase/Window camera locked onto the moving aircraft
+    // while landmark cards pop up cleanly — never detach into a static 9.5s orbit!
+    if (isSimulatingRef.current) {
+      return;
+    }
+
     const use3D = modeRef.current === '3d' && !terrainUnavailableRef.current;
 
     if (selectedPoiId === '__origin__' || selectedPoiId === '__dest__') {
@@ -2621,12 +2631,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const camTransitionUntilRef = useRef<number>(0);
 
   // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window
-  // Yields gracefully while a mid-route 3D POI Pan is active, while ALWAYS following on takeoff ('__origin__')!
+  // Always follows the moving aircraft during active Start/Play simulation; yields only on manual paused POI 3D pan!
   useEffect(() => {
     const map = mapRef.current;
-    const isMidRoutePoiPan = Boolean(
-      selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__'
-    );
+    const isMidRoutePoiPan =
+      !isSimulating &&
+      Boolean(selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__');
     if (!map || !mapReady || !activeFlight || !windowViewSide || isMidRoutePoiPan) {
       if (!windowViewSide) {
         prevWindowModeRef.current = null;
@@ -2697,18 +2707,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     const targetCenter: [number, number] =
       windowViewSide === 'CHASE'
-        ? offsetPoint(0.025, heading)
+        ? offsetPoint(0.012, heading)
         : blendedWindowCenter;
 
-    const targetPitch = windowViewSide === 'CHASE' ? 64 : 68;
+    const use3DCam = modeRef.current === '3d' && !terrainUnavailableRef.current;
+    const targetPitch = use3DCam ? (windowViewSide === 'CHASE' ? 56 : 66) : 0;
     const targetZoom =
       windowViewSide === 'CHASE'
         ? isTerminalPhase
-          ? 12.2
-          : 11.4
+          ? 10.6
+          : 9.4
         : sidePoi
-        ? 12.2
-        : 11.8;
+        ? 11.4
+        : 10.6;
 
     const modeOrPoiChanged =
       prevWindowModeRef.current !== windowViewSide ||
@@ -2718,14 +2729,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     isProgrammaticMoveRef.current = true;
     if (modeOrPoiChanged) {
-      camTransitionUntilRef.current = performance.now() + 600;
+      camTransitionUntilRef.current = performance.now() + 480;
       map.stop();
       map.easeTo({
         center: targetCenter,
         zoom: targetZoom,
         pitch: targetPitch,
         bearing: lookBearing,
-        duration: 540,
+        duration: 440,
         essential: true,
       });
     } else if (performance.now() >= camTransitionUntilRef.current) {
@@ -2736,7 +2747,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         bearing: lookBearing,
       });
     }
-  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId, isSideBySide]);
+  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId, isSimulating, isSideBySide]);
 
   // Continuous smooth 60fps follow during playback (skipped whenever 3D Camera Suite owns the camera!)
   useEffect(() => {

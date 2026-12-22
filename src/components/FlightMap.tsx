@@ -76,6 +76,7 @@ interface FlightMapProps {
   flightProgressPct: number;
   selectedPoiId: string | null;
   followPlane: boolean;
+  isSimulating?: boolean;
   isSideBySide?: boolean;
   isOffline?: boolean;
   controlsBottomOffset?: string;
@@ -125,6 +126,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   flightProgressPct,
   selectedPoiId,
   followPlane,
+  isSimulating = false,
   isSideBySide = false,
   isOffline = false,
   controlsBottomOffset = '16px',
@@ -1190,6 +1192,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               flightProgressPct={flightProgressPct}
               selectedPoiId={selectedPoiId}
               followPlane={followPlane}
+              isSimulating={isSimulating}
               mode={mode}
               satelliteEnabled={satelliteEnabled}
               fitRouteNonce={fitRouteNonce}

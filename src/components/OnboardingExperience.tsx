@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
-import { Search, Eye, Bell, Bot, X, Layers } from 'lucide-react';
+import React from 'react';
+import { Search, Eye, Bell, Bot, X, Home } from 'lucide-react';
 import { WindowSeatLogo } from './WindowSeatLogo';
 import { GoogleSignInButton } from './GoogleSignInButton';
-import { CompareFeaturesModal } from './CompareFeaturesModal';
 
 export const ONBOARDING_SAMPLE_ROUTES = [
   {
@@ -31,6 +30,7 @@ interface OnboardingExperienceProps {
   onAddToAgent: () => void;
   onSelectSampleRoute: (origin: string, dest: string) => void;
   onSignInWithGoogle: () => void;
+  onGoHome?: () => void;
   isConnectingGoogle?: boolean;
   onClose?: () => void;
 }
@@ -41,11 +41,10 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
   onAddToAgent,
   onSelectSampleRoute,
   onSignInWithGoogle,
+  onGoHome,
   isConnectingGoogle = false,
   onClose,
 }) => {
-  const [showCompareModal, setShowCompareModal] = useState(false);
-
   const content = (
     <div className="ios-glass-card rounded-[24px] p-5 space-y-4 relative overflow-hidden">
       {mode === 'modal' && onClose && (
@@ -148,14 +147,16 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
           label="Sign in with Google"
         />
 
-        <button
-          type="button"
-          onClick={() => setShowCompareModal(true)}
-          className="w-full min-h-[42px] px-5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.14] active:scale-[0.98] text-[13px] font-semibold text-white/85 hover:text-white flex items-center justify-center gap-2 transition"
-        >
-          <Layers className="w-4 h-4 text-[#38BDF8]" />
-          <span>Compare Features</span>
-        </button>
+        {onGoHome && (
+          <button
+            type="button"
+            onClick={onGoHome}
+            className="w-full min-h-[42px] px-5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.14] active:scale-[0.98] text-[13px] font-semibold text-white/85 hover:text-white flex items-center justify-center gap-2 transition"
+          >
+            <Home className="w-4 h-4 text-[#38BDF8]" />
+            <span>Go to Homepage</span>
+          </button>
+        )}
       </div>
 
       {/* 3 Iconic Clickable Sample Routes in Subtle Grey */}
@@ -184,36 +185,21 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
     </div>
   );
 
-  const compareModal = showCompareModal ? (
-    <CompareFeaturesModal
-      onClose={() => setShowCompareModal(false)}
-      onExploreRoute={onExploreRoute}
-    />
-  ) : null;
-
   if (mode === 'modal') {
     return (
-      <>
+      <div
+        onClick={onClose}
+        className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto"
+      >
         <div
-          onClick={onClose}
-          className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto"
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-[440px] my-auto"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] my-auto"
-          >
-            {content}
-          </div>
+          {content}
         </div>
-        {compareModal}
-      </>
+      </div>
     );
   }
 
-  return (
-    <>
-      <div className="px-4 py-5">{content}</div>
-      {compareModal}
-    </>
-  );
+  return <div className="px-4 py-5">{content}</div>;
 };

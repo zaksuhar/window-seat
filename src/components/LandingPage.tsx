@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bot,
@@ -18,6 +18,7 @@ interface LandingPageProps {
   onExploreMap: () => void;
   onSelectRoute: (origin: string, dest: string) => void;
   onOpenAgents: () => void;
+  initialSection?: 'overview' | 'routes' | 'compare' | 'agents';
 }
 
 const FEATURED_ROUTES = [
@@ -116,8 +117,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onExploreMap,
   onSelectRoute,
   onOpenAgents,
+  initialSection,
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const handleCopyPrompt = async () => {
     try {
@@ -130,9 +133,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   };
 
   const scrollToSection = (id: string) => {
+    const container = scrollContainerRef.current;
     const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (container && el) {
+      const top = Math.max(0, el.offsetTop - 72);
+      container.scrollTo({ top, behavior: 'smooth' });
+    } else if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
+
+  useEffect(() => {
+    if (!initialSection || initialSection === 'overview') {
+      scrollContainerRef.current?.scrollTo({ top: 0 });
+      return;
+    }
+    const timer = window.setTimeout(() => scrollToSection(initialSection), 60);
+    return () => window.clearTimeout(timer);
+  }, [initialSection]);
 
   const renderCell = (state: CellState, isPrimary = false) => {
     if (state === 'yes') {
@@ -157,7 +175,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   };
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#080D16] text-[#F1F5F9] overflow-x-hidden selection:bg-[#38BDF8]/30">
+    <div
+      ref={scrollContainerRef}
+      style={{ WebkitOverflowScrolling: 'touch' }}
+      className="fixed inset-0 z-[100] w-full h-[100dvh] bg-[#080D16] text-[#F1F5F9] overflow-y-auto overflow-x-hidden overscroll-y-contain selection:bg-[#38BDF8]/30"
+    >
       {/* Sticky Flighty-Style Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-[#080D16]/85 backdrop-blur-xl border-b border-[#263548]/60">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -226,16 +248,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="max-w-4xl mx-auto text-center space-y-5 relative z-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141F2E] border border-[#263548] text-[11px] font-semibold text-[#38BDF8]">
             <Sparkles className="w-3 h-3" />
-            <span>3D Scenic Flight Path &amp; Shade Guide</span>
+            <span>3D Scenic Flight Path Guide</span>
           </div>
 
           <h1 className="font-display text-[38px] sm:text-[56px] font-bold tracking-[-0.03em] text-white leading-[1.05]">
-            See the best view on every flight.
+            Window Seat
           </h1>
 
           <p className="max-w-2xl mx-auto text-[15px] sm:text-[17px] text-[#94A3B8] leading-relaxed">
-            Window Seat scores Left vs. Right windows for iconic landmarks and low-glare sleep,
-            previews your route in interactive 3D, and alerts you offline at 35,000 ft.
+            Pick the best side before you book and never miss a sight in flight.
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
