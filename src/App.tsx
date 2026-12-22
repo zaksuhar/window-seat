@@ -1043,6 +1043,17 @@ export default function App() {
   useEffect(() => {
     if (!isSimulating || !activeFlight || activeTab !== 'detail') return;
     if (Date.now() < manualPoiLockUntilRef.current) return;
+    if (flightProgressPct >= 98.5) {
+      if (selectedPoiId !== '__dest__') {
+        setSelectedExplorePoi(null);
+        setSelectedAirport(null);
+        setSelectedPoiId('__dest__');
+        if (!userManualCamRef.current) {
+          setWindowViewSide('CHASE');
+        }
+      }
+      return;
+    }
     let upcoming: ScenicPOI | null = null;
     let bestScore = Infinity;
     for (const p of activeFlight.pois) {
@@ -2013,7 +2024,14 @@ export default function App() {
                     const isGps = !isPreview && trk?.syncKind === 'gps-live';
                     const isStale = Boolean(trk && isLiveTrackStale(trk) && trk.confirmedPoints.length > 0);
                     const isLive = isGps || (!isPreview && trk?.syncKind === 'adsb-live' && !isStale);
-                    if (isLive) return 'Live';
+                    if (isLive) {
+                      if (trk?.phase === 'TAXI' || trk?.phase === 'TAKEOFF_ROLL') {
+                        const mph = Math.round((trk.groundSpeedKt || 0) * 1.15078);
+                        return mph > 2 ? `Taxiing · ${mph} mph` : 'Taxiing · 0 ft';
+                      }
+                      if (trk?.phase === 'LANDED') return 'Landed';
+                      return 'Live';
+                    }
                     if (effectivelyOffline) return 'Offline';
                     const navConn =
                       typeof navigator !== 'undefined'
