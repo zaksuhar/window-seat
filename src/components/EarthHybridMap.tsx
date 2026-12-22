@@ -155,9 +155,9 @@ function buildHybridStyle(
         tiles: [
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
-        // Standard 256px tiles cut tile count by 4x on desktop & mobile so satellite imagery loads rapidly with zero black squares
+        // Standard 256px tiles with high-res maxzoom 17 so close-up 3D Google Earth POI zooms stay razor-sharp
         tileSize: 256,
-        maxzoom: 15,
+        maxzoom: 17,
       },
       'openfreemap-vector': {
         type: 'vector',
@@ -437,10 +437,13 @@ function buildHybridStyle(
           visibility: is3D ? 'visible' : 'none',
         },
         paint: {
-          'fill-extrusion-color': initialSatellite ? '#475569' : '#334155',
+          'fill-extrusion-color': initialSatellite
+            ? ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#334155', 45, '#64748B', 140, '#94A3B8']
+            : ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#1E293B', 60, '#334155', 140, '#475569'],
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 18],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': initialSatellite ? 0.85 : 0.82,
+          'fill-extrusion-vertical-gradient': true,
+          'fill-extrusion-opacity': initialSatellite ? 0.88 : 0.86,
         },
       },
       {
@@ -1607,12 +1610,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         map.setPaintProperty(
           'city-3d-buildings',
           'fill-extrusion-color',
-          satelliteEnabled ? '#475569' : '#334155'
+          satelliteEnabled
+            ? ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#334155', 45, '#64748B', 140, '#94A3B8']
+            : ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#1E293B', 60, '#334155', 140, '#475569']
         );
         map.setPaintProperty(
           'city-3d-buildings',
           'fill-extrusion-opacity',
-          satelliteEnabled ? 0.85 : 0.82
+          satelliteEnabled ? 0.88 : 0.86
         );
       }
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
@@ -2173,7 +2178,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const use3D = modeRef.current === '3d' && !terrainUnavailableRef.current;
     if (use3D) {
       try {
-        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.3 : 2.0 });
+        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.6 : 2.2 });
         terrainActiveRef.current = true;
         if (map.getLayer('city-3d-buildings')) {
           map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
@@ -2202,19 +2207,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const poi = curFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 
-    // Frame BOTH the flight path / aircraft icon AND the 3D landmark together so the user always has
-    // true window-seat spatial perspective looking from the flight corridor out toward the sight!
+    // Dramatic close-up Google Earth 3D landscape zoom:
+    // Aim camera FROM the flight corridor looking OUT toward the landmark so the user gets true
+    // window-seat perspective with towering 3D buildings, volcanic craters, coastal cliffs & alpine peaks!
     const activeCoords = tracksByIdRef.current[curFlight.id] ?? [];
     let targetCenter: [number, number] = [poi.lon, poi.lat];
     let targetBearing = map.getBearing();
-    let targetZoom =
-      poi.category === 'Volcano' ||
-      poi.category === 'Mountain' ||
-      poi.category === 'Glacier' ||
-      poi.category === 'Canyon'
-        ? 12.2
-        : 12.8;
-    let targetPitch = use3D ? 62 : 0;
+    const isUrban3D =
+      poi.category === 'Skyline' || poi.category === 'Monument' || poi.category === 'Waterway';
+    const isCoastal3D = poi.category === 'Coastline' || poi.category === 'Island';
+    let targetZoom = isUrban3D ? 14.4 : isCoastal3D ? 13.8 : 13.4;
+    let targetPitch = use3D ? (isUrban3D ? 72 : 70) : 0;
 
     if (activeCoords.length >= 2) {
       const anchorPct =
@@ -2231,25 +2234,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       if (distNm >= 0.4) {
         const lookBearing = computeBearingDeg(planePos, [poi.lon, poi.lat]);
-        // Angle slightly from behind the aircraft looking forward-out across the flight path toward the POI
-        const sideOffsetDeg = poi.side === 'LEFT' ? -16 : poi.side === 'RIGHT' ? 16 : -10;
+        // Angle slightly from behind the aircraft looking out across the flight path toward the 3D landmark
+        const sideOffsetDeg = poi.side === 'LEFT' ? -14 : poi.side === 'RIGHT' ? 14 : -10;
         targetBearing = (lookBearing + sideOffsetDeg + 360) % 360;
 
-        // Weighted midpoint favors the 3D landmark (66–74%) so mountains & skylines render big in 3D
-        // while keeping the glowing flight path & plane icon visible in the lower foreground!
-        const poiWeight = distNm <= 6 ? 0.74 : distNm <= 20 ? 0.68 : 0.64;
+        // Keep center tightly locked near the 3D landmark (88–100%) so buildings & peaks render HUGE in 3D,
+        // while keeping the close flight corridor right along the edge for very nearby (< 10 nm) landmarks
+        const poiWeight = distNm <= 10 ? 0.88 : 1.0;
         const midLon = planePos[0] + shortestAngleDiff(planePos[0], poi.lon) * poiWeight;
         const midLat = planePos[1] + (poi.lat - planePos[1]) * poiWeight;
         targetCenter = [midLon, midLat];
-
-        // Closer 3D zoom guarantees crisp extruded buildings & sculpted peaks while keeping corridor context
-        const spanDeg = Math.max(0.022, (distNm * 1.25) / 60);
-        const vpMin = Math.max(320, Math.min(viewportSizeRef.current.w, viewportSizeRef.current.h));
-        const fitZoom = Math.log2((360 * (vpMin / 256)) / (spanDeg * 1.2));
-        const maxCloseZoom =
-          poi.category === 'Skyline' || poi.category === 'Monument' ? 13.4 : 12.8;
-        targetZoom = Math.max(9.6, Math.min(maxCloseZoom, fitZoom));
-        targetPitch = use3D ? (distNm > 25 ? 64 : 68) : 0;
       }
     }
 

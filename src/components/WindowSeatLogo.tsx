@@ -21,9 +21,16 @@ export const WindowSeatLogo: React.FC<WindowSeatLogoProps> = ({ className = 'w-6
       {/* Pure black durable background */}
       <rect width="512" height="512" rx="112" fill="#000000" />
 
-      {/* Geometric yellow triangle mountain peak clipped cleanly inside the window */}
+      {/* Flatter yellow mountain-peak outline centered cleanly inside the airplane window */}
       <g clipPath="url(#wsMinimalWindowClip)">
-        <polygon points="136,426 256,228 376,426" fill="#FACC15" />
+        <polyline
+          points="132,324 256,244 380,324"
+          fill="none"
+          stroke="#FACC15"
+          strokeWidth="26"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </g>
 
       {/* Crisp blue airplane-window outline */}

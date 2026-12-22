@@ -1125,6 +1125,8 @@ export default function App() {
     }
     if (upcoming) {
       if (upcoming.id !== selectedPoiId) {
+        setSelectedExplorePoi(null);
+        setSelectedAirport(null);
         setSelectedPoiId(upcoming.id);
       }
       if (!userManualCamRef.current) {
@@ -1614,6 +1616,8 @@ export default function App() {
     setIsSimulating(false);
     setFollowPlane(false);
     setSelectedPoiId(null);
+    setSelectedExplorePoi(null);
+    setSelectedAirport(null);
     setScenicToast(null);
     setActiveTab('search');
     setDockDetent('full');
@@ -1624,6 +1628,8 @@ export default function App() {
     setIsSimulating(false);
     setFollowPlane(false);
     setSelectedPoiId(null);
+    setSelectedExplorePoi(null);
+    setSelectedAirport(null);
     setScenicToast(null);
     setActiveTab('settings');
     setDockDetent('half');
@@ -2007,6 +2013,8 @@ export default function App() {
                     setFollowPlane(false);
                     setHasPannedAway(false);
                     setWindowViewSide(null);
+                    setSelectedExplorePoi(null);
+                    setSelectedAirport(null);
                     setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
                     setSelectedPoiId(poi.id);
                     if (!isWideScreen && dockDetent !== 'pill') {
