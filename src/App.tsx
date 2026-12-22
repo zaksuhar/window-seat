@@ -1898,7 +1898,7 @@ export default function App() {
               className="h-full min-w-0"
             >
               {activeTab === 'settings' ? (
-                <Suspense fallback={<div className="p-6 text-xs text-white/50">Loading settings…</div>}>
+                <Suspense fallback={<div className="p-6 text-xs text-white/50">Loading settings</div>}>
                   <OfflineAndAlertsView
                     dockDetent={renderedDetent}
                     mapPacks={mapPacks}
@@ -1947,7 +1947,7 @@ export default function App() {
                   />
                 </Suspense>
               ) : activeTab === 'search' ? (
-                <Suspense fallback={<div className="p-6 text-xs text-white/50">Loading search…</div>}>
+                <Suspense fallback={<div className="p-6 text-xs text-white/50">Loading search</div>}>
                   <SearchFlightSheet
                     dockDetent={renderedDetent}
                     isOffline={effectivelyOffline}
@@ -2342,8 +2342,8 @@ export default function App() {
                     className="flex-1 min-w-0 h-full flex items-center gap-2 text-left active:opacity-80 transition"
                   >
                     <Search className="w-4 h-4 text-white/60 shrink-0" />
-                    <span className="text-[13px] font-medium text-white/75 truncate">
-                      Search flight # or route…
+                    <span className="text-[13px] font-medium text-white/75 whitespace-nowrap">
+                      Search flight # or route
                     </span>
                   </button>
                   <button
@@ -2383,8 +2383,8 @@ export default function App() {
                   className="flex-1 min-w-0 h-full flex items-center gap-2 text-left hover:opacity-90 active:opacity-80 transition cursor-pointer"
                 >
                   <Search className="w-3.5 h-3.5 text-white/60 shrink-0" />
-                  <span className="text-[13px] font-medium text-white/75 truncate">
-                    Search flight # or route…
+                  <span className="text-[13px] font-medium text-white/75 whitespace-nowrap">
+                    Search flight # or route
                   </span>
                 </button>
                 <button
@@ -2781,7 +2781,7 @@ export default function App() {
               </div>
 
               {loadingMetar ? (
-                <div className="text-xs text-white/55">Fetching live NOAA aviation weather…</div>
+                <div className="text-xs text-white/55">Fetching live NOAA aviation weather</div>
               ) : airportMetar ? (
                 <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/10">
                   <div>

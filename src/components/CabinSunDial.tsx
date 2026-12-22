@@ -231,7 +231,7 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
             <div className="text-[12.5px] font-semibold text-white whitespace-nowrap">
               {singleLineSunHeadline}
             </div>
-            <div className="text-[10.5px] text-white/55 truncate">
+            <div className="text-[10.5px] text-white/55 leading-snug">
               {currentSun && currentSun.elev > -4
                 ? `Sun on ${currentSun.isSunRight ? 'Right' : 'Left'} (${Math.round(currentSun.elev)}°)${
                     currentMoon && currentMoon.elev > 2 && currentMoon.illuminationPct >= 20

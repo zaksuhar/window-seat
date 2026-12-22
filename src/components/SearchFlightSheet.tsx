@@ -23,6 +23,8 @@ import {
 import type { AirportInfo, FlightRecord } from '../types/flight';
 import { findAirport, searchAirports } from '../data/airports';
 import { buildRouteGuideFlight } from '../utils/routePlanner';
+import { mergeLivePois, optimizeFlightOverviewLive } from '../utils/liveRouteIntelligence';
+import { queryCorridorGeodata } from '../utils/geoDataLoader';
 import { fetchLiveFlightTelemetry } from '../utils/liveTelemetry';
 import {
   buildOfflineFallbackWeather,
@@ -253,27 +255,85 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     };
   }, [universalQuery, isOffline]);
 
-  const instantPreview = useMemo(() => {
+  const baseInstantPreview = useMemo(() => {
     const o = findAirport(originQuery);
     const d = findAirport(destinationQuery);
     if (!o || !d || o.iata === d.iata) return null;
-    const previewFlight = buildRouteGuideFlight({
+    const rawFlight = buildRouteGuideFlight({
       originQuery: o.iata,
       destinationQuery: d.iata,
       departureDate: departureDate || undefined,
       departureTime,
     });
+    const weather = buildOfflineFallbackWeather(rawFlight);
+    const unifiedOverview = optimizeFlightOverviewLive(rawFlight, rawFlight.pois, weather, null);
+    const previewFlight: FlightRecord = { ...rawFlight, aiOverview: unifiedOverview };
     const glare = computeRouteSunGlare(previewFlight);
-    const weather = buildOfflineFallbackWeather(previewFlight);
     const groundView = getGroundViewConfidence(weather.midpoint.cloudCoverPct);
-    const bestSide = previewFlight.aiOverview.recommendedSide;
     return {
+      key: `${o.iata}-${d.iata}-${departureDate}-${departureTime}`,
       flight: previewFlight,
+      weather,
       glare,
       groundView,
-      bestSide,
     };
   }, [originQuery, destinationQuery, departureDate, departureTime]);
+
+  const [enrichedPreview, setEnrichedPreview] = useState<{
+    key: string;
+    flight: FlightRecord;
+  } | null>(null);
+
+  // Enrich Search Preview with the exact same local ~5ms global geodata (Wikidata + GeoNames + Natural Earth)
+  // and unified optimizeFlightOverviewLive() engine so Explore Routes & Opened Flight ALWAYS match 100%!
+  useEffect(() => {
+    if (!baseInstantPreview) {
+      setEnrichedPreview(null);
+      return;
+    }
+    let cancelled = false;
+    const snap = baseInstantPreview;
+    queryCorridorGeodata(snap.flight)
+      .then((geodata) => {
+        if (cancelled) return;
+        const mergedPois = mergeLivePois(snap.flight.pois, geodata.landmarks ?? []);
+        const unifiedOverview = optimizeFlightOverviewLive(
+          snap.flight,
+          mergedPois,
+          snap.weather,
+          null,
+          { geodata }
+        );
+        setEnrichedPreview({
+          key: snap.key,
+          flight: {
+            ...snap.flight,
+            pois: mergedPois,
+            aiOverview: unifiedOverview,
+          },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setEnrichedPreview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [baseInstantPreview]);
+
+  const instantPreview = useMemo(() => {
+    if (!baseInstantPreview) return null;
+    const flight =
+      enrichedPreview && enrichedPreview.key === baseInstantPreview.key
+        ? enrichedPreview.flight
+        : baseInstantPreview.flight;
+    return {
+      flight,
+      glare: baseInstantPreview.glare,
+      groundView: baseInstantPreview.groundView,
+      bestSide: flight.aiOverview.recommendedSide,
+    };
+  }, [baseInstantPreview, enrichedPreview]);
 
   const handleSelectAirport = (field: 'origin' | 'destination', airport: AirportInfo) => {
     const formatted = `${airport.iata} · ${airport.city}`;
@@ -303,7 +363,23 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     seatCode?: string;
     bookingCode?: string;
   }) => {
-    const flight = buildRouteGuideFlight(params);
+    let flight = buildRouteGuideFlight(params);
+    // Run the exact same local geodata + unified rating engine before opening so Search Preview & Detail match 1:1
+    try {
+      const geodata = await queryCorridorGeodata(flight);
+      const mergedPois = mergeLivePois(flight.pois, geodata.landmarks ?? []);
+      const weather = buildOfflineFallbackWeather(flight);
+      const unifiedOverview = optimizeFlightOverviewLive(flight, mergedPois, weather, null, {
+        geodata,
+      });
+      flight = { ...flight, pois: mergedPois, aiOverview: unifiedOverview };
+    } catch {
+      const weather = buildOfflineFallbackWeather(flight);
+      flight = {
+        ...flight,
+        aiOverview: optimizeFlightOverviewLive(flight, flight.pois, weather, null),
+      };
+    }
     const trimmedNo = (params.flightNumber || '').trim().toUpperCase();
 
     if (!isOffline && trimmedNo) {
@@ -664,7 +740,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   {loadingLiveCallsign && !liveCallsignMatch && (
                     <div className="px-3.5 py-2.5 flex items-center gap-2 text-xs text-white/60">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-[#38BDF8]" />
-                      <span>Checking live flight schedule for {universalQuery.trim().toUpperCase()}...</span>
+                      <span>Checking live schedule for {universalQuery.trim().toUpperCase()}</span>
                     </div>
                   )}
 
@@ -1230,7 +1306,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Building Route Guide...</span>
+                  <span>Building Route Guide</span>
                 </>
               ) : (
                 <>

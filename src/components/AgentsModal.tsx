@@ -268,8 +268,8 @@ export const AgentsModal: React.FC<AgentsModalProps> = ({ onClose }) => {
           </div>
         )}
 
-        {/* 8 AI Agent Cards Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {/* 8 AI Agent Cards Grid (Clean 2-Column Layout so names like Perplexity never truncate with ...) */}
+        <div className="grid grid-cols-2 gap-2.5">
           {AGENT_OPTIONS.map((agent) => (
             <a
               key={agent.id}
@@ -279,15 +279,15 @@ export const AgentsModal: React.FC<AgentsModalProps> = ({ onClose }) => {
               onClick={() => handleAgentClick(agent)}
               className={`group rounded-2xl bg-gradient-to-br ${agent.accent} hover:brightness-125 border border-white/12 hover:border-white/25 p-2.5 flex items-center justify-between gap-2 transition active:scale-[0.97]`}
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-xl bg-black/45 border border-white/10 flex items-center justify-center shrink-0">
                   {agent.renderIcon()}
                 </span>
-                <span className="text-xs font-semibold text-white truncate">
+                <span className="text-xs sm:text-[13px] font-semibold text-white whitespace-nowrap">
                   {agent.name}
                 </span>
               </div>
-              <ExternalLink className="w-3 h-3 text-white/40 group-hover:text-white/80 shrink-0 transition" />
+              <ExternalLink className="w-3.5 h-3.5 text-white/40 group-hover:text-white/80 shrink-0 transition" />
             </a>
           ))}
         </div>

@@ -24,6 +24,7 @@ import {
   Globe,
   ChevronDown,
   Sunrise,
+  Loader2,
 } from 'lucide-react';
 import type {
   FlightRecord,
@@ -635,7 +636,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           {isOptimizingRoute && (
             <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-medium text-white/60 py-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#30D158] animate-ping" />
-              <span>Scoring live terrain, landmarks &amp; sun angle…</span>
+              <span>Scoring live terrain, landmarks &amp; sun angle</span>
             </div>
           )}
           <div className="grid grid-cols-2 gap-2.5 min-w-0 items-stretch">
@@ -678,15 +679,19 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </div>
                 <span
                   key={`left-score-${ratingFlashNonce}`}
-                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${
+                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 inline-flex items-center justify-center min-w-[34px] ${
                     isOptimizingRoute
-                      ? 'bg-white/15 text-white/60 animate-pulse'
+                      ? 'bg-white/15 text-white/75'
                       : `${getRatingBadgeStyle(leftRating)} ${
                           ratingFlashNonce > 0 && recommendedSide === 'LEFT' ? 'ws-rating-flash' : ''
                         }`
                   }`}
                 >
-                  {isOptimizingRoute ? '···' : <RollingNumber value={leftRating.toFixed(1)} />}
+                  {isOptimizingRoute ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <RollingNumber value={leftRating.toFixed(1)} />
+                  )}
                 </span>
               </div>
               <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
@@ -752,15 +757,19 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </div>
                 <span
                   key={`right-score-${ratingFlashNonce}`}
-                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${
+                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 inline-flex items-center justify-center min-w-[34px] ${
                     isOptimizingRoute
-                      ? 'bg-white/15 text-white/60 animate-pulse'
+                      ? 'bg-white/15 text-white/75'
                       : `${getRatingBadgeStyle(rightRating)} ${
                           ratingFlashNonce > 0 && recommendedSide === 'RIGHT' ? 'ws-rating-flash' : ''
                         }`
                   }`}
                 >
-                  {isOptimizingRoute ? '···' : <RollingNumber value={rightRating.toFixed(1)} />}
+                  {isOptimizingRoute ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <RollingNumber value={rightRating.toFixed(1)} />
+                  )}
                 </span>
               </div>
               <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
