@@ -216,12 +216,11 @@ function buildHybridStyle(
         type: 'raster',
         source: 'nasa-night-lights',
         layout: {
-          visibility: initialSatellite ? 'none' : 'visible',
+          // Disabled on Dark Map so crisp obsidian vector/canvas tiles never get blurry brown raster blotches
+          visibility: 'none',
         },
         paint: {
-          'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.72, 7, 0.64, 10, 0.42, 13, 0.12],
-          'raster-contrast': 0.28,
-          'raster-saturation': 0.35,
+          'raster-opacity': 0,
         },
       },
       {
@@ -259,11 +258,11 @@ function buildHybridStyle(
           visibility: is3D ? 'visible' : 'none',
         },
         paint: {
-          'hillshade-exaggeration': initialSatellite ? 0.58 : 0.88,
+          'hillshade-exaggeration': initialSatellite ? 0.58 : 0.62,
           'hillshade-illumination-anchor': 'viewport',
-          'hillshade-shadow-color': initialSatellite ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 6, 18, 0.86)',
-          'hillshade-highlight-color': initialSatellite ? 'rgba(255, 252, 238, 0.32)' : 'rgba(148, 197, 255, 0.44)',
-          'hillshade-accent-color': initialSatellite ? 'rgba(15, 23, 42, 0.34)' : 'rgba(56, 189, 248, 0.18)',
+          'hillshade-shadow-color': initialSatellite ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 6, 18, 0.72)',
+          'hillshade-highlight-color': initialSatellite ? 'rgba(255, 252, 238, 0.32)' : 'rgba(148, 197, 255, 0.24)',
+          'hillshade-accent-color': initialSatellite ? 'rgba(15, 23, 42, 0.34)' : 'rgba(15, 23, 42, 0.28)',
         },
       },
       {
@@ -352,7 +351,7 @@ function buildHybridStyle(
         minzoom: 6,
         filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]],
         layout: {
-          visibility: initialSatellite ? 'none' : 'visible',
+          visibility: 'none',
           'line-cap': 'round',
           'line-join': 'round',
         },
@@ -371,7 +370,7 @@ function buildHybridStyle(
         minzoom: 11,
         filter: ['in', ['get', 'class'], ['literal', ['tertiary', 'minor', 'service']]],
         layout: {
-          visibility: initialSatellite ? 'none' : 'visible',
+          visibility: 'none',
           'line-cap': 'round',
         },
         paint: {
@@ -389,7 +388,7 @@ function buildHybridStyle(
         minzoom: 8.5,
         filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]],
         layout: {
-          visibility: initialSatellite ? 'none' : 'visible',
+          visibility: 'none',
           'line-cap': 'round',
         },
         paint: {
@@ -438,10 +437,10 @@ function buildHybridStyle(
           visibility: is3D ? 'visible' : 'none',
         },
         paint: {
-          'fill-extrusion-color': initialSatellite ? '#475569' : '#D97706',
+          'fill-extrusion-color': initialSatellite ? '#475569' : '#334155',
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 18],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': initialSatellite ? 0.85 : 0.88,
+          'fill-extrusion-opacity': initialSatellite ? 0.85 : 0.82,
         },
       },
       {
@@ -1593,14 +1592,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         map.setLayoutProperty('dark-basemap-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
       }
       if (map.getLayer('nasa-night-lights-layer')) {
-        map.setLayoutProperty('nasa-night-lights-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
+        map.setLayoutProperty('nasa-night-lights-layer', 'visibility', 'none');
       }
       if (map.getLayer('dark-labels-layer')) {
         map.setLayoutProperty('dark-labels-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
       }
       for (const nightId of ['night-city-roads-glow', 'night-minor-roads-glow', 'night-city-streetlights']) {
         if (map.getLayer(nightId)) {
-          map.setLayoutProperty(nightId, 'visibility', satelliteEnabled ? 'none' : 'visible');
+          map.setLayoutProperty(nightId, 'visibility', 'none');
         }
       }
       if (map.getLayer('city-3d-buildings')) {
@@ -1608,12 +1607,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         map.setPaintProperty(
           'city-3d-buildings',
           'fill-extrusion-color',
-          satelliteEnabled ? '#475569' : '#D97706'
+          satelliteEnabled ? '#475569' : '#334155'
         );
         map.setPaintProperty(
           'city-3d-buildings',
           'fill-extrusion-opacity',
-          satelliteEnabled ? 0.85 : 0.88
+          satelliteEnabled ? 0.85 : 0.82
         );
       }
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
@@ -1622,21 +1621,21 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         terrainActiveRef.current = true;
         if (map.getLayer('terrain-hillshade')) {
           map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
-          map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', satelliteEnabled ? 0.58 : 0.88);
+          map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', satelliteEnabled ? 0.58 : 0.62);
           map.setPaintProperty(
             'terrain-hillshade',
             'hillshade-shadow-color',
-            satelliteEnabled ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 6, 18, 0.86)'
+            satelliteEnabled ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 6, 18, 0.72)'
           );
           map.setPaintProperty(
             'terrain-hillshade',
             'hillshade-highlight-color',
-            satelliteEnabled ? 'rgba(255, 252, 238, 0.32)' : 'rgba(148, 197, 255, 0.44)'
+            satelliteEnabled ? 'rgba(255, 252, 238, 0.32)' : 'rgba(148, 197, 255, 0.24)'
           );
           map.setPaintProperty(
             'terrain-hillshade',
             'hillshade-accent-color',
-            satelliteEnabled ? 'rgba(15, 23, 42, 0.34)' : 'rgba(56, 189, 248, 0.18)'
+            satelliteEnabled ? 'rgba(15, 23, 42, 0.34)' : 'rgba(15, 23, 42, 0.28)'
           );
         }
       } else {

@@ -24,7 +24,6 @@ import {
   Globe,
   ChevronDown,
   Sunrise,
-  Loader2,
 } from 'lucide-react';
 import type {
   FlightRecord,
@@ -631,14 +630,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3">
-        {/* 2. Left vs Right Side Boxes (With Live Model Scoring Indicator & X-Style Green Rating Illumination) */}
-        <section className="space-y-1.5">
-          {isOptimizingRoute && (
-            <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-medium text-white/60 py-0.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#30D158] animate-ping" />
-              <span>Scoring live terrain, landmarks &amp; sun angle</span>
-            </div>
-          )}
+        {/* 2. Left vs Right Side Boxes (Brief <=0.3s Pill Pulse + X-Style Green Rating Illumination) */}
+        <section>
           <div className="grid grid-cols-2 gap-2.5 min-w-0 items-stretch">
             {/* Left Side Card */}
             <button
@@ -681,14 +674,18 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   key={`left-score-${ratingFlashNonce}`}
                   className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 inline-flex items-center justify-center min-w-[34px] ${
                     isOptimizingRoute
-                      ? 'bg-white/15 text-white/75'
+                      ? 'bg-white/15 text-white/75 animate-pulse'
                       : `${getRatingBadgeStyle(leftRating)} ${
                           ratingFlashNonce > 0 && recommendedSide === 'LEFT' ? 'ws-rating-flash' : ''
                         }`
                   }`}
                 >
                   {isOptimizingRoute ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span className="inline-flex items-center gap-0.5 py-0.5" aria-label="Scoring">
+                      <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                      <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                      <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                    </span>
                   ) : (
                     <RollingNumber value={leftRating.toFixed(1)} />
                   )}
@@ -759,14 +756,18 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   key={`right-score-${ratingFlashNonce}`}
                   className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 inline-flex items-center justify-center min-w-[34px] ${
                     isOptimizingRoute
-                      ? 'bg-white/15 text-white/75'
+                      ? 'bg-white/15 text-white/75 animate-pulse'
                       : `${getRatingBadgeStyle(rightRating)} ${
                           ratingFlashNonce > 0 && recommendedSide === 'RIGHT' ? 'ws-rating-flash' : ''
                         }`
                   }`}
                 >
                   {isOptimizingRoute ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span className="inline-flex items-center gap-0.5 py-0.5" aria-label="Scoring">
+                      <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                      <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                      <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                    </span>
                   ) : (
                     <RollingNumber value={rightRating.toFixed(1)} />
                   )}

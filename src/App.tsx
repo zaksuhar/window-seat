@@ -471,8 +471,13 @@ export default function App() {
     const needsOptimization =
       !effectivelyOffline && !liveOptimizedFlightsRef.current.has(flightSnapshot.id);
     const optStartMs = Date.now();
+    let capPulseTimer: number | undefined;
     if (needsOptimization) {
       setOptimizingFlightId(flightSnapshot.id);
+      // Hard-cap visual pill pulse at 0.3s max so ratings feel snappy and instantaneous
+      capPulseTimer = window.setTimeout(() => {
+        setOptimizingFlightId((curr) => (curr === flightSnapshot.id ? null : curr));
+      }, 280);
     }
 
     const shouldDiscoverWiki =
@@ -569,11 +574,14 @@ export default function App() {
       );
 
       const elapsedOpt = Date.now() - optStartMs;
-      if (elapsedOpt < 480) {
-        await new Promise((r) => window.setTimeout(r, 480 - elapsedOpt));
+      if (elapsedOpt < 220) {
+        await new Promise((r) => window.setTimeout(r, 220 - elapsedOpt));
         if (cancelled) return;
       }
 
+      if (capPulseTimer !== undefined) {
+        window.clearTimeout(capPulseTimer);
+      }
       setFlights((prev) =>
         prev.map((f) => {
           if (f.id !== flightSnapshot.id) return f;
@@ -591,6 +599,9 @@ export default function App() {
     });
     return () => {
       cancelled = true;
+      if (capPulseTimer !== undefined) {
+        window.clearTimeout(capPulseTimer);
+      }
     };
   }, [activeFlight?.id, effectivelyOffline, auroraForecast]);
 
@@ -2404,10 +2415,13 @@ export default function App() {
         {/* Single Unified 4-State Connectivity Pill (Live · Wi-Fi · Cellular · Offline) + FlightyWiFi Offline Banner */}
         <AnimatePresence>
           {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (() => {
+            const isPreviewFlight = Boolean(
+              activeFlight.isRoutePreview || !hasRealFlightNumber(activeFlight)
+            );
             const trk = liveTrackByFlight[activeFlight.id] ?? null;
-            const isGps = trk?.syncKind === 'gps-live';
+            const isGps = !isPreviewFlight && trk?.syncKind === 'gps-live';
             const isStale = Boolean(trk && isLiveTrackStale(trk) && trk.confirmedPoints.length > 0);
-            const isAdsbLive = trk?.syncKind === 'adsb-live' && !isStale;
+            const isAdsbLive = !isPreviewFlight && trk?.syncKind === 'adsb-live' && !isStale;
             const isLive = isGps || isAdsbLive;
             const isOfflineState = effectivelyOffline && !isGps;
 

@@ -23,7 +23,6 @@ import {
   Moon,
   ChevronUp,
   ChevronDown,
-  CloudSun,
 } from 'lucide-react';
 import type { LiveTrackState } from '../utils/liveTrackEngine';
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
@@ -1221,109 +1220,83 @@ export const FlightMap: React.FC<FlightMapProps> = ({
           isMobileExpanded || (!isSideBySide && hasOpenMapCard) || railCollapsed;
 
         return (
+          <>
           <div className="absolute right-3.5 top-[calc(22px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
-            {/* Popover: Full Settings on Mobile Expanded, or Map Layers (Nearby Live Planes + Data Providers) otherwise */}
-            {showMapMenu && (
+            {/* Popover only shown on Mobile Full-Screen Expanded quick-controls */}
+            {showMapMenu && isMobileExpanded && (
               <div className="w-56 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white text-xs">
-                    {isMobileExpanded ? 'Controls & Data' : 'Data Providers'}
-                  </span>
+                  <span className="font-semibold text-white text-xs">Controls &amp; Map</span>
                   <button
                     type="button"
                     onClick={() => setShowMapMenu(false)}
-                    aria-label="Close info menu"
+                    aria-label="Close controls menu"
                     className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/60"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                {/* On Full-Screen Mobile, surface ALL navigation & view controls right inside the expanded menu */}
-                {isMobileExpanded && (
-                  <>
-                    <div className="grid grid-cols-4 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMapMenu(false);
-                          onOpenMyFlights();
-                        }}
-                        className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
-                          activeTab === 'flights'
-                            ? 'bg-white/20 text-white border-white/25'
-                            : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
-                        }`}
-                      >
-                        <PassportIcon className="w-3.5 h-3.5" />
-                        <span>Flights</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMapMenu(false);
-                          onOpenSearch();
-                        }}
-                        className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
-                          activeTab === 'search'
-                            ? 'bg-white/20 text-white border-white/25'
-                            : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
-                        }`}
-                      >
-                        <Search className="w-3.5 h-3.5" />
-                        <span>Search</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMapMenu(false);
-                          onOpenAgents?.();
-                        }}
-                        aria-label="Window Seat for Agents"
-                        className="py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white"
-                      >
-                        <Bot className="w-3.5 h-3.5" />
-                        <span>Agents</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMapMenu(false);
-                          onOpenSettings();
-                        }}
-                        className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
-                          activeTab === 'settings'
-                            ? 'bg-white/20 text-white border-white/25'
-                            : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
-                        }`}
-                      >
-                        <Settings className="w-3.5 h-3.5" />
-                        <span>Settings</span>
-                      </button>
-                    </div>
+                <div className="grid grid-cols-4 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMapMenu(false);
+                      onOpenMyFlights();
+                    }}
+                    className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
+                      activeTab === 'flights'
+                        ? 'bg-white/20 text-white border-white/25'
+                        : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <PassportIcon className="w-3.5 h-3.5" />
+                    <span>Flights</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMapMenu(false);
+                      onOpenSearch();
+                    }}
+                    className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
+                      activeTab === 'search'
+                        ? 'bg-white/20 text-white border-white/25'
+                        : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>Search</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMapMenu(false);
+                      onOpenAgents?.();
+                    }}
+                    aria-label="Window Seat for Agents"
+                    className="py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white"
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>Agents</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMapMenu(false);
+                      onOpenSettings();
+                    }}
+                    className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
+                      activeTab === 'settings'
+                        ? 'bg-white/20 text-white border-white/25'
+                        : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Settings</span>
+                  </button>
+                </div>
 
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleZoomStep('in')}
-                        className="py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white flex items-center justify-center gap-1 transition"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span className="font-medium">Zoom In</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleZoomStep('out')}
-                        className="py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white flex items-center justify-center gap-1 transition"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                        <span className="font-medium">Zoom Out</span>
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {/* Unified Map Style Controls (3D/2D + Satellite/Dark) inside Layers Drawer */}
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
@@ -1366,83 +1339,6 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   >
                     <span>{mode === '3d' ? '3D Globe' : '2D Map'}</span>
                   </button>
-                </div>
-
-                {/* Live Cloud Cover Filter Toggle (OFF by default — tucked cleanly inside vertical rail menu) */}
-                {onToggleWeatherCloudImpact && (
-                  <button
-                    type="button"
-                    onClick={onToggleWeatherCloudImpact}
-                    className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 transition ${
-                      weatherCloudImpactEnabled
-                        ? 'bg-white/15 border-white/25 text-white'
-                        : 'bg-white/[0.05] border-white/[0.08] text-white/80 hover:bg-white/[0.1]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 font-semibold text-[11px]">
-                      <CloudSun className="w-3.5 h-3.5 text-white/80 shrink-0" />
-                      <span>Cloud Cover Filter</span>
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider ${
-                        weatherCloudImpactEnabled
-                          ? 'bg-[#30D158]/25 text-[#86EFAC]'
-                          : 'bg-white/10 text-white/55'
-                      }`}
-                    >
-                      {weatherCloudImpactEnabled ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-                )}
-
-                {/* Always-visible clean Data Providers & Open Licenses Attribution */}
-                <div className="pt-2 border-t border-white/10">
-                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-semibold text-white/80 mb-1.5">
-                    <span className="flex items-center gap-1.5">
-                      <Info className="w-3.5 h-3.5" />
-                      <span>Data Providers &amp; Licenses</span>
-                    </span>
-                    {geodataManifest?.generatedAt && (
-                      <span className="text-[9px] font-mono-tabular text-white/40">
-                        {geodataManifest.generatedAt.slice(0, 10)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[10px] leading-relaxed text-white/65 space-y-1">
-                    <div>
-                      <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Esri World Imagery</a> · Satellite &amp; Dark Canvas
-                    </div>
-                    <div>
-                      <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">AWS Terrain Tiles</a> · Terrarium 3D DEM
-                    </div>
-                    <div>
-                      <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">OSM</a> (ODbL)
-                    </div>
-                    <div>
-                      <a href="https://earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NASA GIBS</a> · VIIRS Black Marble Night Lights
-                    </div>
-                    <div>
-                      <a href="https://ourairports.com/data/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OurAirports</a> · Runways &amp; Hubs (Public Domain)
-                    </div>
-                    <div>
-                      <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">GeoNames</a> · Global Cities (CC BY 4.0)
-                    </div>
-                    <div>
-                      <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Natural Earth</a> · Coasts, Lakes &amp; Glaciers (Public Domain)
-                    </div>
-                    <div>
-                      <a href="https://www.wikidata.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Wikidata (CC0)</a> &amp; <a href="https://en.wikipedia.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Wikipedia</a> (CC BY-SA 4.0)
-                    </div>
-                    <div>
-                      <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Open-Meteo</a> &amp; <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NOAA</a> · Clouds, DEM &amp; METAR/Aurora
-                    </div>
-                    <div>
-                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · <a href="https://adsb.fi/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.fi</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
-                    </div>
-                    <div className="pt-1.5 mt-1 border-t border-white/[0.08] text-[9.5px] text-white/45 leading-snug">
-                      Privacy: Opt-in GPS &amp; flight logs stay strictly on your device — never uploaded or sold.
-                    </div>
-                  </div>
                 </div>
               </div>
             )}
@@ -1561,25 +1457,59 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     );
                   })()}
 
-                  {/* 4. Layers (3D/2D · Satellite/Dark · Cloud Filter · Data Providers) */}
+                  {/* 4. Satellite vs Dark Mode (directly on rail above +) */}
                   <button
                     type="button"
-                    onClick={() => setShowMapMenu((v) => !v)}
-                    aria-label="Map style, layers and data providers"
-                    aria-expanded={showMapMenu}
-                    title="Map Style & Layers"
+                    onClick={() => {
+                      if (isOffline) {
+                        onShowHint?.(
+                          'Offline Dark Map Active',
+                          'Satellite imagery needs Wi-Fi. Turn off Airplane Mode in Settings for 3D Satellite.'
+                        );
+                        return;
+                      }
+                      if (webglFailed) {
+                        onShowHint?.(
+                          'Dark Vector Map Active',
+                          '3D Satellite imagery requires WebGL support in this browser.'
+                        );
+                        return;
+                      }
+                      setSatelliteEnabled((s) => !s);
+                    }}
+                    aria-label={showEarthHybrid ? 'Satellite active (tap for Dark Map)' : 'Dark Map active (tap for Satellite)'}
+                    title={showEarthHybrid ? 'Satellite · Tap for Dark Map' : 'Dark Map · Tap for Satellite'}
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                      showMapMenu
+                      showEarthHybrid
                         ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/75 hover:text-white hover:bg-white/10'
+                        : 'text-white/80 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Layers className="w-[15px] h-[15px]" />
+                    {showEarthHybrid ? (
+                      <Globe className="w-[15px] h-[15px]" />
+                    ) : (
+                      <Moon className="w-[15px] h-[15px]" />
+                    )}
+                  </button>
+
+                  {/* 5. 3D Globe vs 2D Map (directly on rail above +) */}
+                  <button
+                    type="button"
+                    onClick={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
+                    aria-label={mode === '3d' ? '3D Globe active (tap for 2D)' : '2D Map active (tap for 3D)'}
+                    title={mode === '3d' ? '3D Globe · Tap for 2D' : '2D Map · Tap for 3D'}
+                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center text-[11px] font-bold tracking-tight transition ${
+                      mode === '3d'
+                        ? 'bg-white/24 text-white ring-1 ring-white/20'
+                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {mode === '3d' ? '3D' : '2D'}
                   </button>
 
                   <div className="w-5 h-px bg-white/15 my-0.5" />
 
-                  {/* 8. Zoom + / - pulled out for instant access */}
+                  {/* 6. Zoom + / - */}
                   <button
                     type="button"
                     onClick={() => handleZoomStep('in')}
@@ -1617,6 +1547,81 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               )}
             </div>
           </div>
+
+          {/* Standalone Bottom-Right Info (i) Pill for Data Providers & Licenses */}
+          {!isMobileExpanded && (
+            <div
+              style={isSideBySide ? undefined : { bottom: controlsBottomOffset }}
+              className="absolute right-3.5 lg:bottom-5 z-30 flex flex-col items-end gap-2"
+            >
+              {showMapMenu && (
+                <div className="w-60 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-semibold text-white text-xs">
+                      <Info className="w-3.5 h-3.5" />
+                      <span>Data Providers &amp; Licenses</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMapMenu(false)}
+                      aria-label="Close data providers"
+                      className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/60"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="text-[10px] leading-relaxed text-white/65 space-y-1">
+                    <div>
+                      <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Esri World Imagery</a> · Satellite &amp; Dark Canvas
+                    </div>
+                    <div>
+                      <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">AWS Terrain Tiles</a> · Terrarium 3D DEM
+                    </div>
+                    <div>
+                      <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">OSM</a> (ODbL)
+                    </div>
+                    <div>
+                      <a href="https://ourairports.com/data/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OurAirports</a> · Runways &amp; Hubs (Public Domain)
+                    </div>
+                    <div>
+                      <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">GeoNames</a> · Global Cities (CC BY 4.0)
+                    </div>
+                    <div>
+                      <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Natural Earth</a> · Coasts, Lakes &amp; Glaciers (Public Domain)
+                    </div>
+                    <div>
+                      <a href="https://www.wikidata.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Wikidata (CC0)</a> &amp; <a href="https://en.wikipedia.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Wikipedia</a> (CC BY-SA 4.0)
+                    </div>
+                    <div>
+                      <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Open-Meteo</a> &amp; <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NOAA</a> · Clouds, DEM &amp; METAR/Aurora
+                    </div>
+                    <div>
+                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · <a href="https://adsb.fi/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.fi</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
+                    </div>
+                    <div className="pt-1.5 mt-1 border-t border-white/[0.08] text-[9.5px] text-white/45 leading-snug">
+                      Privacy: Opt-in GPS &amp; flight logs stay strictly on your device — never uploaded or sold.
+                      {geodataManifest?.generatedAt ? ` · Dataset ${geodataManifest.generatedAt.slice(0, 10)}` : ''}
+                    </div>
+                  </div>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowMapMenu((v) => !v)}
+                aria-label="Data providers and attribution"
+                aria-expanded={showMapMenu}
+                title="Data Providers & Attribution"
+                className={`w-9 h-9 rounded-full ios-glass-rail flex items-center justify-center transition active:scale-95 ${
+                  showMapMenu
+                    ? 'bg-white/24 text-white ring-1 ring-white/25'
+                    : 'text-white/75 hover:text-white hover:bg-white/12'
+                }`}
+              >
+                <Info className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          </>
         );
       })()}
     </div>

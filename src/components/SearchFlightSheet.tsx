@@ -29,6 +29,7 @@ import { fetchLiveFlightTelemetry } from '../utils/liveTelemetry';
 import {
   buildOfflineFallbackWeather,
   computeRouteSunGlare,
+  fetchRouteWeather,
   getGroundViewConfidence,
 } from '../utils/visibility';
 import type { DockDetent } from './FlightDetailSheet';
@@ -283,26 +284,39 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     key: string;
     flight: FlightRecord;
   } | null>(null);
+  const [isScoringPreview, setIsScoringPreview] = useState<boolean>(false);
+  const [previewFlashNonce, setPreviewFlashNonce] = useState<number>(0);
 
-  // Enrich Search Preview with the exact same local ~5ms global geodata (Wikidata + GeoNames + Natural Earth)
-  // and unified optimizeFlightOverviewLive() engine so Explore Routes & Opened Flight ALWAYS match 100%!
+  // Enrich Search Preview with the exact same local global geodata + live cached weather
+  // and unified optimizeFlightOverviewLive() engine so Explore Routes & Opened Flight ALWAYS match 1:1!
   useEffect(() => {
     if (!baseInstantPreview) {
       setEnrichedPreview(null);
+      setIsScoringPreview(false);
       return;
     }
     let cancelled = false;
     const snap = baseInstantPreview;
-    queryCorridorGeodata(snap.flight)
-      .then((geodata) => {
+    setIsScoringPreview(true);
+    const pulseCapTimer = window.setTimeout(() => {
+      if (!cancelled) setIsScoringPreview(false);
+    }, 280);
+
+    Promise.all([
+      queryCorridorGeodata(snap.flight).catch(() => null),
+      fetchRouteWeather(snap.flight, isOffline).catch(() => snap.weather),
+    ])
+      .then(([geodata, liveWeather]) => {
         if (cancelled) return;
-        const mergedPois = mergeLivePois(snap.flight.pois, geodata.landmarks ?? []);
+        const mergedPois = geodata
+          ? mergeLivePois(snap.flight.pois, geodata.landmarks ?? [])
+          : snap.flight.pois;
         const unifiedOverview = optimizeFlightOverviewLive(
           snap.flight,
           mergedPois,
-          snap.weather,
+          liveWeather,
           null,
-          { geodata }
+          geodata ? { geodata } : undefined
         );
         setEnrichedPreview({
           key: snap.key,
@@ -312,14 +326,22 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             aiOverview: unifiedOverview,
           },
         });
+        window.clearTimeout(pulseCapTimer);
+        setIsScoringPreview(false);
+        setPreviewFlashNonce((n) => n + 1);
       })
       .catch(() => {
-        if (!cancelled) setEnrichedPreview(null);
+        if (!cancelled) {
+          window.clearTimeout(pulseCapTimer);
+          setEnrichedPreview(null);
+          setIsScoringPreview(false);
+        }
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(pulseCapTimer);
     };
-  }, [baseInstantPreview]);
+  }, [baseInstantPreview, isOffline]);
 
   const instantPreview = useMemo(() => {
     if (!baseInstantPreview) return null;
@@ -364,21 +386,38 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     bookingCode?: string;
   }) => {
     let flight = buildRouteGuideFlight(params);
-    // Run the exact same local geodata + unified rating engine before opening so Search Preview & Detail match 1:1
-    try {
-      const geodata = await queryCorridorGeodata(flight);
-      const mergedPois = mergeLivePois(flight.pois, geodata.landmarks ?? []);
-      const weather = buildOfflineFallbackWeather(flight);
-      const unifiedOverview = optimizeFlightOverviewLive(flight, mergedPois, weather, null, {
-        geodata,
-      });
-      flight = { ...flight, pois: mergedPois, aiOverview: unifiedOverview };
-    } catch {
-      const weather = buildOfflineFallbackWeather(flight);
+    // Reuse exact previewed flight scoring when route matches, or run the exact same geodata + live weather + rating engine
+    const matchKey = `${flight.origin.iata}-${flight.destination.iata}-${params.departureDate || ''}-${params.departureTime || ''}`;
+    if (enrichedPreview && enrichedPreview.key === matchKey && !params.flightNumber) {
       flight = {
         ...flight,
-        aiOverview: optimizeFlightOverviewLive(flight, flight.pois, weather, null),
+        pois: enrichedPreview.flight.pois,
+        aiOverview: enrichedPreview.flight.aiOverview,
       };
+    } else {
+      try {
+        const [geodata, liveWeather] = await Promise.all([
+          queryCorridorGeodata(flight).catch(() => null),
+          fetchRouteWeather(flight, isOffline).catch(() => buildOfflineFallbackWeather(flight)),
+        ]);
+        const mergedPois = geodata
+          ? mergeLivePois(flight.pois, geodata.landmarks ?? [])
+          : flight.pois;
+        const unifiedOverview = optimizeFlightOverviewLive(
+          flight,
+          mergedPois,
+          liveWeather,
+          null,
+          geodata ? { geodata } : undefined
+        );
+        flight = { ...flight, pois: mergedPois, aiOverview: unifiedOverview };
+      } catch {
+        const weather = buildOfflineFallbackWeather(flight);
+        flight = {
+          ...flight,
+          aiOverview: optimizeFlightOverviewLive(flight, flight.pois, weather, null),
+        };
+      }
     }
     const trimmedNo = (params.flightNumber || '').trim().toUpperCase();
 
@@ -1046,11 +1085,45 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   };
                   return (
                     <>
-                      <span className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold ${pillCls(lScore, 'LEFT', isLeftWin)}`}>
-                        ← L {lScore.toFixed(1)}
+                      <span
+                        key={`prev-l-${previewFlashNonce}`}
+                        className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold inline-flex items-center justify-center min-w-[54px] ${
+                          isScoringPreview
+                            ? 'bg-white/15 text-white/75 animate-pulse'
+                            : `${pillCls(lScore, 'LEFT', isLeftWin)} ${
+                                previewFlashNonce > 0 && isLeftWin ? 'ws-rating-flash' : ''
+                              }`
+                        }`}
+                      >
+                        {isScoringPreview ? (
+                          <span className="inline-flex items-center gap-0.5 py-0.5" aria-label="Scoring">
+                            <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                            <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                            <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                          </span>
+                        ) : (
+                          `← L ${lScore.toFixed(1)}`
+                        )}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold ${pillCls(rScore, 'RIGHT', !isLeftWin)}`}>
-                        R {rScore.toFixed(1)} →
+                      <span
+                        key={`prev-r-${previewFlashNonce}`}
+                        className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold inline-flex items-center justify-center min-w-[54px] ${
+                          isScoringPreview
+                            ? 'bg-white/15 text-white/75 animate-pulse'
+                            : `${pillCls(rScore, 'RIGHT', !isLeftWin)} ${
+                                previewFlashNonce > 0 && !isLeftWin ? 'ws-rating-flash' : ''
+                              }`
+                        }`}
+                      >
+                        {isScoringPreview ? (
+                          <span className="inline-flex items-center gap-0.5 py-0.5" aria-label="Scoring">
+                            <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                            <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                            <span className="w-1 h-1 rounded-full bg-white/80 animate-pulse" />
+                          </span>
+                        ) : (
+                          `R ${rScore.toFixed(1)} →`
+                        )}
                       </span>
                     </>
                   );
