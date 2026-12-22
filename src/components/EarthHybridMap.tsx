@@ -24,12 +24,6 @@ import { getMapCallsign } from '../utils/flightDisplay';
 import { buildNightTerminatorGeoJSON } from '../utils/solarTerminator';
 import { getAirlineBrandMeta } from './AirlineEmblem';
 import type { NearbyAircraft } from '../utils/liveTelemetry';
-import {
-  BAD_AERIAL_IMAGE_RX,
-  cleanCompleteSentence,
-  scoreAerialExploreCandidate,
-} from '../utils/aerialCuration';
-import { KNOWN_LANDMARKS } from '../utils/routePlanner';
 import { AIRPORTS, formatFullAirportName } from '../data/airports';
 import {
   computeSunElevationDeg,
@@ -366,10 +360,12 @@ function buildHybridStyle(
         type: 'symbol',
         source: 'openfreemap-vector',
         'source-layer': 'transportation_name',
-        minzoom: 12.5,
+        minzoom: 13.2,
         layout: {
           visibility: initialSatellite ? 'none' : 'visible',
           'symbol-placement': 'line',
+          'symbol-spacing': 380,
+          'text-padding': 8,
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
           'text-font': ['Noto Sans Regular'],
           'text-size': 10,
@@ -411,18 +407,239 @@ function buildHybridStyle(
           'hillshade-accent-color': initialSatellite ? 'rgba(15, 23, 42, 0.34)' : 'rgba(15, 23, 42, 0.28)',
         },
       },
+      // Google Maps-style progressive zoom label hierarchy (zero clutter at globe/regional zoom, rich detail as you zoom in)
+      {
+        id: 'vector-ocean-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'water_name',
+        minzoom: 2.5,
+        maxzoom: 9,
+        filter: ['in', ['get', 'class'], ['literal', ['ocean', 'sea']]],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Italic'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 2.5, 10, 6.5, 12],
+          'text-max-width': 8,
+          'text-padding': 24,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#7BA7D9',
+          'text-opacity': ['interpolate', ['linear'], ['zoom'], 2.5, 0.72, 7.5, 0.65, 9, 0],
+          'text-halo-color': 'rgba(8, 13, 22, 0.9)',
+          'text-halo-width': 1.3,
+        },
+      },
+      {
+        id: 'vector-lake-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'water_name',
+        minzoom: 9.5,
+        filter: ['in', ['get', 'class'], ['literal', ['lake', 'bay']]],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Italic'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 9.5, 10, 13, 12],
+          'text-max-width': 8,
+          'text-padding': 18,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#7BA7D9',
+          'text-opacity': 0.78,
+          'text-halo-color': 'rgba(8, 13, 22, 0.9)',
+          'text-halo-width': 1.3,
+        },
+      },
+      {
+        id: 'vector-countries-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'place',
+        minzoom: 1.5,
+        maxzoom: 7.5,
+        filter: ['==', ['get', 'class'], 'country'],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Bold'],
+          'text-transform': 'uppercase',
+          'text-letter-spacing': 0.08,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 1.5, 9.5, 4.5, 11.5, 7, 13],
+          'text-max-width': 8,
+          'text-padding': 16,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#E2E8F0',
+          'text-opacity': ['interpolate', ['linear'], ['zoom'], 1.5, 0.92, 6, 0.82, 7.5, 0],
+          'text-halo-color': 'rgba(8, 13, 22, 0.95)',
+          'text-halo-width': 1.6,
+        },
+      },
+      {
+        id: 'vector-states-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'place',
+        minzoom: 4,
+        maxzoom: 8.5,
+        filter: ['==', ['get', 'class'], 'state'],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Regular'],
+          'text-transform': 'uppercase',
+          'text-letter-spacing': 0.06,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 4, 9.5, 7, 11],
+          'text-max-width': 8,
+          'text-padding': 18,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#CBD5E1',
+          'text-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0, 4.8, 0.72, 7.2, 0.65, 8.5, 0],
+          'text-halo-color': 'rgba(8, 13, 22, 0.92)',
+          'text-halo-width': 1.4,
+        },
+      },
+      {
+        id: 'vector-cities-major-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'place',
+        minzoom: 3.5,
+        filter: [
+          'all',
+          ['==', ['get', 'class'], 'city'],
+          ['<=', ['coalesce', ['get', 'rank'], 10], 4],
+        ],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 3.5, 10, 6.5, 11.5, 10, 14, 13, 15.5],
+          'text-max-width': 8,
+          'text-padding': 16,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#F8FAFC',
+          'text-halo-color': 'rgba(8, 13, 22, 0.96)',
+          'text-halo-width': 1.7,
+        },
+      },
+      {
+        id: 'vector-cities-regional-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'place',
+        minzoom: 7.5,
+        filter: [
+          'all',
+          ['==', ['get', 'class'], 'city'],
+          ['>', ['coalesce', ['get', 'rank'], 10], 4],
+        ],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 7.5, 10, 10, 12, 13, 13.5],
+          'text-max-width': 8,
+          'text-padding': 14,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#E2E8F0',
+          'text-halo-color': 'rgba(8, 13, 22, 0.95)',
+          'text-halo-width': 1.5,
+        },
+      },
+      {
+        id: 'vector-towns-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'place',
+        minzoom: 10.5,
+        filter: ['in', ['get', 'class'], ['literal', ['town', 'island']]],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 10.5, 10, 13.5, 12],
+          'text-max-width': 8,
+          'text-padding': 14,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#CBD5E1',
+          'text-halo-color': 'rgba(8, 13, 22, 0.92)',
+          'text-halo-width': 1.4,
+        },
+      },
+      {
+        id: 'vector-neighborhoods-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'place',
+        minzoom: 12.8,
+        filter: ['in', ['get', 'class'], ['literal', ['village', 'suburb', 'neighbourhood']]],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 12.8, 10, 15, 11.5],
+          'text-max-width': 8,
+          'text-padding': 12,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#94A3B8',
+          'text-halo-color': 'rgba(8, 13, 22, 0.92)',
+          'text-halo-width': 1.3,
+        },
+      },
+      {
+        id: 'vector-national-parks-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'park',
+        minzoom: 8.5,
+        filter: ['==', ['get', 'class'], 'national_park'],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Italic'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 8.5, 10, 12, 12],
+          'text-max-width': 8,
+          'text-padding': 16,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': '#A7F3D0',
+          'text-halo-color': 'rgba(8, 13, 22, 0.92)',
+          'text-halo-width': 1.4,
+        },
+      },
       {
         id: 'vector-parks-labels',
         type: 'symbol',
         source: 'openfreemap-vector',
         'source-layer': 'park',
-        minzoom: 11.5,
+        minzoom: 12.8,
+        filter: ['!=', ['get', 'class'], 'national_park'],
         layout: {
           visibility: 'visible',
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
           'text-font': ['Noto Sans Italic'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 10, 14, 12.5],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 12.8, 10, 15, 12],
           'text-max-width': 8,
+          'text-padding': 12,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
         },
         paint: {
           'text-color': '#A7F3D0',
@@ -435,74 +652,25 @@ function buildHybridStyle(
         type: 'symbol',
         source: 'openfreemap-vector',
         'source-layer': 'mountain_peak',
-        minzoom: 9.5,
+        minzoom: 11.5,
+        filter: [
+          'any',
+          ['>=', ['coalesce', ['get', 'ele'], 0], 2400],
+          ['<=', ['coalesce', ['get', 'rank'], 10], 1],
+        ],
         layout: {
           visibility: 'visible',
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
           'text-font': ['Noto Sans Italic'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 9.5, 10, 13, 12.5],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 10, 14, 12],
           'text-max-width': 8,
+          'text-padding': 16,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
         },
         paint: {
           'text-color': '#F1F5F9',
           'text-halo-color': 'rgba(8, 13, 22, 0.94)',
           'text-halo-width': 1.5,
-        },
-      },
-      {
-        id: 'vector-places-labels',
-        type: 'symbol',
-        source: 'openfreemap-vector',
-        'source-layer': 'place',
-        minzoom: 3,
-        filter: [
-          'all',
-          ['in', ['get', 'class'], ['literal', ['country', 'state', 'city']]],
-          [
-            'any',
-            ['in', ['get', 'class'], ['literal', ['country', 'state']]],
-            ['<=', ['coalesce', ['get', 'rank'], 10], 5],
-          ],
-        ],
-        layout: {
-          visibility: 'visible',
-          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
-          'text-font': ['Noto Sans Bold'],
-          'text-size': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            3, 10,
-            6, 11.5,
-            10, 13.5,
-          ],
-          'text-max-width': 8,
-          'symbol-spacing': 320,
-        },
-        paint: {
-          'text-color': '#F1F5F9',
-          'text-halo-color': 'rgba(8, 13, 22, 0.95)',
-          'text-halo-width': 1.6,
-        },
-      },
-      {
-        id: 'vector-towns-labels',
-        type: 'symbol',
-        source: 'openfreemap-vector',
-        'source-layer': 'place',
-        minzoom: 9.5,
-        filter: ['in', ['get', 'class'], ['literal', ['town', 'village', 'island']]],
-        layout: {
-          visibility: 'visible',
-          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 9.5, 10, 13, 12],
-          'text-max-width': 8,
-        },
-        paint: {
-          'text-color': '#CBD5E1',
-          'text-halo-color': 'rgba(8, 13, 22, 0.92)',
-          'text-halo-width': 1.4,
         },
       },
       {
@@ -760,7 +928,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onSelectPoi,
   onSelectFlight,
   onSelectAirport,
-  onSelectExplorePoi,
   onZoomChange,
   onFallbackToFlat2D,
   poiVisibilityById,
@@ -772,7 +939,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const airportOverlayRef = useRef<HTMLDivElement | null>(null);
-  const exploreOverlayRef = useRef<HTMLDivElement | null>(null);
   const planeOverlayRef = useRef<HTMLDivElement | null>(null);
   const planeWrapperRef = useRef<HTMLButtonElement | null>(null);
   const viewportSizeRef = useRef<{ w: number; h: number }>({ w: 1200, h: 800 });
@@ -823,12 +989,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onSelectFlightRef.current = onSelectFlight;
   const onSelectAirportRef = useRef(onSelectAirport);
   onSelectAirportRef.current = onSelectAirport;
-  const onSelectExplorePoiRef = useRef(onSelectExplorePoi);
-  onSelectExplorePoiRef.current = onSelectExplorePoi;
-  const explorePoiStoreRef = useRef<Map<string, ExploreMapPoi>>(new Map());
-  const exploreDomItemsRef = useRef<Array<{ item: ExploreMapPoi; el: HTMLButtonElement }>>([]);
-  const exploreFetchTimerRef = useRef<number | null>(null);
-  const lastExploreCenterRef = useRef<{ lat: number; lon: number } | null>(null);
   const onZoomChangeRef = useRef(onZoomChange);
   onZoomChangeRef.current = onZoomChange;
   const onFallbackRef = useRef(onFallbackToFlat2D);
@@ -966,32 +1126,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           pt.x > viewW + 36 ||
           pt.y < -36 ||
           pt.y > viewH + 36
-        ) {
-          el.style.display = 'none';
-          continue;
-        }
-        el.style.display = '';
-        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
-      }
-
-      // Pixel-lock Grey Discovery Dots 1:1 onto exact geographic coordinates (0.0px drift on pan/tilt/3D globe!)
-      for (const { item, el } of exploreDomItemsRef.current) {
-        if (curZoom < 5.0) {
-          el.style.display = 'none';
-          continue;
-        }
-        if (is3DGlobe && !isPointVisibleOnGlobe(item.lon, item.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
-          el.style.display = 'none';
-          continue;
-        }
-        const pt = map.project([item.lon, item.lat]);
-        if (
-          !Number.isFinite(pt.x) ||
-          !Number.isFinite(pt.y) ||
-          pt.x < -28 ||
-          pt.x > viewW + 28 ||
-          pt.y < -28 ||
-          pt.y > viewH + 28
         ) {
           el.style.display = 'none';
           continue;
@@ -1412,223 +1546,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     };
 
-    const fetchExploreGreyDots = async () => {
-      const z = map.getZoom();
-      if (z < 5.2) {
-        return;
-      }
-      const center = map.getCenter();
-      if (
-        lastExploreCenterRef.current &&
-        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lon) < 0.14
-      ) {
-        return;
-      }
-      lastExploreCenterRef.current = { lat: center.lat, lon: center.lng };
-
-      try {
-        // Query Wikipedia's max 50 nearby pages so Google Earth aerial curation can pick true natural wonders
-        // (volcanic craters, parks, preserves, beaches, reefs) instead of the nearest school or house!
-        const url =
-          `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
-          `&ggscoord=${center.lat.toFixed(4)}|${center.lng.toFixed(4)}` +
-          `&ggsradius=10000&ggslimit=50&prop=coordinates|extracts|pageimages` +
-          `&exintro=1&explaintext=1&exsentences=2&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
-        const res = await fetch(url);
-        if (!res.ok) return;
-        const json = (await res.json()) as {
-          query?: {
-            pages?: Record<
-              string,
-              {
-                pageid: number;
-                title?: string;
-                coordinates?: Array<{ lat: number; lon: number }>;
-                extract?: string;
-                thumbnail?: { source?: string };
-              }
-            >;
-          };
-        };
-        const pages = json.query?.pages ? Object.values(json.query.pages) : [];
-        const mainPois = activeFlightRef.current?.pois ?? [];
-
-        const scoredCandidates: Array<{ item: ExploreMapPoi; score: number }> = [];
-
-        // 1. Blend curated Google Earth natural wonders (craters, parks, preserves, reefs) within current view
-        const bounds = map.getBounds();
-        for (const lm of KNOWN_LANDMARKS) {
-          if (
-            lm.lat < bounds.getSouth() - 0.15 ||
-            lm.lat > bounds.getNorth() + 0.15 ||
-            lm.lon < bounds.getWest() - 0.15 ||
-            lm.lon > bounds.getEast() + 0.15
-          ) {
-            continue;
-          }
-          const tooCloseToMain = mainPois.some(
-            (mp) => Math.hypot(mp.lat - lm.lat, mp.lon - lm.lon) < 0.025
-          );
-          if (tooCloseToMain) continue;
-          scoredCandidates.push({
-            score: 11.5,
-            item: {
-              id: `exp-curated-${lm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-              title: lm.name,
-              summary: lm.summary,
-              lat: lm.lat,
-              lon: lm.lon,
-              wikiUrl: `https://www.google.com/search?q=${encodeURIComponent(lm.name)}`,
-            },
-          });
-        }
-
-        // 2. Score all 50 Wikipedia GeoSearch articles through our strict Aerial Visual Worthiness filter
-        for (const p of pages) {
-          const rawTitle = p.title?.trim();
-          const c = p.coordinates?.[0];
-          if (!rawTitle || !c) continue;
-          const tooCloseToMain = mainPois.some(
-            (mp) => Math.hypot(mp.lat - c.lat, mp.lon - c.lon) < 0.025
-          );
-          if (tooCloseToMain) continue;
-
-          const rawThumb = p.thumbnail?.source;
-          const safeThumb =
-            rawThumb && !BAD_AERIAL_IMAGE_RX.test(rawThumb)
-              ? rawThumb
-              : undefined;
-
-          const aerial = scoreAerialExploreCandidate(rawTitle, p.extract ?? '', Boolean(safeThumb));
-          if (!aerial) continue;
-
-          scoredCandidates.push({
-            score: aerial.score,
-            item: {
-              id: `exp-${p.pageid}`,
-              title: aerial.cleanTitle,
-              summary: cleanCompleteSentence(p.extract, aerial.cleanTitle),
-              lat: c.lat,
-              lon: c.lon,
-              thumbnailUrl: safeThumb,
-              wikiUrl: `https://en.wikipedia.org/?curid=${p.pageid}`,
-            },
-          });
-        }
-
-        // Rank by visual epicness (craters, parks & preserves first; scenic towns secondary) & space cleanly
-        scoredCandidates.sort((a, b) => b.score - a.score);
-        const items: ExploreMapPoi[] = [];
-        const seenNames = new Set<string>();
-        for (const cand of scoredCandidates) {
-          if (items.length >= 14) break;
-          const norm = cand.item.title.toLowerCase();
-          if (seenNames.has(norm)) continue;
-          const tooCloseToPicked = items.some(
-            (ex) => Math.hypot(ex.lat - cand.item.lat, ex.lon - cand.item.lon) < 0.015
-          );
-          if (tooCloseToPicked) continue;
-          seenNames.add(norm);
-          items.push(cand.item);
-        }
-
-        // Accumulate discovered landmarks in persistent store so existing grey dots NEVER jump or vanish when panning!
-        const overlay = exploreOverlayRef.current;
-        if (!overlay) return;
-        const store = explorePoiStoreRef.current;
-        let addedAny = false;
-
-        for (const item of items) {
-          if (store.has(item.id)) continue;
-          const dupCoord = Array.from(store.values()).some(
-            (ex) => Math.hypot(ex.lat - item.lat, ex.lon - item.lon) < 0.015
-          );
-          if (dupCoord) continue;
-          store.set(item.id, item);
-          addedAny = true;
-
-          // Generous 32px screen-locked hit button (NO CSS transition on transform!)
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.setAttribute('aria-label', `Explore ${item.title}`);
-          btn.className =
-            'group absolute top-0 left-0 pointer-events-auto w-8 h-8 flex items-center justify-center cursor-pointer touch-manipulation select-none focus:outline-none';
-          btn.style.willChange = 'transform';
-
-          const dot = document.createElement('span');
-          dot.className =
-            'w-2.5 h-2.5 rounded-full bg-[#CBD5E1]/85 group-hover:bg-white border border-black/85 shadow-[0_1px_6px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover:scale-150 group-active:scale-125';
-
-          // Desktop hover tooltip showing full POI name right above the dot
-          const tip = document.createElement('span');
-          tip.textContent = item.title;
-          tip.className =
-            'hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-[calc(100%-2px)] left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md bg-[#0B0F17]/95 border border-white/20 text-white text-[10.5px] font-semibold whitespace-nowrap shadow-[0_4px_14px_rgba(0,0,0,0.85)]';
-
-          btn.appendChild(dot);
-          btn.appendChild(tip);
-
-          btn.addEventListener('mouseenter', () => {
-            btn.style.zIndex = '28';
-          });
-          btn.addEventListener('mouseleave', () => {
-            btn.style.zIndex = '';
-          });
-          btn.addEventListener('mousedown', (ev) => {
-            ev.stopPropagation();
-          });
-          btn.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            onSelectExplorePoiRef.current?.(item);
-            if (modeRef.current === '3d' && !terrainUnavailableRef.current) {
-              try {
-                if (!terrainActiveRef.current) {
-                  map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 1.8 : 1.5 });
-                  terrainActiveRef.current = true;
-                }
-              } catch {
-                // ignore
-              }
-            }
-            isProgrammaticMoveRef.current = true;
-            map.stop();
-            map.flyTo({
-              center: [item.lon, item.lat],
-              zoom: Math.max(map.getZoom(), 13.8),
-              pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 66 : 0,
-              duration: 780,
-              essential: true,
-            });
-          });
-
-          overlay.appendChild(btn);
-          exploreDomItemsRef.current.push({ item, el: btn });
-        }
-
-        // Cap persistent cache at 60 dots (evicting oldest far-away entries first)
-        while (exploreDomItemsRef.current.length > 60) {
-          const oldest = exploreDomItemsRef.current.shift();
-          if (oldest) {
-            oldest.el.remove();
-            store.delete(oldest.item.id);
-          }
-        }
-        if (addedAny) {
-          redrawSvgRoutes();
-        }
-      } catch {
-        // offline or transient
-      }
-    };
-
     const handleMoveEnd = () => {
       isProgrammaticMoveRef.current = false;
-      if (exploreFetchTimerRef.current) {
-        window.clearTimeout(exploreFetchTimerRef.current);
-      }
-      exploreFetchTimerRef.current = window.setTimeout(() => {
-        fetchExploreGreyDots();
-      }, 550);
     };
 
     // Run synchronously inside MapLibre's render/move loop (0-frame latency, 0.0px drift vs 3D terrain & markers!)
@@ -1688,9 +1607,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       handleLoad();
     }
     const readyFallbackTimer = window.setTimeout(handleLoad, 600);
-    const initialExploreTimer = window.setTimeout(() => {
-      fetchExploreGreyDots();
-    }, 1100);
     map.on('render', syncRedrawSvg);
     map.on('move', syncRedrawSvg);
     map.on('resize', syncRedrawSvg);
@@ -1710,7 +1626,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     return () => {
       window.clearTimeout(readyFallbackTimer);
-      window.clearTimeout(initialExploreTimer);
       if (svgRafRef.current !== null) {
         cancelAnimationFrame(svgRafRef.current);
         svgRafRef.current = null;
@@ -1735,13 +1650,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       airportDomItemsRef.current = [];
       for (const entry of poiMarkersRef.current.values()) entry.marker.remove();
       poiMarkersRef.current.clear();
-      if (exploreFetchTimerRef.current) {
-        window.clearTimeout(exploreFetchTimerRef.current);
-        exploreFetchTimerRef.current = null;
-      }
-      for (const { el } of exploreDomItemsRef.current) el.remove();
-      exploreDomItemsRef.current = [];
-      explorePoiStoreRef.current.clear();
       planeWrapperRef.current?.remove();
       planeWrapperRef.current = null;
       planeSunDotRef.current = null;
@@ -1808,7 +1716,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           map.setLayoutProperty(darkId, 'visibility', satelliteEnabled ? 'none' : 'visible');
         }
       }
-      for (const vecLabelId of ['vector-parks-labels', 'vector-peaks-labels', 'vector-places-labels']) {
+      for (const vecLabelId of [
+        'vector-ocean-labels',
+        'vector-lake-labels',
+        'vector-countries-labels',
+        'vector-states-labels',
+        'vector-cities-major-labels',
+        'vector-cities-regional-labels',
+        'vector-towns-labels',
+        'vector-neighborhoods-labels',
+        'vector-national-parks-labels',
+        'vector-parks-labels',
+        'vector-peaks-labels',
+      ]) {
         if (map.getLayer(vecLabelId)) {
           map.setLayoutProperty(vecLabelId, 'visibility', 'visible');
         }
@@ -1824,7 +1744,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       if (use3D) {
         const z = map.getZoom();
-        const targetProj = z >= 10.8 ? 'mercator' : 'globe';
+        const targetProj = z >= 13.2 ? 'mercator' : 'globe';
         if (modeChanged) {
           map.setProjection({ type: targetProj });
         }
@@ -3009,11 +2929,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeLinejoin="round"
         />
       </svg>
-      {/* Screen-locked Grey Discovery Dots aligned 1:1 with exact ground coordinates (0.0px drift!) */}
-      <div
-        ref={exploreOverlayRef}
-        className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-[13]"
-      />
       {/* Screen-locked Airport Code Pills aligned 1:1 with SVG flight endpoints */}
       <div
         ref={airportOverlayRef}
