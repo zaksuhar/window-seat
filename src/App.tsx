@@ -107,6 +107,7 @@ import type { Camera3DMode, ExploreMapPoi } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
 import { OnboardingExperience } from './components/OnboardingExperience';
 import { AgentsModal } from './components/AgentsModal';
+import { LandingPage } from './components/LandingPage';
 import { findScenicRoutesNearLocation } from './utils/celestial';
 import { syncRouteSeoMetadata } from './utils/routeSeo';
 
@@ -200,6 +201,22 @@ export default function App() {
   const [loadingMetar, setLoadingMetar] = useState<boolean>(false);
   const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+  const [showLandingPage, setShowLandingPage] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('from') || params.get('to') || params.get('flight') || params.get('map') === '1') {
+      return false;
+    }
+    if (window.matchMedia?.('(display-mode: standalone)').matches) {
+      return false;
+    }
+    try {
+      if (window.sessionStorage.getItem('ws_entered_map') === '1') return false;
+    } catch {
+      // ignore
+    }
+    return true;
+  });
   const [showAgentsModal, setShowAgentsModal] = useState<boolean>(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
@@ -1132,7 +1149,6 @@ export default function App() {
         if (startPct <= 1.5) {
           setSelectedPoiId('__origin__');
           setWindowViewSide('CHASE');
-          setFocusPlaneTrigger((n) => n + 1);
         } else {
           const nearPoi = activeFlight.pois.find((p) => {
             const aheadPct = p.progressPct - startPct;
@@ -1657,8 +1673,37 @@ export default function App() {
     setFocusPlaneTrigger((n) => n + 1);
   };
 
+  const handleEnterMap = () => {
+    try {
+      window.sessionStorage.setItem('ws_entered_map', '1');
+    } catch {
+      // ignore
+    }
+    setShowLandingPage(false);
+  };
+
+  if (showLandingPage) {
+    return (
+      <>
+        <LandingPage
+          onExploreMap={handleEnterMap}
+          onSelectRoute={(origin, dest) => {
+            handleEnterMap();
+            const sample = buildRouteGuideFlight({
+              originQuery: origin,
+              destinationQuery: dest,
+            });
+            handleAddFlight(sample);
+          }}
+          onOpenAgents={() => setShowAgentsModal(true)}
+        />
+        {showAgentsModal && <AgentsModal onClose={() => setShowAgentsModal(false)} />}
+      </>
+    );
+  }
+
   return (
-    <div className="h-[100dvh] w-full bg-black text-white overflow-hidden flex flex-col lg:flex-row relative">
+    <div className="h-[100dvh] w-full bg-[#080D16] text-white overflow-hidden flex flex-col lg:flex-row relative">
 
       {/* Slim, Clean Top Pop-Up Notification Toast (1-Line Title + Max 2-Line Description; Tap Snaps Straight to POI) */}
       <AnimatePresence>

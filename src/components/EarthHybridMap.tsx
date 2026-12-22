@@ -319,14 +319,11 @@ function buildHybridStyle(
         source: 'nasa-night-lights',
         maxzoom: 10,
         layout: {
-          // Subtle NASA GIBS VIIRS Black Marble night glow on FlightDeck Dark globe at orbital/cruise zooms,
-          // fading smoothly to 0 before zoom 9.5 so close-up streets & 3D buildings stay razor-sharp!
-          visibility: initialSatellite ? 'none' : 'visible',
+          // Disabled: NASA Black Marble PNGs have opaque black pixels that hide Dark Mode oceans & coastlines
+          visibility: 'none',
         },
         paint: {
-          'raster-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.56, 6.5, 0.44, 8.5, 0.16, 9.5, 0],
-          'raster-contrast': 0.25,
-          'raster-saturation': 0.15,
+          'raster-opacity': 0,
         },
       },
       {
@@ -419,18 +416,18 @@ function buildHybridStyle(
         type: 'symbol',
         source: 'openfreemap-vector',
         'source-layer': 'park',
-        minzoom: 5,
+        minzoom: 11.5,
         layout: {
           visibility: 'visible',
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
           'text-font': ['Noto Sans Italic'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 5, 10, 11, 13],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 10, 14, 12.5],
           'text-max-width': 8,
         },
         paint: {
-          'text-color': '#DCFCE7',
-          'text-halo-color': 'rgba(2, 6, 16, 0.92)',
-          'text-halo-width': 1.5,
+          'text-color': '#A7F3D0',
+          'text-halo-color': 'rgba(8, 13, 22, 0.92)',
+          'text-halo-width': 1.4,
         },
       },
       {
@@ -438,18 +435,18 @@ function buildHybridStyle(
         type: 'symbol',
         source: 'openfreemap-vector',
         'source-layer': 'mountain_peak',
-        minzoom: 6.5,
+        minzoom: 9.5,
         layout: {
           visibility: 'visible',
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
           'text-font': ['Noto Sans Italic'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 6.5, 10, 12, 13],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 9.5, 10, 13, 12.5],
           'text-max-width': 8,
         },
         paint: {
-          'text-color': '#F8FAFC',
-          'text-halo-color': 'rgba(2, 6, 16, 0.95)',
-          'text-halo-width': 1.6,
+          'text-color': '#F1F5F9',
+          'text-halo-color': 'rgba(8, 13, 22, 0.94)',
+          'text-halo-width': 1.5,
         },
       },
       {
@@ -458,7 +455,15 @@ function buildHybridStyle(
         source: 'openfreemap-vector',
         'source-layer': 'place',
         minzoom: 3,
-        filter: ['in', ['get', 'class'], ['literal', ['country', 'state', 'city', 'town', 'village', 'island']]],
+        filter: [
+          'all',
+          ['in', ['get', 'class'], ['literal', ['country', 'state', 'city']]],
+          [
+            'any',
+            ['in', ['get', 'class'], ['literal', ['country', 'state']]],
+            ['<=', ['coalesce', ['get', 'rank'], 10], 5],
+          ],
+        ],
         layout: {
           visibility: 'visible',
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
@@ -472,11 +477,32 @@ function buildHybridStyle(
             10, 13.5,
           ],
           'text-max-width': 8,
+          'symbol-spacing': 320,
         },
         paint: {
-          'text-color': '#FFFFFF',
-          'text-halo-color': 'rgba(2, 6, 16, 0.95)',
+          'text-color': '#F1F5F9',
+          'text-halo-color': 'rgba(8, 13, 22, 0.95)',
           'text-halo-width': 1.6,
+        },
+      },
+      {
+        id: 'vector-towns-labels',
+        type: 'symbol',
+        source: 'openfreemap-vector',
+        'source-layer': 'place',
+        minzoom: 9.5,
+        filter: ['in', ['get', 'class'], ['literal', ['town', 'village', 'island']]],
+        layout: {
+          visibility: 'visible',
+          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 9.5, 10, 13, 12],
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': '#CBD5E1',
+          'text-halo-color': 'rgba(8, 13, 22, 0.92)',
+          'text-halo-width': 1.4,
         },
       },
       {
@@ -1768,7 +1794,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       'dark-vec-roads-minor',
       'dark-vec-roads-major',
       'dark-vec-road-labels',
-      'nasa-night-lights-layer',
     ];
 
     try {
@@ -1791,7 +1816,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (map.getLayer('night-terminator-layer')) {
         map.setLayoutProperty('night-terminator-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
       }
-      for (const legacyId of ['dark-basemap-layer', 'dark-labels-layer', 'night-city-roads-glow', 'night-minor-roads-glow', 'night-city-streetlights']) {
+      for (const legacyId of ['dark-basemap-layer', 'nasa-night-lights-layer', 'dark-labels-layer', 'night-city-roads-glow', 'night-minor-roads-glow', 'night-city-streetlights']) {
         if (map.getLayer(legacyId)) {
           map.setLayoutProperty(legacyId, 'visibility', 'none');
         }
@@ -2582,14 +2607,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         qualityMode !== 'eco' &&
         (z >= 2.5 || Boolean(windowViewSide));
 
-      // Seamlessly switch globe <-> mercator around z10.8 in 3D mode (like Google Earth & Apple Maps)
-      // so orbital space views show the spherical globe while city/landmark close-ups render full 3D extruded buildings!
+      // Switch globe <-> mercator ONLY at close-up city zoom (z13.2) so normal flight playback (z5..z12.2)
+      // NEVER stutters from mid-flight projection reloads while close-up 3D cities always extrude towers cleanly!
       try {
         if (mode === '3d' && !terrainUnavailableRef.current) {
           const curProj = (map as unknown as { getProjection?: () => { type?: string } }).getProjection?.()?.type;
-          if (z >= 10.8 && curProj !== 'mercator') {
+          if (z >= 13.2 && curProj !== 'mercator') {
             map.setProjection({ type: 'mercator' });
-          } else if (z < 10.1 && curProj !== 'globe') {
+          } else if (z < 12.6 && curProj !== 'globe') {
             map.setProjection({ type: 'globe' });
           }
         }
