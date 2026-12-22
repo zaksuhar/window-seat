@@ -98,6 +98,7 @@ interface FlightMapProps {
   poiVisibilityById?: Record<string, PoiVisibilityEvaluation>;
   windowViewSide?: Camera3DMode;
   recenterNonce?: number;
+  focusPlaneTrigger?: number;
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
   onToggleOfflineCache?: () => void;
   weatherCloudImpactEnabled?: boolean;
@@ -146,6 +147,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   poiVisibilityById,
   windowViewSide = null,
   recenterNonce = 0,
+  focusPlaneTrigger = 0,
   onSelectNearbyPlane,
   weatherCloudImpactEnabled = false,
   onToggleWeatherCloudImpact,
@@ -188,7 +190,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     onUserPanMap();
   }, [onUserPanMap]);
 
-  // Trigger fit-to-route when floating Recenter pill is clicked
+  // Trigger fit-to-route when route overview recenter is requested
   const prevRecenterRef = useRef(recenterNonce);
   useEffect(() => {
     if (recenterNonce !== prevRecenterRef.current) {
@@ -196,6 +198,15 @@ export const FlightMap: React.FC<FlightMapProps> = ({
       setFitRouteNonce((n) => n + 1);
     }
   }, [recenterNonce]);
+
+  // Trigger direct camera flyTo back onto the aircraft whenever Recenter or the Plane icon is clicked
+  const prevFocusTriggerRef = useRef(focusPlaneTrigger);
+  useEffect(() => {
+    if (focusPlaneTrigger !== prevFocusTriggerRef.current) {
+      prevFocusTriggerRef.current = focusPlaneTrigger;
+      setFocusPlaneNonce((n) => n + 1);
+    }
+  }, [focusPlaneTrigger]);
 
   // Automatically switch to 3D Satellite when entering "Look Out Your Window" mode
   useEffect(() => {
@@ -1221,7 +1232,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
         return (
           <>
-          <div className="absolute right-3.5 top-[calc(22px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
+          <div className="absolute right-3.5 top-[calc(16px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
             {/* Popover only shown on Mobile Full-Screen Expanded quick-controls */}
             {showMapMenu && isMobileExpanded && (
               <div className="w-56 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2.5">
@@ -1596,7 +1607,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                       <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Open-Meteo</a> &amp; <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NOAA</a> · Clouds, DEM &amp; METAR/Aurora
                     </div>
                     <div>
-                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · <a href="https://adsb.fi/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.fi</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
+                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · <a href="https://adsb.fi/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.fi</a> · <a href="https://adsb.one/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.one</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
                     </div>
                     <div className="pt-1.5 mt-1 border-t border-white/[0.08] text-[9.5px] text-white/45 leading-snug">
                       Privacy: Opt-in GPS &amp; flight logs stay strictly on your device — never uploaded or sold.

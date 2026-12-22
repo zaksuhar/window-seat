@@ -204,6 +204,7 @@ export default function App() {
   const [showAgentsModal, setShowAgentsModal] = useState<boolean>(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
+  const [focusPlaneTrigger, setFocusPlaneTrigger] = useState(0);
   const [hudTapVisible, setHudTapVisible] = useState(false);
   const [liveTrackByFlight, setLiveTrackByFlight] = useState<Record<string, LiveTrackState>>({});
   const [gpsOptIn, setGpsOptIn] = useState<boolean>(() => {
@@ -1625,7 +1626,7 @@ export default function App() {
     ? 'calc(96px + env(safe-area-inset-bottom))'
     : `calc(${activeMobileVh}dvh + 16px)`;
 
-  const handleSnapToLive = () => {
+  const handleRecenterOnPlane = () => {
     if (!activeFlight) return;
     manualPoiLockUntilRef.current = 0;
     userManualCamRef.current = false;
@@ -1641,7 +1642,8 @@ export default function App() {
       setFlightProgressPct(lt.progressPct);
     }
     setFollowPlane(true);
-    setWindowViewSide('CHASE');
+    setWindowViewSide((prev) => prev ?? 'CHASE');
+    setFocusPlaneTrigger((n) => n + 1);
   };
 
   return (
@@ -1878,6 +1880,7 @@ export default function App() {
                   <SearchFlightSheet
                     dockDetent={renderedDetent}
                     isOffline={effectivelyOffline}
+                    auroraForecast={auroraForecast}
                     gmailUser={gmailUser}
                     gmailToken={gmailToken}
                     isConnectingGmail={isConnectingGmail}
@@ -1945,7 +1948,7 @@ export default function App() {
                   }}
                   windowViewSide={windowViewSide}
                   liveTrack={liveTrackByFlight[activeFlight.id] ?? null}
-                  onSnapToLive={handleSnapToLive}
+                  onSnapToLive={handleRecenterOnPlane}
                   onToggleWindowView={(side) => {
                     setSelectedPoiId(null);
                     setSelectedExplorePoi(null);
@@ -2105,6 +2108,7 @@ export default function App() {
           poiVisibilityById={poiVisibilityById}
           windowViewSide={windowViewSide}
           recenterNonce={recenterNonce}
+          focusPlaneTrigger={focusPlaneTrigger}
           weatherCloudImpactEnabled={weatherOverride === 'auto'}
           onToggleWeatherCloudImpact={() =>
             setWeatherOverride((prev) => (prev === 'auto' ? 'clear' : 'auto'))
@@ -2192,20 +2196,17 @@ export default function App() {
             ];
 
             return (
-              <div className="absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[25] flex flex-col items-center max-w-[calc(100vw-88px)]">
+              <div className="absolute top-[calc(16px+env(safe-area-inset-top))] lg:top-4 left-1/2 -translate-x-1/2 z-[25] flex flex-col items-center max-w-[calc(100vw-112px)]">
                 <motion.div
                   key="compass-heading-tape"
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  className="pointer-events-auto ios-glass-pill rounded-full pl-3.5 pr-2 py-1 flex items-center gap-2 whitespace-nowrap"
+                  className="pointer-events-auto ios-glass-pill rounded-full px-3 h-[38px] flex items-center gap-2 whitespace-nowrap"
                 >
                   <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
                     {String(lookHeading).padStart(3, '0')}° {cardinal}
-                  </span>
-                  <span className="text-[10.5px] font-mono-tabular text-white/70">
-                    · {hudAlt.formattedFt}
                   </span>
                   <span className="w-px h-3 bg-white/20" />
                   <button
@@ -2236,6 +2237,10 @@ export default function App() {
                         : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
                     </span>
                   </button>
+                  <span className="w-px h-3 bg-white/20" />
+                  <span className="text-[10.5px] font-mono-tabular text-white/75">
+                    {hudAlt.formattedFt}
+                  </span>
                 </motion.div>
               </div>
             );
@@ -2261,7 +2266,7 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.16 }}
-                className="lg:hidden absolute top-[calc(22px+env(safe-area-inset-top))] left-3.5 right-[70px] z-[23]"
+                className="lg:hidden absolute top-[calc(16px+env(safe-area-inset-top))] left-3.5 right-[70px] z-[23]"
               >
                 <div className="w-full h-[46px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
                   <button
@@ -2356,15 +2361,13 @@ export default function App() {
                   navConn?.type !== 'ethernet' &&
                   Boolean(navConn?.effectiveType)));
 
-            const isDeviatedFromLive =
-              isLive &&
-              Boolean(
-                selectedPoiId ||
-                  selectedExplorePoi ||
-                  selectedAirport ||
-                  hasPannedAway ||
-                  (trk && Math.abs(flightProgressPct - trk.progressPct) > 1.5)
-              );
+            const isDeviatedFromPlane = Boolean(
+              selectedPoiId ||
+                selectedExplorePoi ||
+                selectedAirport ||
+                hasPannedAway ||
+                (isLive && trk && Math.abs(flightProgressPct - trk.progressPct) > 1.5)
+            );
 
             const hasCompassHud =
               Boolean(windowViewSide) || isSimulating || Boolean(selectedPoiId) || hudTapVisible;
@@ -2375,10 +2378,12 @@ export default function App() {
               !selectedAirport &&
               !hasCompassHud;
 
-            const pillLabel = isLive
-              ? isDeviatedFromLive
-                ? 'Live · Back to plane'
-                : 'Live'
+            const pillLabel = isDeviatedFromPlane
+              ? isLive
+                ? 'Live · Recenter'
+                : 'Recenter'
+              : isLive
+              ? 'Live'
               : isOfflineState
               ? 'Offline'
               : isCellular
@@ -2394,30 +2399,30 @@ export default function App() {
                 transition={{ duration: 0.18 }}
                 className={`absolute left-1/2 -translate-x-1/2 z-[24] flex flex-col items-center gap-2 ${
                   mobileSearchBarVisible
-                    ? 'top-[calc(76px+env(safe-area-inset-top))]'
+                    ? 'top-[calc(70px+env(safe-area-inset-top))]'
                     : hasCompassHud
-                    ? 'top-[calc(54px+env(safe-area-inset-top))]'
-                    : 'top-[calc(20px+env(safe-area-inset-top))] lg:top-4'
+                    ? 'top-[calc(62px+env(safe-area-inset-top))] lg:top-[62px]'
+                    : 'top-[calc(16px+env(safe-area-inset-top))] lg:top-4'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => {
-                    if (isDeviatedFromLive) {
+                    if (isDeviatedFromPlane) {
                       setShowConnectivityCard(false);
-                      handleSnapToLive();
+                      handleRecenterOnPlane();
                     } else {
                       setShowConnectivityCard((v) => !v);
                     }
                   }}
                   title={
-                    isDeviatedFromLive
-                      ? 'Tap to snap straight back to the live aircraft position'
+                    isDeviatedFromPlane
+                      ? 'Tap to recenter on the aircraft'
                       : 'Connectivity, Airplane-Mode GPS & Offline status'
                   }
                   className="pointer-events-auto ios-glass-pill px-2.5 py-1 rounded-full text-[11px] font-semibold text-white/95 hover:text-white shadow-lg flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
                 >
-                  {isLive ? (
+                  {isLive || isDeviatedFromPlane ? (
                     <Plane className="w-3 h-3 text-[#30D158]" />
                   ) : isOfflineState ? (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A]" />
@@ -2891,33 +2896,9 @@ export default function App() {
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => {
-                          const liveTrk = liveTrackByFlight[activeFlight.id];
-                          if (liveTrk && (liveTrk.syncKind === 'gps-live' || liveTrk.syncKind === 'adsb-live')) {
-                            handleSnapToLive();
-                          } else {
-                            setIsSimulating(false);
-                            setSelectedPoiId(null);
-                            setSelectedExplorePoi(null);
-                            setSelectedAirport(null);
-                            setHasPannedAway(false);
-                            setFollowPlane(false);
-                            setWindowViewSide(null);
-                            setRecenterNonce((n) => n + 1);
-                          }
-                        }}
-                        aria-label={
-                          liveTrackByFlight[activeFlight.id]?.syncKind === 'gps-live' ||
-                          liveTrackByFlight[activeFlight.id]?.syncKind === 'adsb-live'
-                            ? 'Snap back to live aircraft'
-                            : 'Zoom out to full flight overview'
-                        }
-                        title={
-                          liveTrackByFlight[activeFlight.id]?.syncKind === 'gps-live' ||
-                          liveTrackByFlight[activeFlight.id]?.syncKind === 'adsb-live'
-                            ? 'Back to live aircraft'
-                            : 'Flight overview'
-                        }
+                        onClick={handleRecenterOnPlane}
+                        aria-label="Recenter on aircraft"
+                        title="Recenter on plane"
                         className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
                       >
                         <Plane className="w-3.5 h-3.5" />

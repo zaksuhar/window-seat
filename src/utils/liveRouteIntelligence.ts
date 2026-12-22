@@ -921,6 +921,16 @@ export function optimizeFlightOverviewLive(
   };
 }
 
+export function getRatingBadgeStyle(score: number): string {
+  if (score >= 8.0) {
+    return 'bg-[#30D158] text-[#051B0B]';
+  }
+  if (score >= 6.0) {
+    return 'bg-[#FACC15] text-[#1A1400]';
+  }
+  return 'bg-white/[0.14] text-white/80';
+}
+
 export interface UnifiedFlightScoreResult {
   pois: ScenicPOI[];
   aiOverview: RouteOverview;
@@ -931,9 +941,14 @@ export interface UnifiedFlightScoreResult {
 const unifiedScoreCache = new Map<string, UnifiedFlightScoreResult>();
 const unifiedScoreInflight = new Map<string, Promise<UnifiedFlightScoreResult>>();
 
-export function getUnifiedRouteScoreKey(flight: FlightRecord, isOffline: boolean): string {
+export function getUnifiedRouteScoreKey(
+  flight: FlightRecord,
+  isOffline: boolean,
+  auroraForecast: AuroraForecast | null = null
+): string {
   const timeBucket = (flight.departureTimeISO || '').slice(0, 16);
-  return `${flight.origin.iata}-${flight.destination.iata}-${timeBucket}-${isOffline ? 'off' : 'on'}`;
+  const kpBucket = auroraForecast ? Math.round(auroraForecast.kpIndex * 2) : 0;
+  return `${flight.origin.iata}-${flight.destination.iata}-${timeBucket}-${flight.pois.length}-${kpBucket}-${isOffline ? 'off' : 'on'}`;
 }
 
 /**
@@ -947,7 +962,7 @@ export async function scoreFlightUnified(
   auroraForecast: AuroraForecast | null = null,
   forceRefresh = false
 ): Promise<UnifiedFlightScoreResult> {
-  const key = getUnifiedRouteScoreKey(flight, isOffline);
+  const key = getUnifiedRouteScoreKey(flight, isOffline, auroraForecast);
   if (!forceRefresh) {
     const cached = unifiedScoreCache.get(key);
     if (cached) return cached;

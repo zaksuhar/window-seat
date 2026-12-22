@@ -42,6 +42,7 @@ import {
   hasRealFlightNumber,
 } from '../utils/flightDisplay';
 import { getPoiGoogleSearchUrl } from '../utils/poiSearch';
+import { getRatingBadgeStyle } from '../utils/liveRouteIntelligence';
 import {
   computeRouteSunGlare,
   getCrossingTimestampMs,
@@ -118,16 +119,6 @@ function formatDurationHM(totalMinutes: number): string {
   const h = Math.floor(m / 60);
   const rem = m % 60;
   return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
-}
-
-function getRatingBadgeStyle(score: number): string {
-  if (score >= 8.0) {
-    return 'bg-[#30D158] text-[#051B0B]';
-  }
-  if (score >= 6.0) {
-    return 'bg-[#FACC15] text-[#1A1400]';
-  }
-  return 'bg-white/[0.14] text-white/80';
 }
 
 function getCabinAndWindowSpecs(aircraftType: string, airlineCode: string): {
@@ -404,7 +395,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
     (hasRealFlightNumber(flight)
       ? `https://www.flightradar24.com/data/flights/${encodeURIComponent(compactFlightCode.toLowerCase())}`
       : `https://www.flightradar24.com/data/airports/${flight.origin.iata.toLowerCase()}`);
-  const flightDeckUrl = 'https://www.tryflightdeck.com/map';
 
   const filteredPois = flight.pois.filter((p) => {
     if (poiFilter === 'mine' && userSide) {
@@ -1152,39 +1142,46 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   })),
               ].sort((a, b) => a.progressPct - b.progressPct);
 
-              // Map aircraft progress piecewise-linearly against rendered timeline items so the translucent
-              // downward airplane glides cleanly from card to card (never stuck near the top on early-heavy routes!)
+              // Map aircraft progress piecewise-linearly against each card's ACTUAL dot position (top-5 ≈ 14% down
+              // each card in Cards view, 50% in Compact view) so when a sight says "In 6m", the little plane sits
+              // cleanly ABOVE (just before) that POI's dot, reaches the dot at "Now", and passes below only after!
               const isLiveLock = Boolean(
                 liveTrack && (liveTrack.syncKind === 'gps-live' || liveTrack.syncKind === 'adsb-live')
               );
               const livePct = isLiveLock ? liveTrack!.progressPct : flightProgressPct;
               const showLivePlane =
                 timelineItems.length > 0 && (isLiveLock || isSimulating || flightProgressPct > 0.5);
-              let planeTopPct = Math.max(3, Math.min(97, livePct));
+              let planeTopPct = Math.max(2, Math.min(97, livePct));
               if (timelineItems.length > 0) {
                 const n = timelineItems.length;
+                const dotAnchor = timelineCompact ? 0.5 : 0.14;
                 const firstP = timelineItems[0].progressPct;
                 const lastP = timelineItems[n - 1].progressPct;
-                let visualIdx = 0;
+                let visualSlot = 0;
                 if (livePct <= firstP) {
-                  const frac = firstP > 0 ? livePct / firstP : 1;
-                  visualIdx = -0.35 + frac * 0.35;
+                  const frac = firstP > 0 ? Math.max(0, livePct / firstP) : 1;
+                  // Keep plane cleanly above the first POI dot until arrival
+                  visualSlot = Math.max(0.02, dotAnchor - 0.12 * (1 - frac));
                 } else if (livePct >= lastP) {
                   const tailSpan = Math.max(1, 100 - lastP);
                   const frac = Math.min(1, (livePct - lastP) / tailSpan);
-                  visualIdx = n - 1 + frac * 0.45;
+                  visualSlot = n - 1 + dotAnchor + frac * (1 - dotAnchor - 0.08);
                 } else {
                   for (let i = 0; i < n - 1; i++) {
                     const p0 = timelineItems[i].progressPct;
                     const p1 = timelineItems[i + 1].progressPct;
                     if (livePct >= p0 && livePct <= p1) {
                       const t = p1 > p0 ? (livePct - p0) / (p1 - p0) : 0;
-                      visualIdx = i + t;
+                      // Smooth ease so approaching the next POI (t -> 0.85..0.98) keeps the plane visibly just ABOVE its dot
+                      const startY = i + dotAnchor;
+                      const endY = i + 1 + dotAnchor;
+                      const leadOffset = t > 0.05 && t < 0.99 ? Math.min(0.11, (1 - t) * 0.22 + 0.04) : 0;
+                      visualSlot = Math.max(startY, startY + t * (endY - startY) - leadOffset);
                       break;
                     }
                   }
                 }
-                planeTopPct = Math.max(2, Math.min(98, ((visualIdx + 0.5) / n) * 100));
+                planeTopPct = Math.max(1.2, Math.min(98, (visualSlot / n) * 100));
               }
 
               // Pick ONLY the single closest active POI as the primary "In progress" sight so 3+ cards never
@@ -1416,13 +1413,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   }}
                   className={`relative rounded-[20px] p-3.5 transition cursor-pointer ios-glass-card ${
                     isSelected
-                      ? '!bg-white/[0.13] !border-white/65 shadow-[0_0_20px_rgba(48,209,88,0.12)]'
-                      : isInProgress
-                      ? '!border-[#30D158]/50 !bg-[#30D158]/[0.08] shadow-[0_0_24px_rgba(48,209,88,0.14)]'
+                      ? '!bg-white/[0.13] !border-white/70 shadow-[0_0_20px_rgba(255,255,255,0.12)]'
+                      : isInProgress || isAlsoVisibleNow
+                      ? '!border-white/55 !bg-white/[0.08] shadow-[0_0_20px_rgba(48,209,88,0.12)]'
                       : isPassed
                       ? 'opacity-55 hover:opacity-90'
-                      : vis?.isHighlightedNight
-                      ? '!border-white/45 bg-white/[0.06] hover:bg-white/[0.1]'
                       : isDimmedCard
                       ? 'opacity-50 hover:opacity-80'
                       : 'hover:bg-white/[0.09]'
@@ -1933,13 +1928,17 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <span>Flightradar24</span>
                 </a>
                 <a
-                  href={flightDeckUrl}
+                  href={
+                    liveTrack?.icao24
+                      ? `https://globe.adsbexchange.com/?icao=${encodeURIComponent(liveTrack.icao24)}`
+                      : `https://globe.adsbexchange.com/?lat=${liveLat.toFixed(4)}&lon=${liveLon.toFixed(4)}&zoom=8`
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-0.5 text-[9.5px] min-[390px]:text-[10px] sm:text-[11px] tracking-[-0.01em] sm:tracking-normal font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
                 >
                   <ArrowUpRight className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                  <span>FlightDeck</span>
+                  <span>ADS-B Exch</span>
                 </a>
                 <a
                   href={googleAiOverviewUrl}

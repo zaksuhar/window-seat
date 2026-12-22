@@ -23,8 +23,12 @@ import {
 import type { AirportInfo, FlightRecord } from '../types/flight';
 import { findAirport, searchAirports } from '../data/airports';
 import { buildRouteGuideFlight } from '../utils/routePlanner';
-import { optimizeFlightOverviewLive, scoreFlightUnified } from '../utils/liveRouteIntelligence';
-import { fetchLiveFlightTelemetry } from '../utils/liveTelemetry';
+import {
+  getRatingBadgeStyle,
+  optimizeFlightOverviewLive,
+  scoreFlightUnified,
+} from '../utils/liveRouteIntelligence';
+import { fetchLiveFlightTelemetry, type AuroraForecast } from '../utils/liveTelemetry';
 import {
   buildOfflineFallbackWeather,
   computeRouteSunGlare,
@@ -44,6 +48,7 @@ import {
 interface SearchFlightSheetProps {
   dockDetent: DockDetent;
   isOffline: boolean;
+  auroraForecast?: AuroraForecast | null;
   gmailUser: User | null;
   gmailToken: string | null;
   isConnectingGmail: boolean;
@@ -95,6 +100,7 @@ const FLIGHT_NUMBER_CATALOG = [
 export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   dockDetent,
   isOffline,
+  auroraForecast = null,
   gmailUser,
   gmailToken,
   isConnectingGmail,
@@ -286,7 +292,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [previewFlashNonce, setPreviewFlashNonce] = useState<number>(0);
 
   // Run the exact same scoreFlightUnified() pipeline used by App.tsx so Explore Routes & Opened Flight
-  // ALWAYS share the exact same cached POIs, weather, runway wind, terrain relief, and Left/Right ratings 1:1!
+  // ALWAYS share the exact same cached POIs, weather, runway wind, terrain relief, aurora & Left/Right ratings 1:1!
   useEffect(() => {
     if (!baseInstantPreview) {
       setEnrichedPreview(null);
@@ -296,11 +302,12 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     let cancelled = false;
     const snap = baseInstantPreview;
     setIsScoringPreview(true);
+    // Keep pulse until unified score settles (capped at 1.2s fallback so UI stays snappy even on slow cellular)
     const pulseCapTimer = window.setTimeout(() => {
       if (!cancelled) setIsScoringPreview(false);
-    }, 280);
+    }, 1200);
 
-    scoreFlightUnified(snap.flight, isOffline, null)
+    scoreFlightUnified(snap.flight, isOffline, auroraForecast)
       .then((scored) => {
         if (cancelled) return;
         setEnrichedPreview({
@@ -326,7 +333,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       cancelled = true;
       window.clearTimeout(pulseCapTimer);
     };
-  }, [baseInstantPreview, isOffline]);
+  }, [baseInstantPreview, isOffline, auroraForecast]);
 
   const instantPreview = useMemo(() => {
     if (!baseInstantPreview) return null;
@@ -373,7 +380,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     let flight = buildRouteGuideFlight(params);
     // Run the exact same scoreFlightUnified() cache as Search Preview & App.tsx so scores match 100% 1:1
     try {
-      const scored = await scoreFlightUnified(flight, isOffline, null);
+      const scored = await scoreFlightUnified(flight, isOffline, auroraForecast);
       flight = {
         ...flight,
         pois: scored.pois,
@@ -383,7 +390,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       const weather = buildOfflineFallbackWeather(flight);
       flight = {
         ...flight,
-        aiOverview: optimizeFlightOverviewLive(flight, flight.pois, weather, null),
+        aiOverview: optimizeFlightOverviewLive(flight, flight.pois, weather, auroraForecast),
       };
     }
     const trimmedNo = (params.flightNumber || '').trim().toUpperCase();
@@ -533,13 +540,25 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
 
     setLoading(true);
     try {
-      await createFlightFromParams({
-        flightNumber,
-        originQuery,
-        destinationQuery,
-        departureDate,
-        departureTime,
-      });
+      if (
+        !hasFlightNo &&
+        enrichedPreview &&
+        baseInstantPreview &&
+        enrichedPreview.key === baseInstantPreview.key
+      ) {
+        onAddFlight({
+          ...enrichedPreview.flight,
+          id: `preview-${Date.now()}`,
+        });
+      } else {
+        await createFlightFromParams({
+          flightNumber,
+          originQuery,
+          destinationQuery,
+          departureDate,
+          departureTime,
+        });
+      }
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to build route guide.');
     } finally {
@@ -1039,17 +1058,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   const lScore = Number(instantPreview.flight.aiOverview.leftRating ?? 7.5);
                   const rScore = Number(instantPreview.flight.aiOverview.rightRating ?? 7.5);
                   const isLeftWin = instantPreview.bestSide === 'LEFT';
-                  const pillCls = (s: number, side: 'LEFT' | 'RIGHT', isWin: boolean) => {
-                    if (s >= 8.0) return 'bg-[#30D158] text-[#051B0B]';
-                    if (isWin) {
-                      return side === 'LEFT'
-                        ? 'bg-[#38BDF8] text-[#041421]'
-                        : 'bg-[#FF9F0A] text-[#1A1200]';
-                    }
-                    return side === 'LEFT'
-                      ? 'bg-[#38BDF8]/18 text-[#7DD3FC] border border-[#38BDF8]/30'
-                      : 'bg-[#FF9F0A]/18 text-[#FCD34D] border border-[#FF9F0A]/30';
-                  };
                   return (
                     <>
                       <span
@@ -1057,7 +1065,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                         className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold inline-flex items-center justify-center min-w-[54px] ${
                           isScoringPreview
                             ? 'bg-white/15 text-white/75 animate-pulse'
-                            : `${pillCls(lScore, 'LEFT', isLeftWin)} ${
+                            : `${getRatingBadgeStyle(lScore)} ${
                                 previewFlashNonce > 0 && isLeftWin ? 'ws-rating-flash' : ''
                               }`
                         }`}
@@ -1077,7 +1085,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                         className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold inline-flex items-center justify-center min-w-[54px] ${
                           isScoringPreview
                             ? 'bg-white/15 text-white/75 animate-pulse'
-                            : `${pillCls(rScore, 'RIGHT', !isLeftWin)} ${
+                            : `${getRatingBadgeStyle(rScore)} ${
                                 previewFlashNonce > 0 && !isLeftWin ? 'ws-rating-flash' : ''
                               }`
                         }`}
