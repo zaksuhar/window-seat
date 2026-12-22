@@ -447,12 +447,56 @@ export function appendTrajectoryPointSafe(
     }
   }
 
-  // Cap stored trail to 600 points (decimating evenly if ultra-long haul)
+  // Cap stored trail to 500 points (decimating evenly if ultra-long haul for mobile Safari memory safety)
   const next = [...existing, incoming];
-  if (next.length > 600) {
+  if (next.length > 500) {
     return next.filter((_, idx) => idx === 0 || idx === next.length - 1 || idx % 2 === 0);
   }
   return next;
+}
+
+/**
+ * Flight-identity & route-corridor validation guard:
+ * Prevents recycled flight numbers, codeshares, or wrong-date flights from hijacking telemetry.
+ */
+export function validateAdsbFixForFlight(
+  fix: RichAdsbFix,
+  flight: FlightRecord
+): { valid: boolean; reason?: string } {
+  if (
+    !Number.isFinite(fix.lat) ||
+    !Number.isFinite(fix.lon) ||
+    Math.abs(fix.lat) > 90 ||
+    Math.abs(fix.lon) > 180
+  ) {
+    return { valid: false, reason: 'Invalid coordinates' };
+  }
+  if (fix.groundSpeedKt > 850 || fix.altitudeFt > 60_000) {
+    return { valid: false, reason: 'Implausible speed/altitude' };
+  }
+  // Reject fixes > 400 nm outside the planned corridor (guards against recycled callsign on a different route)
+  const { crossTrackNm } = projectPositionOntoFlight(flight, fix.lat, fix.lon);
+  if (crossTrackNm > 400) {
+    return { valid: false, reason: `Out of corridor (${Math.round(crossTrackNm)} nm)` };
+  }
+  // Date-window sanity guard: reject if scheduled departure is > 24h in the future or > 36h past
+  const depMs = Date.parse(flight.departureTimeISO || '');
+  if (Number.isFinite(depMs)) {
+    const hoursFromDep = (Date.now() - depMs) / 3_600_000;
+    if (hoursFromDep < -24 || hoursFromDep > Math.max(36, flight.durationMinutes / 60 + 24)) {
+      return { valid: false, reason: 'Outside flight date window' };
+    }
+  }
+  return { valid: true };
+}
+
+/**
+ * Stale telemetry detector: flags fixes older than 90s while preserving last known trajectory.
+ */
+export function isLiveTrackStale(track: LiveTrackState | null, thresholdMs = 90_000): boolean {
+  if (!track || !track.lastFixMs) return false;
+  if (track.syncKind !== 'adsb-live' && track.syncKind !== 'gps-live') return false;
+  return Date.now() - track.lastFixMs > thresholdMs;
 }
 
 /**

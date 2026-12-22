@@ -44,6 +44,7 @@ export interface PoiVisibilityEvaluation {
   badgeLabel: string;
   note: string;
   cloudCoverPct: number;
+  confidence?: 'High' | 'Medium' | 'Low';
 }
 
 const WEATHER_CACHE_KEY = 'ws_route_weather_v1';
@@ -699,6 +700,25 @@ export function summarizeFlightWeather(
 }
 
 export function evaluatePoiVisibility(
+  flight: FlightRecord,
+  poi: ScenicPOI,
+  report: RouteWeatherReport,
+  lightingOverride: LightingOverride = 'auto',
+  weatherOverride: WeatherOverride = 'auto'
+): PoiVisibilityEvaluation {
+  const result = evaluatePoiVisibilityCore(flight, poi, report, lightingOverride, weatherOverride);
+  const seg = getEffectiveSegmentWeather(report, poi.progressPct, weatherOverride);
+  const isLiveWeather = seg.source === 'open-meteo';
+  const confidence: 'High' | 'Medium' | 'Low' =
+    result.status === 'dimmed'
+      ? 'Low'
+      : result.status === 'prime' && isLiveWeather && poi.distanceNm <= 28
+      ? 'High'
+      : 'Medium';
+  return { ...result, confidence };
+}
+
+function evaluatePoiVisibilityCore(
   flight: FlightRecord,
   poi: ScenicPOI,
   report: RouteWeatherReport,

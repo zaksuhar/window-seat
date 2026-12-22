@@ -1064,6 +1064,9 @@ export function buildRouteGuideFlight(params: {
     }${eastbound && northernHemisphere ? ', avoiding direct southern sun glare across the cabin.' : ', with cleaner sightlines from takeoff to approach.'}`;
   }
 
+  const depHour = parseInt((params.departureTime?.trim() || '10:30').split(':')[0] || '10', 10);
+  const isNightDeparture = depHour >= 20 || depHour < 5;
+
   const scoreSide = (side: 'LEFT' | 'RIGHT'): number => {
     let pts = 3.2;
     let cruiseCount = 0;
@@ -1075,29 +1078,56 @@ export function buildRouteGuideFlight(params: {
 
     for (const p of pois) {
       const isTerm = p.progressPct <= 16 || p.progressPct >= 84;
+      const isCruise = !isTerm && cruiseAlt >= 25000;
       const catW =
-        p.category === 'Volcano' || p.category === 'Glacier' || p.category === 'Canyon'
+        p.category === 'Skyline'
+          ? isTerm
+            ? 1.65
+            : 1.15
+          : p.category === 'Volcano' || p.category === 'Glacier' || p.category === 'Canyon'
           ? 1.4
           : p.category === 'Mountain' || p.category === 'Coastline' || p.category === 'Island'
           ? 1.2
           : 0.95;
+
+      let realismW = 1.0;
+      if (isNightDeparture) {
+        if (!p.litAtNight) realismW = isCruise ? 0.15 : 0.35;
+        else if (isCruise && p.category !== 'Skyline') realismW = 0.45;
+        else if (isTerm && p.category === 'Skyline') realismW = 1.28;
+      } else if (isCruise && (p.category === 'Waterway' || p.category === 'Monument')) {
+        realismW = 0.65;
+      } else if (isTerm && (p.category === 'Skyline' || p.category === 'Coastline' || p.category === 'Volcano')) {
+        realismW = 1.18;
+      }
+
       const proxW = p.distanceNm <= 8 ? 1.05 : p.distanceNm <= 14 ? 0.85 : 0.68;
+      const eff = catW * realismW * proxW;
+      const isMarqueeTerm =
+        isTerm &&
+        (p.category === 'Skyline' || p.category === 'Volcano' || p.category === 'Coastline') &&
+        (!isNightDeparture || p.litAtNight);
+
       if (p.side === side) {
-        if (isTerm) termBonus = Math.min(1.5, termBonus + Math.min(0.8, catW * proxW * 0.68));
-        else {
-          cruiseCount += 1;
-          pts += catW * proxW;
+        if (isTerm && !isMarqueeTerm) {
+          termBonus = Math.min(1.5, termBonus + Math.min(0.8, eff * 0.72));
+        } else if (isMarqueeTerm) {
+          termBonus = Math.min(2.3, termBonus + Math.min(1.85, eff * 0.95));
+          cruiseCount += 0.75;
+        } else {
+          if (!isNightDeparture || p.litAtNight) cruiseCount += 1;
+          pts += eff;
         }
       } else if (p.side === 'BOTH') {
-        pts += isTerm ? 0.35 : catW * proxW * 0.35;
-        if (!isTerm) cruiseCount += 0.5;
+        pts += isTerm ? 0.35 : eff * 0.35;
+        if (!isTerm && (!isNightDeparture || p.litAtNight)) cruiseCount += 0.5;
       }
     }
     pts += termBonus;
     if (cruiseCount === 0) pts -= 0.65;
     if (cruiseCount <= 1 && oppCruiseCount >= 3) pts -= 0.55;
-    if (northernHemisphere && westbound && side === 'RIGHT') pts += 0.35;
-    if (northernHemisphere && eastbound && side === 'LEFT') pts += 0.35;
+    if (!isNightDeparture && northernHemisphere && westbound && side === 'RIGHT') pts += 0.35;
+    if (!isNightDeparture && northernHemisphere && eastbound && side === 'LEFT') pts += 0.35;
     return Number(Math.max(2.8, Math.min(9.7, pts)).toFixed(1));
   };
 

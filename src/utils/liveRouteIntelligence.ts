@@ -514,12 +514,42 @@ export function optimizeFlightOverviewLive(
   for (const poi of pois) {
     const vis = evaluatePoiVisibility(flight, poi, weather, 'auto', 'auto');
     const isTerminal = poi.progressPct <= 16 || poi.progressPct >= 84;
+    const altFt = estimateFlightAltitude(flight, poi.progressPct).altitudeFt;
+    const isLowAlt = altFt <= 16000 || isTerminal;
+    const isHighCruise = altFt >= 25000 && !isTerminal;
+    const isNightCrossing = vis.lighting === 'night';
+
     const categoryWeight =
-      poi.category === 'Volcano' || poi.category === 'Glacier' || poi.category === 'Canyon'
+      poi.category === 'Skyline'
+        ? isLowAlt
+          ? 1.65
+          : isNightCrossing
+          ? 1.25
+          : 1.05
+        : poi.category === 'Volcano' || poi.category === 'Glacier' || poi.category === 'Canyon'
         ? 1.4
         : poi.category === 'Mountain' || poi.category === 'Coastline' || poi.category === 'Island'
         ? 1.2
         : 0.95;
+
+    // Altitude & night realism:
+    // - Iconic low-altitude climb/descent skylines & coasts fill the window vividly.
+    // - Small non-skyline landmarks/waterfalls at 30,000+ ft cruise (especially at night) are far fainter.
+    // - Unlit rural terrain/parks at cruise altitude at night contribute almost nothing.
+    let altitudeRealism = 1.0;
+    if (isNightCrossing) {
+      if (!poi.litAtNight) {
+        altitudeRealism = isHighCruise ? 0.15 : 0.35;
+      } else if (isHighCruise && poi.category !== 'Skyline') {
+        altitudeRealism = 0.45;
+      } else if (isLowAlt && poi.category === 'Skyline') {
+        altitudeRealism = 1.28;
+      }
+    } else if (isHighCruise && (poi.category === 'Waterway' || poi.category === 'Monument')) {
+      altitudeRealism = 0.65;
+    } else if (isLowAlt && (poi.category === 'Skyline' || poi.category === 'Coastline' || poi.category === 'Volcano')) {
+      altitudeRealism = 1.18;
+    }
 
     // Close-range sights fill the window; distant islands (>12nm) contribute less
     const proximityMultiplier =
@@ -532,18 +562,24 @@ export function optimizeFlightOverviewLive(
         ? W.cloudVisibility.fair
         : W.cloudVisibility.dimmed;
 
-    const rawEffective = categoryWeight * proximityMultiplier * visMultiplier;
+    const rawEffective = categoryWeight * altitudeRealism * proximityMultiplier * visMultiplier;
+    const isMarqueeTerminal =
+      isTerminal && (poi.category === 'Skyline' || poi.category === 'Volcano' || poi.category === 'Coastline') && (!isNightCrossing || poi.litAtNight);
 
     if (!topPoi || rawEffective > topPoi.weight) {
       topPoi = { poi, weight: rawEffective };
     }
 
     if (poi.side === 'LEFT') {
-      if (isTerminal) {
-        const add = Math.min(W.terminalPoiCap, rawEffective * 0.68);
+      if (isTerminal && !isMarqueeTerminal) {
+        const add = Math.min(W.terminalPoiCap, rawEffective * 0.72);
         leftTerminalBonus = Math.min(W.terminalTotalCap, leftTerminalBonus + add);
+      } else if (isMarqueeTerminal) {
+        const add = Math.min(1.85, rawEffective * 0.95);
+        leftTerminalBonus = Math.min(2.3, leftTerminalBonus + add);
+        leftCruiseCount += 0.75;
       } else {
-        leftCruiseCount += 1;
+        if (!isNightCrossing || poi.litAtNight) leftCruiseCount += 1;
         leftPoints += rawEffective;
       }
       if (leftHighlights.length < 3) leftHighlights.push(poi.name);
@@ -551,14 +587,18 @@ export function optimizeFlightOverviewLive(
         label: poi.name.split(/\s*[&–—,]\s*/)[0].trim(),
         timeLabel: formatShortEta(poi.etaMinutes),
         side: 'LEFT',
-        score: rawEffective + (isTerminal ? 0.15 : 0.35),
+        score: rawEffective + (isMarqueeTerminal ? 0.45 : isTerminal ? 0.15 : 0.25),
       });
     } else if (poi.side === 'RIGHT') {
-      if (isTerminal) {
-        const add = Math.min(W.terminalPoiCap, rawEffective * 0.68);
+      if (isTerminal && !isMarqueeTerminal) {
+        const add = Math.min(W.terminalPoiCap, rawEffective * 0.72);
         rightTerminalBonus = Math.min(W.terminalTotalCap, rightTerminalBonus + add);
+      } else if (isMarqueeTerminal) {
+        const add = Math.min(1.85, rawEffective * 0.95);
+        rightTerminalBonus = Math.min(2.3, rightTerminalBonus + add);
+        rightCruiseCount += 0.75;
       } else {
-        rightCruiseCount += 1;
+        if (!isNightCrossing || poi.litAtNight) rightCruiseCount += 1;
         rightPoints += rawEffective;
       }
       if (rightHighlights.length < 3) rightHighlights.push(poi.name);
@@ -566,14 +606,14 @@ export function optimizeFlightOverviewLive(
         label: poi.name.split(/\s*[&–—,]\s*/)[0].trim(),
         timeLabel: formatShortEta(poi.etaMinutes),
         side: 'RIGHT',
-        score: rawEffective + (isTerminal ? 0.15 : 0.35),
+        score: rawEffective + (isMarqueeTerminal ? 0.45 : isTerminal ? 0.15 : 0.25),
       });
     } else {
       // 'BOTH' sights (e.g. open channel crossing) add a modest shared lift
       const shared = isTerminal ? 0.35 : rawEffective * 0.35;
       leftPoints += shared;
       rightPoints += shared;
-      if (!isTerminal) {
+      if (!isTerminal && (!isNightCrossing || poi.litAtNight)) {
         leftCruiseCount += 0.5;
         rightCruiseCount += 0.5;
       }

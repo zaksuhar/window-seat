@@ -10,7 +10,6 @@ import {
   Play,
   Pause,
   RotateCcw,
-  Camera,
   Sun,
   Bell,
   Plane,
@@ -109,6 +108,7 @@ interface FlightDetailSheetProps {
   onLogPreviewFlight?: () => void;
   liveTrack?: LiveTrackState | null;
   onSnapToLive?: () => void;
+  onSideFilterChange?: (side: 'all' | 'mine' | 'LEFT' | 'RIGHT') => void;
 }
 
 function formatDurationHM(totalMinutes: number): string {
@@ -262,8 +262,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onLogPreviewFlight,
   liveTrack = null,
   onSnapToLive,
+  onSideFilterChange,
 }) => {
   const [poiFilter, setPoiFilter] = useState<'all' | 'mine' | 'LEFT' | 'RIGHT'>('all');
+  const applyPoiFilter = (next: 'all' | 'mine' | 'LEFT' | 'RIGHT') => {
+    setPoiFilter(next);
+    onSideFilterChange?.(next);
+  };
   const [timelineCompact, setTimelineCompact] = useState<boolean>(false);
   const weatherDetailsRef = useRef<HTMLElement | null>(null);
   const [flightInfoExpanded, setFlightInfoExpanded] = useState<boolean>(true);
@@ -640,7 +645,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             {/* Left Side Card */}
             <button
               type="button"
-              onClick={() => setPoiFilter((prev) => (prev === 'LEFT' ? 'all' : 'LEFT'))}
+              onClick={() => applyPoiFilter(poiFilter === 'LEFT' ? 'all' : 'LEFT')}
               className={`flex flex-col justify-start items-stretch h-full text-left ios-glass-card rounded-[20px] p-3 sm:p-3.5 gap-1.5 sm:gap-2 transition active:scale-[0.98] cursor-pointer ${
                 poiFilter === 'LEFT'
                   ? '!border-white/55 bg-white/[0.1] opacity-100'
@@ -705,7 +710,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             {/* Right Side Card */}
             <button
               type="button"
-              onClick={() => setPoiFilter((prev) => (prev === 'RIGHT' ? 'all' : 'RIGHT'))}
+              onClick={() => applyPoiFilter(poiFilter === 'RIGHT' ? 'all' : 'RIGHT')}
               className={`flex flex-col justify-start items-stretch h-full text-left ios-glass-card rounded-[20px] p-3 sm:p-3.5 gap-1.5 sm:gap-2 transition active:scale-[0.98] cursor-pointer ${
                 poiFilter === 'RIGHT'
                   ? '!border-white/55 bg-white/[0.1] opacity-100'
@@ -768,29 +773,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </button>
           </div>
 
-          {/* Compact Top Verdict Reasons & Runway Estimate Strip (Zero extra card clutter) */}
-          {((flight.aiOverview.topReasons && flight.aiOverview.topReasons.length > 0) ||
-            flight.aiOverview.limitedData) && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-              {flight.aiOverview.topReasons?.slice(0, 3).map((r) => (
-                <span
-                  key={`${r.side}-${r.label}`}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.09] text-white/80 whitespace-nowrap"
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      r.side === 'LEFT' ? 'bg-[#38BDF8]' : 'bg-[#FF9F0A]'
-                    }`}
-                  />
-                  <span className="font-medium text-white/90">{r.label}</span>
-                  <span className="text-white/45 font-mono-tabular">{r.timeLabel}</span>
-                </span>
-              ))}
-              {flight.aiOverview.limitedData && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9F0A]/12 border border-[#FF9F0A]/25 text-[#FDE68A] whitespace-nowrap">
-                  Limited live data
-                </span>
-              )}
+          {flight.aiOverview.limitedData && (
+            <div className="mt-2 flex items-center text-[10.5px]">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9F0A]/12 border border-[#FF9F0A]/25 text-[#FDE68A] whitespace-nowrap">
+                Limited live data
+              </span>
             </div>
           )}
         </section>
@@ -1049,7 +1036,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setPoiFilter(tab.id as typeof poiFilter)}
+                    onClick={() => applyPoiFilter(tab.id as typeof poiFilter)}
                     className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors whitespace-nowrap ${
                       isActiveTab ? 'text-white' : 'text-white/55 hover:text-white'
                     }`}
@@ -1073,14 +1060,34 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
             {/* Inline Chronological Timeline: Scenic POIs + Compact Raylie-Style Celestial Moments (Sunrise/Sunset/Moonrise/Moonset) */}
             {(() => {
+              const tzDiffers = Boolean(
+                flight.origin.timezone &&
+                  flight.destination.timezone &&
+                  flight.origin.timezone !== flight.destination.timezone
+              );
+              const getTzShort = (tz?: string, utcMs?: number): string => {
+                if (!tz) return '';
+                try {
+                  const parts = new Intl.DateTimeFormat('en-US', {
+                    timeZone: tz,
+                    timeZoneName: 'short',
+                  }).formatToParts(new Date(utcMs ?? Date.now()));
+                  return parts.find((p) => p.type === 'timeZoneName')?.value ?? '';
+                } catch {
+                  return '';
+                }
+              };
+              const originTzTag = tzDiffers ? getTzShort(flight.origin.timezone) : '';
+              const destTzTag = tzDiffers ? getTzShort(flight.destination.timezone) : '';
               const formatClockLocal = (utcMs: number): string => {
                 try {
-                  return new Intl.DateTimeFormat('en-US', {
-                    timeZone: flight.destination.timezone || flight.origin.timezone || undefined,
+                  const base = new Intl.DateTimeFormat('en-US', {
+                    timeZone: flight.origin.timezone || flight.destination.timezone || undefined,
                     hour: 'numeric',
                     minute: '2-digit',
                     hour12: true,
                   }).format(new Date(utcMs));
+                  return originTzTag ? `${base} ${originTzTag}` : base;
                 } catch {
                   const d = new Date(utcMs);
                   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -1302,11 +1309,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     isInProgress
                       ? '!border-[#30D158]/50 !bg-[#30D158]/[0.09] shadow-[0_0_24px_rgba(48,209,88,0.14)]'
                       : isSelected
-                      ? '!bg-white/[0.14] !border-white/30'
+                      ? '!bg-white/[0.14] !border-white/65'
                       : isPassed
                       ? 'opacity-55 hover:opacity-90'
                       : vis?.isHighlightedNight
-                      ? '!border-[#FACC15]/45 hover:bg-white/[0.09]'
+                      ? '!border-white/45 bg-white/[0.06] hover:bg-white/[0.1]'
                       : isDimmedCard
                       ? 'opacity-50 hover:opacity-80'
                       : 'hover:bg-white/[0.09]'
@@ -1438,10 +1445,15 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                         const geom = computePoiViewingGeometry(flight, poi);
                         return (
                           <div className="text-[10.5px] text-white/60 leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-0.5">
-                            <Camera className="w-3 h-3 text-white/55 shrink-0" />
                             <span className="font-medium text-white/75">{geom.angleLabel}</span>
                             <span aria-hidden="true">·</span>
                             <span>{geom.lightingTag}</span>
+                            {vis?.confidence && vis.confidence !== 'High' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-white/45">{vis.confidence} conf.</span>
+                              </>
+                            )}
                           </div>
                         );
                       })()}
@@ -1462,7 +1474,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       <Plane className="w-3 h-3 text-white/70" />
                       Takeoff · {flight.origin.iata}
                     </span>
-                    <span className="font-mono-tabular text-white/60">{flight.departureLocalLabel}</span>
+                    <span className="font-mono-tabular text-white/60">
+                      {flight.departureLocalLabel}
+                      {originTzTag ? ` ${originTzTag}` : ''}
+                    </span>
                   </div>
 
                   {renderedItems}
@@ -1474,7 +1489,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       <Plane className="w-3 h-3 text-[#30D158] rotate-45" />
                       Landing · {flight.destination.iata}
                     </span>
-                    <span className="font-mono-tabular text-white/60">{flight.arrivalLocalLabel}</span>
+                    <span className="font-mono-tabular text-white/60">
+                      {flight.arrivalLocalLabel}
+                      {destTzTag ? ` ${destTzTag}` : ''}
+                    </span>
                   </div>
                 </>
               );

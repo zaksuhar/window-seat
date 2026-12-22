@@ -22,8 +22,6 @@ import {
   Moon,
   ChevronUp,
   ChevronDown,
-  Wifi,
-  WifiOff,
   CloudSun,
 } from 'lucide-react';
 import type { LiveTrackState } from '../utils/liveTrackEngine';
@@ -149,7 +147,6 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   windowViewSide = null,
   recenterNonce = 0,
   onSelectNearbyPlane,
-  onToggleOfflineCache,
   weatherCloudImpactEnabled = false,
   onToggleWeatherCloudImpact,
   useHighDetailOffline = false,
@@ -1432,6 +1429,9 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     <div>
                       <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · <a href="https://adsb.fi/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.fi</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
                     </div>
+                    <div className="pt-1.5 mt-1 border-t border-white/[0.08] text-[9.5px] text-white/45 leading-snug">
+                      Privacy: Opt-in GPS &amp; flight logs stay strictly on your device — never uploaded or sold.
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1482,26 +1482,28 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     <PassportIcon className="w-[16px] h-[16px]" />
                   </button>
 
-                  {/* 2. Search */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      onOpenSearch();
-                    }}
-                    aria-label="Search flights"
-                    title="Search Flights"
-                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                      activeTab === 'search'
-                        ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/75 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <Search className="w-[15px] h-[15px]" />
-                  </button>
+                  {/* 2. Search (mobile only — desktop already has Check Route in left sidebar header) */}
+                  {!isSideBySide && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMapMenu(false);
+                        onOpenSearch();
+                      }}
+                      aria-label="Search flights"
+                      title="Search Flights"
+                      className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
+                        activeTab === 'search'
+                          ? 'bg-white/24 text-white ring-1 ring-white/20'
+                          : 'text-white/75 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      <Search className="w-[15px] h-[15px]" />
+                    </button>
+                  )}
 
-                  {/* 3. Window Seat for Agents (Directly below Search, above Settings) */}
-                  {onOpenAgents && (
+                  {/* 3. Window Seat for Agents (mobile only — desktop already has Bot icon in left sidebar header) */}
+                  {!isSideBySide && onOpenAgents && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1681,39 +1683,6 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   >
                     <Minus className="w-[15px] h-[15px]" />
                   </button>
-
-                  {/* 9. Neutral Grey Wi-Fi Status (Wifi = connected/loaded, WifiOff = offline/unloaded) */}
-                  {onToggleOfflineCache && (
-                    <>
-                      <div className="w-5 h-px bg-white/15 my-0.5" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMapMenu(false);
-                          onToggleOfflineCache();
-                        }}
-                        aria-label={
-                          !isOffline || targetFlight?.offlinePackDownloaded
-                            ? 'Connected / Loaded for airplane mode'
-                            : 'Disconnected — tap to load for airplane mode or connect to plane Wi-Fi'
-                        }
-                        title={
-                          isOffline && !targetFlight?.offlinePackDownloaded
-                            ? 'Disconnected · Tap for Plane Wi-Fi'
-                            : targetFlight?.offlinePackDownloaded
-                            ? 'Loaded · Offline Ready'
-                            : 'Connected · Tap to Cache Offline'
-                        }
-                        className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/12 transition"
-                      >
-                        {isOffline && !targetFlight?.offlinePackDownloaded ? (
-                          <WifiOff className="w-[15px] h-[15px] text-white/50" />
-                        ) : (
-                          <Wifi className="w-[15px] h-[15px]" />
-                        )}
-                      </button>
-                    </>
-                  )}
 
                   {/* Collapsible toggle on Mobile, Tablet & Desktop */}
                   <button

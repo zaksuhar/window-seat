@@ -452,17 +452,15 @@ export function computePoiViewingGeometry(
   const distFt = distMiles * 5280;
   const depressionDeg = Math.round((Math.atan2(altFt, distFt) * 180) / Math.PI);
 
-  const isSteepUnderWing = depressionDeg > 64;
+  const isSteepUnderWing = depressionDeg >= 55;
   const angleLabel =
-    depressionDeg > 64
-      ? `Directly below (${depressionDeg}°) · lean forward`
-      : depressionDeg >= 48
-      ? `Look ${depressionDeg}° steep down`
+    depressionDeg >= 55
+      ? 'Look straight down'
+      : depressionDeg >= 26
+      ? 'Look down'
       : depressionDeg >= 10
-      ? `Look ${depressionDeg}° down`
-      : altFt < 10000
-      ? 'Look out & slightly down'
-      : 'Sweeping horizon view';
+      ? 'Look in the distance'
+      : 'Look across the horizon';
 
   // Front-lit vs. Backlit solar physics at the exact crossing timestamp
   const ts = getCrossingTimestampMs(flight, poi.progressPct);

@@ -32,6 +32,7 @@ interface MyFlightsSheetProps {
   onStartOnboarding: () => void;
   onQuickSelectSeat: (flight: FlightRecord) => void;
   onDeleteFlight?: (flightId: string) => void;
+  onDeletePastFlight?: (flightId: string) => void;
   onExpandToHalf: () => void;
   onClose: () => void;
 }
@@ -50,6 +51,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
   onStartOnboarding,
   onQuickSelectSeat,
   onDeleteFlight,
+  onDeletePastFlight,
   onExpandToHalf,
   onClose,
 }) => {
@@ -398,9 +400,25 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                         <span className="font-mono-tabular text-xs font-semibold text-white/55 truncate">
                           {entry.flightNumber}
                         </span>
-                        <span className="text-xs text-white/45 tabular-nums shrink-0">
-                          {entry.dateLabel}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-xs text-white/45 tabular-nums">
+                            {entry.dateLabel}
+                          </span>
+                          {onDeletePastFlight && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeletePastFlight(entry.flightId);
+                              }}
+                              aria-label={`Remove ${entry.flightNumber} from Past Flights`}
+                              title="Remove from Past Flights"
+                              className="w-6 h-6 rounded-full hover:bg-red-500/15 text-white/35 hover:text-red-400 flex items-center justify-center transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="mt-0.5 flex items-center justify-between gap-2">

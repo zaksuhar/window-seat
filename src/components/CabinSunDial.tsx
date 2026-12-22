@@ -195,25 +195,28 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
           </div>
         </div>
 
-        {/* Draggable Day / Twilight / Night Strip — Same White Circular Dot Thumb as Timeline Playback! */}
+        {/* Draggable Day / Twilight / Night Strip — Smooth Color-Coded Sky Bands + Draggable White Dot! */}
         <div className="space-y-1">
           <div className="relative isolate flex items-center h-6">
-            <div className="absolute left-0 right-0 h-2 rounded-full overflow-hidden flex bg-white/[0.06] pointer-events-none">
-              {samples.map((s, idx) => (
+            {(() => {
+              const phaseColor = (p: SunSample['phase']) =>
+                p === 'day' ? '#38BDF8' : p === 'twilight' ? '#FF9F0A' : '#1E293B';
+              const isAllNight = samples.length > 0 && samples.every((s) => s.phase === 'night');
+              const bgGradient =
+                samples.length >= 2
+                  ? isAllNight
+                    ? 'linear-gradient(90deg, #1E1B4B 0%, #312E81 50%, #1E1B4B 100%)'
+                    : `linear-gradient(90deg, ${samples
+                        .map((s) => `${phaseColor(s.phase)} ${s.progressPct.toFixed(1)}%`)
+                        .join(', ')})`
+                  : '#1E293B';
+              return (
                 <div
-                  key={idx}
-                  className="flex-1 h-full"
-                  style={{
-                    backgroundColor:
-                      s.phase === 'day'
-                        ? '#38BDF8'
-                        : s.phase === 'twilight'
-                        ? '#FF9F0A'
-                        : '#3F3F46',
-                  }}
+                  className="absolute left-0 right-0 h-2 rounded-full overflow-hidden pointer-events-none ring-1 ring-white/10"
+                  style={{ background: bgGradient }}
                 />
-              ))}
-            </div>
+              );
+            })()}
             {onChangeProgress ? (
               <input
                 type="range"
@@ -245,8 +248,8 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
                 Twilight
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#52525B]" />
-                Night
+                <span className="w-1.5 h-1.5 rounded-full bg-[#4338CA]" />
+                {samples.length > 0 && samples.every((s) => s.phase === 'night') ? 'All Night' : 'Night'}
               </span>
             </div>
             <span>Landing</span>

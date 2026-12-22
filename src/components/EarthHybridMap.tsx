@@ -2094,11 +2094,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       lastFocusedPoiRef.current = null;
       return;
     }
-    // When a 3D window camera (LEFT / RIGHT / CHASE / COCKPIT / AUTO) is active,
-    // let the unified 3D camera effect smoothly ease without fighting flyTo (and don't mark focused yet!).
-    if (windowViewSide) {
-      return;
-    }
     if (lastFocusedPoiRef.current === selectedPoiId) {
       return;
     }
@@ -2139,8 +2134,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       essential: true,
     });
 
-    // In 3D mode (outside active 3D window camera), smoothly orbit 36° around the landmark's peak/terrain over ~8.5s
-    if (modeRef.current === '3d' && !terrainUnavailableRef.current && !windowViewSide) {
+    // Smooth Google Earth 3D 36° Landmark Orbit (works whether inspecting from Overview OR during playback!)
+    if (modeRef.current === '3d' && !terrainUnavailableRef.current) {
       const orbitDelay = window.setTimeout(() => {
         if (lastFocusedPoiRef.current !== selectedPoiId) return;
         const orbitStart = performance.now();
@@ -2263,11 +2258,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const prevWindowModeRef = useRef<Camera3DMode>(null);
   const prevWindowPoiRef = useRef<string | null>(null);
 
-  // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window (Cockpit removed for reliability)
+  // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window (yields cleanly during Inspect Landmark mode!)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !activeFlight || !windowViewSide) {
       prevWindowModeRef.current = windowViewSide;
+      return;
+    }
+    // Yield camera cleanly to the Google Earth 3D POI orbit whenever user is actively inspecting a landmark
+    if (selectedPoiId && !followPlane) {
       return;
     }
     const coords = tracksById[activeFlight.id] ?? [];
@@ -2358,7 +2357,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         bearing: lookBearing,
       });
     }
-  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId]);
+  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId, followPlane]);
 
   // Continuous smooth 60fps follow during playback (skipped whenever 3D Camera Suite owns the camera!)
   useEffect(() => {

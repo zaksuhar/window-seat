@@ -119,7 +119,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     new Date().toISOString().slice(0, 10)
   );
   const [departureTime, setDepartureTime] = useState('12:30');
-  const [previewSunPref, setPreviewSunPref] = useState<'shade' | 'sun'>('shade');
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -268,18 +267,14 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     const glare = computeRouteSunGlare(previewFlight);
     const weather = buildOfflineFallbackWeather(previewFlight);
     const groundView = getGroundViewConfidence(weather.midpoint.cloudCoverPct);
-    const bestSide = glare.isFullNight
-      ? previewFlight.aiOverview.recommendedSide
-      : previewSunPref === 'sun'
-      ? glare.sunSide
-      : glare.shadeSide;
+    const bestSide = previewFlight.aiOverview.recommendedSide;
     return {
       flight: previewFlight,
       glare,
       groundView,
       bestSide,
     };
-  }, [originQuery, destinationQuery, departureDate, departureTime, previewSunPref]);
+  }, [originQuery, destinationQuery, departureDate, departureTime]);
 
   const handleSelectAirport = (field: 'origin' | 'destination', airport: AirportInfo) => {
     const formatted = `${airport.iata} · ${airport.city}`;
@@ -685,7 +680,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     >
                       <div className="min-w-0">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-[#30D158]">
-                          Live Flight Match · adsb.lol
+                          {liveCallsignMatch.sourceLabel || 'Live Flight Match · adsbdb'}
                         </div>
                         <div className="text-xs font-bold font-mono-tabular text-white mt-0.5">
                           {liveCallsignMatch.flightNumber}
@@ -978,17 +973,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                       : 'Right Window (Seat F/K)'}
                   </div>
                 </div>
-                {!instantPreview.glare.isFullNight && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPreviewSunPref((p) => (p === 'shade' ? 'sun' : 'shade'))
-                    }
-                    className="px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-[10px] font-semibold text-white transition"
-                  >
-                    {previewSunPref === 'shade' ? 'Prefer Shade' : 'Prefer Sun'}
-                  </button>
-                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/75">
@@ -1093,24 +1077,25 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             )}&to=${encodeURIComponent(toCode)}&d=${encodeURIComponent(dateStr)}&t=ow&a=1&c=economy`;
 
             return (
-              <div className="grid grid-cols-2 gap-2 pt-0.5">
+              <div className="flex items-center justify-center gap-4 pt-1 text-[11.5px] font-medium text-white/60">
                 <a
                   href={googleFlightsHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[38px] px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-white/90 flex items-center justify-center gap-1.5 transition"
+                  className="inline-flex items-center gap-1 hover:text-white transition"
                 >
                   <span>Check Flights</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-white/70" />
+                  <ArrowUpRight className="w-3 h-3" />
                 </a>
+                <span className="text-white/25" aria-hidden="true">·</span>
                 <a
                   href={starlinkFinderHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[38px] px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-white/90 flex items-center justify-center gap-1.5 transition"
+                  className="inline-flex items-center gap-1 hover:text-white transition"
                 >
                   <span>Check Starlink</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-white/70" />
+                  <ArrowUpRight className="w-3 h-3" />
                 </a>
               </div>
             );

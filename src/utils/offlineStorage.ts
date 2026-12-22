@@ -196,6 +196,8 @@ export async function archiveFlightsToPassport(
     }
 
     for (const flight of flightsToArchive) {
+      // Never auto-archive Sample / Route Preview flights into Passport · Past Flights
+      if (flight.isRoutePreview) continue;
       byId.set(flight.id, {
         flightId: flight.id,
         flightNumber: flight.flightNumber,
@@ -219,6 +221,24 @@ export async function archiveFlightsToPassport(
       .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt))
       .slice(0, 50);
 
+    await set(PASSPORT_HISTORY_KEY, next).catch(() => undefined);
+    try {
+      localStorage.setItem(PASSPORT_HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+export async function removePassportEntry(
+  flightId: string
+): Promise<import('../types/flight').PassportHistoryEntry[]> {
+  try {
+    const current = await loadPassportHistory();
+    const next = current.filter((item) => item.flightId !== flightId);
     await set(PASSPORT_HISTORY_KEY, next).catch(() => undefined);
     try {
       localStorage.setItem(PASSPORT_HISTORY_KEY, JSON.stringify(next));
