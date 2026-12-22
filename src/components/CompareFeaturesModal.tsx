@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Check } from 'lucide-react';
 import { WindowSeatLogo } from './WindowSeatLogo';
 
@@ -71,7 +72,7 @@ export const CompareFeaturesModal: React.FC<CompareFeaturesModalProps> = ({
     );
   };
 
-  return (
+  const modal = (
     <div
       onClick={onClose}
       className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3.5 sm:p-5 overflow-y-auto"
@@ -164,4 +165,9 @@ export const CompareFeaturesModal: React.FC<CompareFeaturesModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modal, document.body);
+  }
+  return modal;
 };
