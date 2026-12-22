@@ -21,20 +21,40 @@ const AGENT_OPTIONS: AgentOption[] = [
     id: 'gemini',
     name: 'Gemini',
     url: 'https://gemini.google.com/app',
-    accent: 'from-[#4285F4]/20 to-[#9B72CB]/20',
+    accent: 'from-[#4285F4]/20 via-[#EA4335]/12 to-[#34A853]/15',
     renderIcon: () => (
       <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
         <defs>
-          <linearGradient id="wsGeminiGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#4285F4" />
-            <stop offset="50%" stopColor="#9B72CB" />
-            <stop offset="100%" stopColor="#D96570" />
-          </linearGradient>
+          <clipPath id="wsGeminiSparkleClip">
+            <path d="M12 1.2C12.7 1.2 13.1 4.4 14.9 7.8C16.7 11.2 22.8 11.3 22.8 12C22.8 12.7 16.7 12.8 14.9 16.2C13.1 19.6 12.7 22.8 12 22.8C11.3 22.8 10.9 19.6 9.1 16.2C7.3 12.8 1.2 12.7 1.2 12C1.2 11.3 7.3 11.2 9.1 7.8C10.9 4.4 11.3 1.2 12 1.2Z" />
+          </clipPath>
+          <radialGradient id="wsGemBlue" cx="72%" cy="50%" r="58%">
+            <stop offset="0%" stopColor="#2563EB" />
+            <stop offset="65%" stopColor="#4285F4" />
+            <stop offset="100%" stopColor="#60A5FA" />
+          </radialGradient>
+          <radialGradient id="wsGemRed" cx="46%" cy="18%" r="48%">
+            <stop offset="0%" stopColor="#EA4335" stopOpacity="1" />
+            <stop offset="55%" stopColor="#EA4335" stopOpacity="0.82" />
+            <stop offset="100%" stopColor="#EA4335" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="wsGemYellow" cx="14%" cy="52%" r="46%">
+            <stop offset="0%" stopColor="#FACC15" stopOpacity="1" />
+            <stop offset="52%" stopColor="#FBBC04" stopOpacity="0.88" />
+            <stop offset="100%" stopColor="#FBBC04" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="wsGemGreen" cx="46%" cy="84%" r="48%">
+            <stop offset="0%" stopColor="#34A853" stopOpacity="1" />
+            <stop offset="55%" stopColor="#34A853" stopOpacity="0.84" />
+            <stop offset="100%" stopColor="#34A853" stopOpacity="0" />
+          </radialGradient>
         </defs>
-        <path
-          d="M12 1.5C12.7 7.1 16.9 11.3 22.5 12C16.9 12.7 12.7 16.9 12 22.5C11.3 16.9 7.1 12.7 1.5 12C7.1 11.3 11.3 7.1 12 1.5Z"
-          fill="url(#wsGeminiGrad)"
-        />
+        <g clipPath="url(#wsGeminiSparkleClip)">
+          <rect width="24" height="24" fill="url(#wsGemBlue)" />
+          <rect width="24" height="24" fill="url(#wsGemRed)" />
+          <rect width="24" height="24" fill="url(#wsGemGreen)" />
+          <rect width="24" height="24" fill="url(#wsGemYellow)" />
+        </g>
       </svg>
     ),
   },
