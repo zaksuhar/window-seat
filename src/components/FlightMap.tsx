@@ -179,6 +179,14 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     setRailCollapsed(!isSideBySide);
   }, [isSideBySide]);
 
+  // Mobile zero-overlap guard: opening any POI / Airport / Explore card collapses the rail & Data Providers
+  useEffect(() => {
+    if (!isSideBySide && hasOpenMapCard) {
+      setRailCollapsed(true);
+      setShowMapMenu(false);
+    }
+  }, [isSideBySide, hasOpenMapCard]);
+
   useEffect(() => {
     if (activeFlight?.id) {
       setIsOnUserLocation(false);
@@ -1362,6 +1370,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     if (isMobileExpanded) {
                       setShowMapMenu((v) => !v);
                     } else {
+                      setShowMapMenu(false);
                       setRailCollapsed(false);
                     }
                   }}
@@ -1559,14 +1568,14 @@ export const FlightMap: React.FC<FlightMapProps> = ({
             </div>
           </div>
 
-          {/* Standalone Bottom-Right Info (i) Pill for Data Providers & Licenses */}
-          {!isMobileExpanded && (
+          {/* Standalone Bottom-Right Info (i) Pill for Data Providers & Licenses (hidden when mobile POI card is open so zero overlap!) */}
+          {!isMobileExpanded && (isSideBySide || !hasOpenMapCard) && (
             <div
               style={isSideBySide ? undefined : { bottom: controlsBottomOffset }}
               className="absolute right-3.5 lg:bottom-5 z-30 flex flex-col items-end gap-2"
             >
               {showMapMenu && (
-                <div className="w-60 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2">
+                <div className="w-[min(256px,calc(100vw-28px))] p-3 rounded-2xl bg-[#0E1623]/96 backdrop-blur-2xl border border-[#263548] shadow-2xl text-[11px] text-white/85 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-semibold text-white text-xs">
                       <Info className="w-3.5 h-3.5" />
@@ -1618,7 +1627,15 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => setShowMapMenu((v) => !v)}
+                onClick={() => {
+                  setShowMapMenu((prev) => {
+                    const next = !prev;
+                    if (next && !isSideBySide) {
+                      setRailCollapsed(true);
+                    }
+                    return next;
+                  });
+                }}
                 aria-label="Data providers and attribution"
                 aria-expanded={showMapMenu}
                 title="Data Providers & Attribution"

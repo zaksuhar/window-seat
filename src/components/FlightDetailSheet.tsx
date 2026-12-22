@@ -111,6 +111,9 @@ interface FlightDetailSheetProps {
   liveTrack?: LiveTrackState | null;
   onSnapToLive?: () => void;
   onSideFilterChange?: (side: 'all' | 'mine' | 'LEFT' | 'RIGHT') => void;
+  connectivityLabel?: string;
+  connectivityKind?: 'live' | 'wifi' | 'cellular' | 'offline';
+  onOpenConnectivity?: () => void;
 }
 
 function formatDurationHM(totalMinutes: number): string {
@@ -257,6 +260,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   liveTrack = null,
   onSnapToLive,
   onSideFilterChange,
+  connectivityLabel,
+  connectivityKind,
+  onOpenConnectivity,
 }) => {
   const [poiFilter, setPoiFilter] = useState<'all' | 'mine' | 'LEFT' | 'RIGHT'>('all');
   const applyPoiFilter = (next: 'all' | 'mine' | 'LEFT' | 'RIGHT') => {
@@ -425,15 +431,31 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
         }}
         className="relative h-full px-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none overflow-hidden"
       >
-        {/* Subtle bottom live flight progress bar inside the mobile pill */}
+        {/* Bottom live flight progress bar inside the mobile pill with color-coded POI dots */}
         <div
           aria-hidden="true"
-          className="absolute bottom-0 left-4 right-4 h-[2.5px] rounded-full bg-white/[0.1] overflow-hidden"
+          className="absolute bottom-[5px] left-5 right-5 h-[3px] rounded-full bg-white/[0.14]"
         >
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[#30D158] via-[#38BDF8] to-[#30D158] transition-all duration-150"
+            className="h-full rounded-full bg-gradient-to-r from-[#FF9F0A] via-[#FBBF24] to-[#34D399] transition-all duration-150"
             style={{ width: `${Math.max(2, Math.min(100, flightProgressPct))}%` }}
           />
+          {flight.pois.map((poi) => {
+            const dotCls =
+              poi.side === 'LEFT'
+                ? 'bg-[#38BDF8]'
+                : poi.side === 'RIGHT'
+                ? 'bg-[#FF9F0A]'
+                : 'bg-[#30D158]';
+            const clamped = Math.max(3, Math.min(97, poi.progressPct));
+            return (
+              <span
+                key={poi.id}
+                style={{ left: `${clamped}%` }}
+                className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[5.5px] h-[5.5px] rounded-full ring-[1.5px] ring-[#0E1623] ${dotCls}`}
+              />
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-2.5 min-w-0">
@@ -487,6 +509,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
           <button
             type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onClose();
@@ -523,6 +547,23 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     ? 'Sample Flight'
                     : getFlightSubtitle(flight)}
                 </p>
+                {connectivityLabel && onOpenConnectivity && (
+                  <button
+                    type="button"
+                    onClick={onOpenConnectivity}
+                    title="Connectivity, Airplane-Mode GPS & Offline status"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] text-[9.5px] font-semibold text-white/80 hover:text-white transition shrink-0 whitespace-nowrap"
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        connectivityKind === 'offline'
+                          ? 'bg-[#FF9F0A]'
+                          : 'bg-[#34D399]'
+                      }`}
+                    />
+                    <span className="font-mono-tabular">{connectivityLabel}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

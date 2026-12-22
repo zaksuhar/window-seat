@@ -13,7 +13,6 @@ import {
   Eye,
   Globe,
   Plane,
-  Signal,
   Wifi,
 } from 'lucide-react';
 import {
@@ -1522,6 +1521,9 @@ export default function App() {
     setIsSimulating(false);
     setFollowPlane(false);
     setSelectedPoiId(null);
+    setSelectedExplorePoi(null);
+    setSelectedAirport(null);
+    setShowConnectivityCard(false);
     setScenicToast(null);
     setActiveTab('flights');
     setDockDetent('half');
@@ -1954,6 +1956,41 @@ export default function App() {
                   windowViewSide={windowViewSide}
                   liveTrack={liveTrackByFlight[activeFlight.id] ?? null}
                   onSnapToLive={handleRecenterOnPlane}
+                  connectivityLabel={(() => {
+                    const isPreview = Boolean(
+                      activeFlight.isRoutePreview || !hasRealFlightNumber(activeFlight)
+                    );
+                    const trk = liveTrackByFlight[activeFlight.id] ?? null;
+                    const isGps = !isPreview && trk?.syncKind === 'gps-live';
+                    const isStale = Boolean(trk && isLiveTrackStale(trk) && trk.confirmedPoints.length > 0);
+                    const isLive = isGps || (!isPreview && trk?.syncKind === 'adsb-live' && !isStale);
+                    if (isLive) return 'Live';
+                    if (effectivelyOffline) return 'Offline';
+                    const navConn =
+                      typeof navigator !== 'undefined'
+                        ? (navigator as unknown as { connection?: { type?: string; effectiveType?: string } }).connection
+                        : undefined;
+                    const isCell =
+                      navConn?.type === 'cellular' ||
+                      (!isWideScreen &&
+                        navConn?.type !== 'wifi' &&
+                        navConn?.type !== 'ethernet' &&
+                        Boolean(navConn?.effectiveType));
+                    return isCell ? 'Cellular' : 'Wi-Fi';
+                  })()}
+                  connectivityKind={(() => {
+                    const isPreview = Boolean(
+                      activeFlight.isRoutePreview || !hasRealFlightNumber(activeFlight)
+                    );
+                    const trk = liveTrackByFlight[activeFlight.id] ?? null;
+                    const isGps = !isPreview && trk?.syncKind === 'gps-live';
+                    const isStale = Boolean(trk && isLiveTrackStale(trk) && trk.confirmedPoints.length > 0);
+                    const isLive = isGps || (!isPreview && trk?.syncKind === 'adsb-live' && !isStale);
+                    if (isLive) return 'live';
+                    if (effectivelyOffline) return 'offline';
+                    return 'wifi';
+                  })()}
+                  onOpenConnectivity={() => setShowConnectivityCard((v) => !v)}
                   onToggleWindowView={(side) => {
                     setSelectedPoiId(null);
                     setSelectedExplorePoi(null);
@@ -2383,17 +2420,13 @@ export default function App() {
               !selectedAirport &&
               !hasCompassHud;
 
-            const pillLabel = isDeviatedFromPlane
-              ? isLive
-                ? 'Live · Recenter'
-                : 'Recenter'
-              : isLive
-              ? 'Live'
-              : isOfflineState
-              ? 'Offline'
-              : isCellular
-              ? 'Cellular'
-              : 'Wi-Fi';
+            const showFloatingRecenter = isDeviatedFromPlane;
+            const showOfflineBanner = isOfflineState && !offlineWifiDismissed && !showConnectivityCard;
+            if (!showFloatingRecenter && !showOfflineBanner && !showConnectivityCard) {
+              return null;
+            }
+
+            const pillLabel = isLive ? 'Live · Recenter' : 'Recenter';
 
             return (
               <motion.div
@@ -2410,34 +2443,20 @@ export default function App() {
                     : 'top-[calc(16px+env(safe-area-inset-top))] lg:top-4'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isDeviatedFromPlane) {
+                {showFloatingRecenter && (
+                  <button
+                    type="button"
+                    onClick={() => {
                       setShowConnectivityCard(false);
                       handleRecenterOnPlane();
-                    } else {
-                      setShowConnectivityCard((v) => !v);
-                    }
-                  }}
-                  title={
-                    isDeviatedFromPlane
-                      ? 'Tap to recenter on the aircraft'
-                      : 'Connectivity, Airplane-Mode GPS & Offline status'
-                  }
-                  className="pointer-events-auto ios-glass-pill px-2.5 py-1 rounded-full text-[11px] font-semibold text-white/95 hover:text-white shadow-lg flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
-                >
-                  {isLive || isDeviatedFromPlane ? (
-                    <Plane className="w-3 h-3 text-[#30D158]" />
-                  ) : isOfflineState ? (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A]" />
-                  ) : isCellular ? (
-                    <Signal className="w-3 h-3 text-[#30D158]" />
-                  ) : (
-                    <Wifi className="w-3 h-3 text-[#30D158]" />
-                  )}
-                  <span className="font-mono-tabular">{pillLabel}</span>
-                </button>
+                    }}
+                    title="Tap to recenter on the aircraft"
+                    className="pointer-events-auto ios-glass-pill px-2.5 py-1 rounded-full text-[11px] font-semibold text-white/95 hover:text-white shadow-lg flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <Plane className="w-3 h-3 text-[#34D399]" />
+                    <span className="font-mono-tabular">{pillLabel}</span>
+                  </button>
+                )}
 
                 {/* Auto FlightyWiFi Notification Banner when Offline */}
                 {isOfflineState && !offlineWifiDismissed && !showConnectivityCard && (
@@ -2935,7 +2954,15 @@ export default function App() {
                       )}
                       <button
                         type="button"
-                        onClick={() => {
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          // Lock auto-POI popups for 12s & mark this POI dismissed so playback doesn't re-open it!
+                          manualPoiLockUntilRef.current = Date.now() + 12000;
+                          if (selectedPoiId) {
+                            triggeredPoisRef.current.add(`${activeFlight.id}:${selectedPoiId}`);
+                          }
                           setSelectedPoiId(null);
                           if (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') {
                             setWindowViewSide('CHASE');
