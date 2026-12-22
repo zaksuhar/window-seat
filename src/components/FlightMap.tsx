@@ -77,6 +77,7 @@ interface FlightMapProps {
   selectedPoiId: string | null;
   followPlane: boolean;
   isSimulating?: boolean;
+  isAutoPoiPan?: boolean;
   isSideBySide?: boolean;
   isOffline?: boolean;
   controlsBottomOffset?: string;
@@ -127,6 +128,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   selectedPoiId,
   followPlane,
   isSimulating = false,
+  isAutoPoiPan = false,
   isSideBySide = false,
   isOffline = false,
   controlsBottomOffset = '16px',
@@ -1193,6 +1195,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               selectedPoiId={selectedPoiId}
               followPlane={followPlane}
               isSimulating={isSimulating}
+              isAutoPoiPan={isAutoPoiPan}
               mode={mode}
               satelliteEnabled={satelliteEnabled}
               fitRouteNonce={fitRouteNonce}

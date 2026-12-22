@@ -547,23 +547,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     ? 'Sample Flight'
                     : getFlightSubtitle(flight)}
                 </p>
-                {connectivityLabel && onOpenConnectivity && (
-                  <button
-                    type="button"
-                    onClick={onOpenConnectivity}
-                    title="Connectivity, Airplane-Mode GPS & Offline status"
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] text-[9.5px] font-semibold text-white/80 hover:text-white transition shrink-0 whitespace-nowrap"
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        connectivityKind === 'offline'
-                          ? 'bg-[#FF9F0A]'
-                          : 'bg-[#34D399]'
-                      }`}
-                    />
-                    <span className="font-mono-tabular">{connectivityLabel}</span>
-                  </button>
-                )}
               </div>
             </div>
           </div>
@@ -977,14 +960,31 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
             <div className="text-center flex flex-col items-center">
               <div className="flex items-center gap-1.5">
-                {flight.status === 'In Flight' && (
-                  <span className="relative flex h-2 w-2 shrink-0" title="Live Airborne">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#30D158]" />
-                  </span>
-                )}
+                {connectivityKind === 'live' && onOpenConnectivity ? (
+                  <button
+                    type="button"
+                    onClick={onOpenConnectivity}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#30D158]/15 border border-[#30D158]/30 text-[10px] font-bold text-[#34D399] hover:bg-[#30D158]/25 transition cursor-pointer"
+                    title="Live flight tracking active"
+                  >
+                    <span className="relative flex h-1.5 w-1.5 shrink-0">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75" />
+                      <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#30D158]" />
+                    </span>
+                    <span>{connectivityLabel || 'Live'}</span>
+                  </button>
+                ) : isOffline && onOpenConnectivity ? (
+                  <button
+                    type="button"
+                    onClick={onOpenConnectivity}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FF9F0A]/15 border border-[#FF9F0A]/30 text-[10px] font-bold text-[#FBBF24] hover:bg-[#FF9F0A]/25 transition cursor-pointer"
+                    title="Offline Airplane Mode"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A]" />
+                    <span>Offline</span>
+                  </button>
+                ) : null}
                 <span className="text-[12px] font-medium text-white/80 tabular-nums">
-                  {flight.status === 'In Flight' ? 'Live · ' : ''}
                   {remH > 0 ? `${remH}h ` : ''}{remM}m left
                 </span>
               </div>
@@ -1451,7 +1451,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       onSelectPoi(poi);
                     }
                   }}
-                  className={`relative rounded-[20px] p-3.5 transition cursor-pointer ios-glass-card ${
+                  className={`relative rounded-[20px] p-3.5 min-w-0 max-w-full transition cursor-pointer ios-glass-card ${
                     isSelected
                       ? '!bg-white/[0.13] !border-white/70 shadow-[0_0_20px_rgba(255,255,255,0.12)]'
                       : isInProgress || isAlsoVisibleNow
@@ -1571,8 +1571,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                         })
                       }
                     />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="text-xs text-white/85 leading-relaxed">
+                    <div className="min-w-0 flex-1 space-y-1 break-words">
+                      <p className="text-xs text-white/85 leading-relaxed break-words">
                         {poi.summary}
                       </p>
                       {(() => {

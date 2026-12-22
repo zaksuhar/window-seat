@@ -720,8 +720,34 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 loadingLiveCallsign ||
                 universalResults.parsedRoute ||
                 universalResults.flights.length > 0 ||
-                universalResults.airports.length > 0) && (
+                universalResults.airports.length > 0 ||
+                /^[A-Za-z]{2,3}\s?\d{1,4}$/.test(universalQuery.trim())) && (
                 <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-2xl bg-[#15171D] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.07]">
+                  {/^[A-Za-z]{2,3}\s?\d{1,4}$/.test(universalQuery.trim()) &&
+                    !loadingLiveCallsign &&
+                    !liveCallsignMatch &&
+                    universalResults.flights.length === 0 && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setFlightNumber(universalQuery.trim().toUpperCase());
+                          setUniversalQuery('');
+                          setShowUniversalAc(false);
+                        }}
+                        className="w-full px-3.5 py-3 text-left bg-white/[0.04] hover:bg-white/[0.09] flex items-center justify-between gap-2 transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-bold text-white">
+                            Use {universalQuery.trim().toUpperCase()} &amp; pick From → To below
+                          </div>
+                          <div className="text-[10.5px] text-white/55 mt-0.5">
+                            Flight not currently airborne on live ADS-B — choose airports to score instantly
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                      </button>
+                    )}
                   {universalResults.pastedFlight && (
                     <button
                       type="button"

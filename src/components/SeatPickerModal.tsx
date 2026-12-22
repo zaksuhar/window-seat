@@ -385,25 +385,35 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
               />
             </div>
 
-            {/* Column Letters Header */}
+            {/* Column Letters Header with Minimal Aisle Divider(s) */}
             <div className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-white/40">
               <span className="w-7 text-center shrink-0">Row</span>
-              <div className="flex-1 flex items-center gap-2">
+              <div className="flex-1 flex items-center gap-1.5">
                 {layout.sections.map((sec, secIdx) => (
-                  <div
-                    key={secIdx}
-                    className="grid gap-1"
-                    style={{
-                      flex: sec.length,
-                      gridTemplateColumns: `repeat(${sec.length}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {sec.map((l) => (
-                      <span key={l} className="text-center">
-                        {l}
+                  <React.Fragment key={secIdx}>
+                    {secIdx > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="w-2.5 flex items-center justify-center shrink-0 text-[8px] text-white/25 select-none"
+                        title="Aisle"
+                      >
+                        │
                       </span>
-                    ))}
-                  </div>
+                    )}
+                    <div
+                      className="grid gap-1"
+                      style={{
+                        flex: sec.length,
+                        gridTemplateColumns: `repeat(${sec.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {sec.map((l) => (
+                        <span key={l} className="text-center">
+                          {l}
+                        </span>
+                      ))}
+                    </div>
+                  </React.Fragment>
                 ))}
               </div>
             </div>
@@ -452,55 +462,64 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                         )}
                       </div>
 
-                      <div className="flex-1 flex items-center gap-2">
+                      <div className="flex-1 flex items-center gap-1.5">
                         {rowSections.map((sec, secIdx) => (
-                          <div
-                            key={secIdx}
-                            className="grid gap-1"
-                            style={{
-                              flex: sec.length,
-                              gridTemplateColumns: `repeat(${sec.length}, minmax(0, 1fr))`,
-                            }}
-                          >
-                            {sec.map((l) => {
-                              const meta = resolveSeatMeta(l, rowSections);
-                              const isSelected = selectedRow === row && selectedLetter === l;
-                              return (
-                                <button
-                                  key={l}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedRow(row);
-                                    setSelectedLetter(l);
-                                  }}
-                                  title={`Seat ${row}${l} · ${meta.label}`}
-                                  className={`h-8 rounded-lg font-mono-tabular ${
-                                    isWidebody ? 'text-[10px]' : 'text-[11px]'
-                                  } font-semibold flex items-center justify-center gap-0.5 transition active:scale-95 ${
-                                    isSelected
-                                      ? meta.side === 'LEFT'
-                                        ? 'bg-[#38BDF8] text-black shadow-sm ring-1 ring-white/30'
-                                        : 'bg-[#FF9F0A] text-black shadow-sm ring-1 ring-white/30'
-                                      : meta.isWindow
-                                      ? isExitRow
-                                        ? 'bg-[#30D158]/16 border border-[#30D158]/35 text-[#86EFAC] hover:bg-[#30D158]/24'
-                                        : isFirst
-                                        ? 'bg-white/[0.11] text-white hover:bg-white/[0.18]'
-                                        : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.15]'
-                                      : 'bg-white/[0.035] border border-white/[0.06] text-white/55 hover:bg-white/[0.1] hover:text-white'
-                                  }`}
-                                >
-                                  {meta.isWindow && !isWidebody && (
-                                    <Armchair className="w-2.5 h-2.5 shrink-0 hidden sm:inline" />
-                                  )}
-                                  <span>
-                                    {row}
-                                    {l}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
+                          <React.Fragment key={secIdx}>
+                            {secIdx > 0 && (
+                              <div
+                                aria-hidden="true"
+                                className="w-2.5 self-stretch flex items-center justify-center shrink-0"
+                              >
+                                <span className="w-px h-full bg-white/[0.14] rounded-full" />
+                              </div>
+                            )}
+                            <div
+                              className="grid gap-1"
+                              style={{
+                                flex: sec.length,
+                                gridTemplateColumns: `repeat(${sec.length}, minmax(0, 1fr))`,
+                              }}
+                            >
+                              {sec.map((l) => {
+                                const meta = resolveSeatMeta(l, rowSections);
+                                const isSelected = selectedRow === row && selectedLetter === l;
+                                return (
+                                  <button
+                                    key={l}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedRow(row);
+                                      setSelectedLetter(l);
+                                    }}
+                                    title={`Seat ${row}${l} · ${meta.label}`}
+                                    className={`h-8 rounded-lg font-mono-tabular ${
+                                      isWidebody ? 'text-[10px]' : 'text-[11px]'
+                                    } font-semibold flex items-center justify-center gap-0.5 transition active:scale-95 ${
+                                      isSelected
+                                        ? meta.side === 'LEFT'
+                                          ? 'bg-[#38BDF8] text-black shadow-sm ring-1 ring-white/30'
+                                          : 'bg-[#FF9F0A] text-black shadow-sm ring-1 ring-white/30'
+                                        : meta.isWindow
+                                        ? isExitRow
+                                          ? 'bg-[#30D158]/16 border border-[#30D158]/35 text-[#86EFAC] hover:bg-[#30D158]/24'
+                                          : isFirst
+                                          ? 'bg-white/[0.11] text-white hover:bg-white/[0.18]'
+                                          : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.15]'
+                                        : 'bg-white/[0.035] border border-white/[0.06] text-white/55 hover:bg-white/[0.1] hover:text-white'
+                                    }`}
+                                  >
+                                    {meta.isWindow && !isWidebody && (
+                                      <Armchair className="w-2.5 h-2.5 shrink-0 hidden sm:inline" />
+                                    )}
+                                    <span>
+                                      {row}
+                                      {l}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </React.Fragment>
                         ))}
                       </div>
                     </div>

@@ -55,6 +55,96 @@ export interface CorridorLandmarkSpec {
 
 export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
   {
+    name: 'Matterhorn & Pennine Alps',
+    category: 'Mountain',
+    lat: 45.9766,
+    lon: 7.6586,
+    litAtNight: false,
+    summary: 'The unmistakable 14,692-ft pyramidal granite horn of the Matterhorn rises above Zermatt and the glaciated Pennine Alps along the Swiss-Italian border.',
+    photographyTip: 'Crisp morning and late-afternoon light carves deep contrast across the iconic East and North faces.',
+  },
+  {
+    name: 'Mont Blanc Massif & Chamonix Glaciers',
+    category: 'Glacier',
+    lat: 45.8326,
+    lon: 6.8652,
+    litAtNight: false,
+    summary: 'Western Europe’s highest alpine dome and the Mer de Glace ice rivers gleam directly below trans-Alpine flights out of Geneva.',
+    photographyTip: 'Look down-angle right after climb-out as snowfields give way to sharp granite spires.',
+  },
+  {
+    name: 'Dolomites & Tre Cime di Lavaredo',
+    category: 'Mountain',
+    lat: 46.6187,
+    lon: 12.3028,
+    litAtNight: false,
+    summary: 'Pale limestone towers of the Italian Dolomites glow rose-gold at sunset on descents between Switzerland and Venice.',
+    photographyTip: 'Angle slightly forward to catch the serrated pale ridgelines rising above green alpine valleys.',
+  },
+  {
+    name: 'Cerro Fitz Roy & Southern Patagonian Ice Field',
+    category: 'Glacier',
+    lat: -49.2712,
+    lon: -73.0432,
+    litAtNight: false,
+    summary: 'Jagged granite spires of Fitz Roy and massive blue glacial tongues pour off the Southern Patagonian Ice Field into turquoise Andean lakes.',
+    photographyTip: 'Clear Patagonian air gives 100+ mile visibility; watch for lenticular clouds capping the spires.',
+  },
+  {
+    name: 'Perito Moreno Glacier & Lago Argentino',
+    category: 'Glacier',
+    lat: -50.4967,
+    lon: -73.0497,
+    litAtNight: false,
+    summary: 'A 19-mile-long river of fractured electric-blue ice advances directly into the milky turquoise arms of Lago Argentino near El Calafate.',
+    photographyTip: 'Views peak during final descent below 14,000 ft as the glacial terminus fills the window.',
+  },
+  {
+    name: 'Mount Aconcagua & High Andes Spine',
+    category: 'Mountain',
+    lat: -32.6532,
+    lon: -70.0109,
+    litAtNight: false,
+    summary: 'At 22,837 ft, the tallest peak in the Americas anchors the dramatic snow-dusted Andean cordillera east of Santiago.',
+    photographyTip: 'Look out early after takeoff from Santiago while climbing parallel to the high peaks.',
+  },
+  {
+    name: 'Glacier National Park & Crown of the Continent',
+    category: 'Mountain',
+    lat: 48.6967,
+    lon: -113.7183,
+    litAtNight: false,
+    summary: 'Carved glacial cirques, turquoise alpine tarns, and the Continental Divide cut cleanly across northern Montana on transcontinental routes to Vancouver.',
+    photographyTip: 'Even from 36,000 ft, the bright glacial lakes and sharp arêtes stand out cleanly below.',
+  },
+  {
+    name: 'North Cascades & Mount Baker',
+    category: 'Volcano',
+    lat: 48.7768,
+    lon: -121.8145,
+    litAtNight: false,
+    summary: 'Heavily glaciated volcanic dome of Mount Baker and the serrated alpine peaks of the North Cascades herald the descent toward Vancouver.',
+    photographyTip: 'Best framed during descent below 18,000 ft before reaching the Fraser River delta.',
+  },
+  {
+    name: 'Arctic Polar Ice Cap & Aurora Oval',
+    category: 'Aurora',
+    lat: 74.5,
+    lon: -78.5,
+    litAtNight: true,
+    summary: 'Vast fractured sea-ice leads and shimmering emerald aurora curtains stretch across the high Arctic skies south of the North Pole.',
+    photographyTip: 'Shield the window glass from cabin lights and use a 2-second night-mode exposure for vivid green ribbons.',
+  },
+  {
+    name: 'Hudson Bay Frozen Archipelago',
+    category: 'Glacier',
+    lat: 60.2,
+    lon: -84.0,
+    litAtNight: false,
+    summary: 'Sweeping sub-Arctic coastlines and geometric winter sea-ice ridges line the crossing from the Canadian Arctic toward Lake Michigan.',
+    photographyTip: 'Low winter polar sun casts dramatic pink and violet tones across the frozen bay.',
+  },
+  {
     name: 'Statue of Liberty & New York Harbor',
     category: 'Monument',
     lat: 40.6892,
@@ -722,11 +812,17 @@ const HUB_DOWNTOWN_COORDS: Record<string, { lat: number; lon: number; landmarkLa
   KEF: { lat: 64.1466, lon: -21.9426, landmarkLabel: 'Reykjanes Lava Fields & Faxaflói Bay' },
   BOO: { lat: 67.2804, lon: 14.4049, landmarkLabel: 'Bodø Harbor & Saltfjorden Coastline' },
   SVJ: { lat: 68.2342, lon: 14.5683, landmarkLabel: 'Svolvær Harbor & Lofoten Granite Peaks' },
-  HND: { lat: 35.6762, lon: 139.6503, landmarkLabel: 'Tokyo Bay, Rainbow Bridge & Mount Fuji Horizon' },
-  NRT: { lat: 35.6762, lon: 139.6503, landmarkLabel: 'Bōsō Coastline & Tokyo Bay Approach' },
+  HND: { lat: 35.6329, lon: 139.7753, landmarkLabel: 'Tokyo Bay, Rainbow Bridge & Mount Fuji Horizon' },
+  NRT: { lat: 35.4437, lon: 139.8800, landmarkLabel: 'Bōsō Coastline & Tokyo Bay Approach' },
   SYD: { lat: -33.8568, lon: 151.2153, landmarkLabel: 'Sydney Harbour Bridge, Opera House & Botany Bay' },
   AKL: { lat: -36.8485, lon: 174.7633, landmarkLabel: 'Manukau Harbour, Rangitoto Cone & Auckland Skyline' },
   ZQN: { lat: -45.0312, lon: 168.6626, landmarkLabel: 'The Remarkables & Lake Wakatipu Alpine Basin' },
+  GVA: { lat: 46.2088, lon: 6.1559, landmarkLabel: 'Lake Geneva & Mont Blanc Horizon' },
+  MXP: { lat: 45.8835, lon: 8.5364, landmarkLabel: 'Lake Maggiore & Italian Alpine Foothills' },
+  VCE: { lat: 45.4342, lon: 12.3388, landmarkLabel: 'Venice Lagoon, Grand Canal & Adriatic Coast' },
+  SCL: { lat: -33.4172, lon: -70.6067, landmarkLabel: 'Santiago Skyline & High Andes Wall' },
+  FTE: { lat: -50.3380, lon: -72.2648, landmarkLabel: 'Lago Argentino & Patagonia Glacier Basin' },
+  NP: { lat: 82.5018, lon: -62.3481, landmarkLabel: 'Polar Ice Cap & Santa’s Sleigh Launch' },
 };
 
 /** Computes true spherical LEFT / RIGHT window side for a hub's downtown/landmark along flight bearing. */
@@ -1052,8 +1148,17 @@ export function buildRouteGuideFlight(params: {
   const arrivalFrac = Math.max(0.92, Math.min(0.992, 1 - 12 / Math.max(25, miles)));
   const climbPct = Math.max(2, Math.round(climbFrac * 100));
   const arrivalPct = Math.min(98, Math.round(arrivalFrac * 100));
-  const [climbLon, climbLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], climbFrac);
-  const [arrLon, arrLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], arrivalFrac);
+  const [fallbackClimbLon, fallbackClimbLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], climbFrac);
+  const [fallbackArrLon, fallbackArrLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], arrivalFrac);
+
+  // Anchor departure & arrival POI pins directly onto real-world downtown/coastline landmark coordinates
+  // instead of dropping pins 12 miles out in open ocean along the great-circle track!
+  const originHub = HUB_DOWNTOWN_COORDS[o.iata];
+  const destHub = HUB_DOWNTOWN_COORDS[d.iata];
+  const climbLat = originHub ? originHub.lat : fallbackClimbLat;
+  const climbLon = originHub ? originHub.lon : fallbackClimbLon;
+  const arrLat = destHub ? destHub.lat : fallbackArrLat;
+  const arrLon = destHub ? destHub.lon : fallbackArrLon;
 
   const climbPoi: ScenicPOI = {
     id: `poi-climb-${Date.now()}`,
@@ -1096,7 +1201,9 @@ export function buildRouteGuideFlight(params: {
   const hasRightPoi = pois.some((p) => p.side === 'RIGHT' || p.side === 'BOTH');
   if (!hasLeftPoi || !hasRightPoi) {
     const missingSide: 'LEFT' | 'RIGHT' = !hasLeftPoi ? 'LEFT' : 'RIGHT';
-    const [oppLon, oppLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], Math.min(0.96, arrivalFrac));
+    // Anchor on the destination airport's coastal/urban approach point (not offshore ocean!)
+    const oppLat = destHub ? (destHub.lat + d.lat) * 0.5 : d.lat;
+    const oppLon = destHub ? (destHub.lon + d.lon) * 0.5 : d.lon;
     pois.push({
       id: `poi-approach-opp-${Date.now()}`,
       name: `${d.city} Coastline & Regional Approach`,

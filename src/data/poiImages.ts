@@ -50,9 +50,10 @@ function buildSatelliteAerialTileUrl(lat: number, lon: number, zoom = 11): strin
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
 }
 
-const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v3_';
+const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v4_';
 const memoryPhotoCache = new Map<string, string | null>();
 const BAD_PHOTO_RX = BAD_AERIAL_IMAGE_RX;
+const REAL_PHOTO_EXT_RX = /\.(jpe?g|webp)(\?|$)/i;
 
 export function isSatelliteTileFallbackUrl(url?: string): boolean {
   return Boolean(url && url.includes('arcgisonline.com/ArcGIS/rest/services/World_Imagery'));
@@ -87,18 +88,22 @@ export async function resolveLivePoiPhoto(name: string): Promise<string | null> 
   try {
     const url =
       `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
-      `&gsrsearch=${encodeURIComponent(cleanName)}&gsrlimit=6` +
+      `&gsrsearch=${encodeURIComponent(`${cleanName} aerial OR skyline OR view`)}&gsrlimit=8` +
       `&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
     const res = await fetch(url);
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      query?: { pages?: Record<string, { index?: number; thumbnail?: { source?: string } }> };
+      query?: { pages?: Record<string, { index?: number; thumbnail?: { source?: string; width?: number; height?: number } }> };
     };
     const pages = json.query?.pages ? Object.values(json.query.pages) : [];
     pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
     for (const p of pages) {
       const src = p.thumbnail?.source;
-      if (src && !BAD_PHOTO_RX.test(src)) {
+      const w = p.thumbnail?.width ?? 0;
+      const h = p.thumbnail?.height ?? 0;
+      // Strictly require genuine landscape/scenic JPEG/WebP photos — never SVG/PNG logos, crests, or maps!
+      const isGoodAspect = w === 0 || h === 0 || (w / Math.max(1, h) >= 0.72 && w / Math.max(1, h) <= 2.6);
+      if (src && REAL_PHOTO_EXT_RX.test(src) && !BAD_PHOTO_RX.test(src) && isGoodAspect) {
         memoryPhotoCache.set(key, src);
         try {
           sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${key}`, src);
@@ -125,7 +130,11 @@ export function getPoiThumbnailUrl(
   poi: Pick<ScenicPOI, 'id' | 'thumbnailUrl'> & Partial<Pick<ScenicPOI, 'lat' | 'lon'>>
 ): string | undefined {
   const safeThumb =
-    poi.thumbnailUrl && !BAD_PHOTO_RX.test(poi.thumbnailUrl) ? poi.thumbnailUrl : undefined;
+    poi.thumbnailUrl &&
+    REAL_PHOTO_EXT_RX.test(poi.thumbnailUrl) &&
+    !BAD_PHOTO_RX.test(poi.thumbnailUrl)
+      ? poi.thumbnailUrl
+      : undefined;
   const raw = safeThumb || PRESET_POI_THUMBNAILS[poi.id];
   if (raw) {
     return raw.startsWith('/') ? `${BASE}${raw.slice(1)}` : raw;

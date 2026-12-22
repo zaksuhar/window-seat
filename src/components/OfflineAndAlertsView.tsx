@@ -2,16 +2,12 @@ import React, { useState } from 'react';
 import type { User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import {
-  Download,
   CheckCircle2,
   Bell,
-  WifiOff,
   Sparkles,
-  Loader2,
   X,
   Mail,
   Settings,
-  ChevronDown,
 } from 'lucide-react';
 import type { NotificationSettings } from '../types/flight';
 import type { OfflineMapPack } from '../utils/offlineStorage';
@@ -109,28 +105,16 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
   onClose,
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [showAndroidGuide, setShowAndroidGuide] = useState(false);
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
-
-  const allNotificationsOff =
-    !notifSettings.enabled &&
-    !notifSettings.auroraAlerts &&
-    !(notifSettings.goldenHourAlert ?? true) &&
-    !(notifSettings.checkInReminder ?? true) &&
-    !(notifSettings.offlineCacheReminder ?? true);
-
-  const handleDownload = async (id: string) => {
-    setDownloadingId(id);
-    try {
-      await onDownloadPack(id);
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-
-  const cachedCount = mapPacks.filter((p) => p.downloaded).length;
+  void mapPacks;
+  void onDownloadPack;
+  void isOfflineSimulated;
+  void onToggleOfflineSimulation;
+  void isOnline;
+  void cachedRoutesCount;
+  void totalRoutesCount;
+  void onCacheAllRoutes;
 
   // DOCK STATE 1: Smallest Pill (~74px)
   if (dockDetent === 'pill') {
@@ -156,7 +140,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
               Settings
             </div>
             <div className="text-[12px] font-medium text-white/55 truncate mt-0.5">
-              {notificationPermission === 'granted' ? 'Alerts On' : 'Alerts Off'} · {cachedCount} Offline Packs
+              {notificationPermission === 'granted' ? 'Alerts On' : 'Alerts Off'} · Offline Ready
             </div>
           </div>
         </div>
@@ -182,7 +166,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
         <div className="min-w-0">
           <h1 className="text-[22px] font-bold tracking-tight text-white leading-tight truncate">Settings</h1>
           <p className="text-[12px] text-white/55 mt-0.5 truncate">
-            Gmail sync, scenic notifications &amp; offline map packs
+            Gmail sync, scenic notifications &amp; auto-offline cache
           </p>
         </div>
 
@@ -342,41 +326,23 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
 
             <div className="flex items-center justify-between gap-3 py-1">
               <span className="text-xs text-slate-200">
-                Alert for all scenic POIs along route
+                Window-side landmark alerts
               </span>
               <IOSToggle
-                checked={notifSettings.enabled && !notifSettings.onlyMySide}
+                checked={notifSettings.enabled}
                 onChange={(v) =>
                   onUpdateNotifSettings({
                     ...notifSettings,
-                    enabled: v ? true : notifSettings.onlyMySide,
-                    onlyMySide: v ? false : true,
+                    enabled: v,
                   })
                 }
-                label="Alert for all scenic POIs along route"
+                label="Window-side landmark alerts"
               />
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1">
               <span className="text-xs text-slate-200">
-                Alert for POIs only on my window side
-              </span>
-              <IOSToggle
-                checked={notifSettings.enabled && notifSettings.onlyMySide}
-                onChange={(v) =>
-                  onUpdateNotifSettings({
-                    ...notifSettings,
-                    enabled: v ? true : !notifSettings.onlyMySide,
-                    onlyMySide: v,
-                  })
-                }
-                label="Alert for POIs only on my window side"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Sunrise, sunset &amp; aurora natural phenomena alerts
+                Sunrise, sunset &amp; aurora alerts
               </span>
               <IOSToggle
                 checked={notifSettings.auroraAlerts || (notifSettings.goldenHourAlert ?? true)}
@@ -387,50 +353,24 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
                     goldenHourAlert: v,
                   })
                 }
-                label="Sunrise, sunset and aurora natural phenomena alerts"
+                label="Sunrise, sunset and aurora alerts"
               />
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1">
               <span className="text-xs text-slate-200">
-                T-24h check-in &amp; best window seat reminder
+                Pre-takeoff check-in &amp; offline cache reminder
               </span>
               <IOSToggle
-                checked={notifSettings.checkInReminder ?? true}
-                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, checkInReminder: v })}
-                label="T-24h check-in and best window seat reminder"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Reminder to load flight path before takeoff (T-30m)
-              </span>
-              <IOSToggle
-                checked={notifSettings.offlineCacheReminder ?? true}
-                onChange={(v) => onUpdateNotifSettings({ ...notifSettings, offlineCacheReminder: v })}
-                label="Reminder to load flight path before takeoff"
-              />
-            </div>
-
-            <div className="pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-3">
-              <span className="text-xs text-white/80">
-                Turn off all notifications — I just want to explore
-              </span>
-              <IOSToggle
-                checked={allNotificationsOff}
-                tone="red"
-                onChange={(turnOff) =>
+                checked={(notifSettings.checkInReminder ?? true) || (notifSettings.offlineCacheReminder ?? true)}
+                onChange={(v) =>
                   onUpdateNotifSettings({
                     ...notifSettings,
-                    enabled: !turnOff,
-                    auroraAlerts: !turnOff,
-                    goldenHourAlert: !turnOff,
-                    checkInReminder: !turnOff,
-                    offlineCacheReminder: !turnOff,
+                    checkInReminder: v,
+                    offlineCacheReminder: v,
                   })
                 }
-                label="Turn off all notifications, I just want to explore"
+                label="Pre-takeoff check-in and offline cache reminder"
               />
             </div>
 
@@ -442,116 +382,6 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
               <Sparkles className="w-4 h-4 text-[#FF9F0A]" />
               <span>Send Test Scenic Push Notification</span>
             </button>
-          </div>
-        </section>
-
-        {/* Offline Vector Map Packs */}
-        <section className="ios-glass-card rounded-[22px] p-4 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-white">Offline Map Packs</h2>
-              <p className="text-xs text-white/55 mt-0.5">
-                Cached locally for zero-Wi-Fi flights.
-              </p>
-            </div>
-            <span className="text-xs font-mono-tabular text-white/55">
-              {isOnline && !isOfflineSimulated ? 'Online' : 'Offline'}
-            </span>
-          </div>
-
-          {/* Compact Offline World Map Row (1-tap download) */}
-          {(() => {
-            const primaryPack = mapPacks.find((p) => p.id === 'global-50m') ?? mapPacks[0];
-            if (!primaryPack) return null;
-            return (
-              <div className="py-2 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-white truncate">
-                    Offline World Map
-                  </div>
-                  <div className="text-xs text-white/55 truncate">
-                    {primaryPack.region} · {primaryPack.sizeLabel}
-                  </div>
-                </div>
-                {primaryPack.downloaded ? (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#30D158] shrink-0">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Cached
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={downloadingId === primaryPack.id}
-                    onClick={() => handleDownload(primaryPack.id)}
-                    className="min-h-[38px] px-3.5 rounded-full bg-white text-black hover:bg-white/90 text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
-                  >
-                    {downloadingId === primaryPack.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
-                    <span>Download</span>
-                  </button>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* Cached Flight Routes Status */}
-          {totalRoutesCount > 0 && (
-            <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-white">
-                  Flight Routes Ready Offline
-                </div>
-                <div className="text-[11px] text-white/55 mt-0.5">
-                  {cachedRoutesCount} of {totalRoutesCount} flight{totalRoutesCount === 1 ? '' : 's'} cached for Airplane Mode
-                </div>
-              </div>
-              {cachedRoutesCount < totalRoutesCount && onCacheAllRoutes ? (
-                <button
-                  type="button"
-                  onClick={onCacheAllRoutes}
-                  className="min-h-[34px] px-3 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition"
-                >
-                  Cache All
-                </button>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#30D158] shrink-0">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Ready
-                </span>
-              )}
-            </div>
-          )}
-
-          {/* Collapsible Developer Diagnostics (Airplane Mode Simulator tucked neatly away) */}
-          <div className="pt-2 border-t border-white/[0.08]">
-            <button
-              type="button"
-              onClick={() => setShowDiagnostics((v) => !v)}
-              className="w-full py-1 flex items-center justify-between text-[11px] font-medium text-white/45 hover:text-white/75 transition"
-            >
-              <span>Diagnostics</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                  showDiagnostics ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-            {showDiagnostics && (
-              <div className="pt-2 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs text-white/80">
-                  <WifiOff className="w-4 h-4 text-[#FF9F0A] shrink-0" />
-                  <span>Simulate Airplane Mode</span>
-                </div>
-                <IOSToggle
-                  checked={isOfflineSimulated}
-                  onChange={onToggleOfflineSimulation}
-                  label="Simulate Airplane Mode"
-                />
-              </div>
-            )}
           </div>
         </section>
       </div>

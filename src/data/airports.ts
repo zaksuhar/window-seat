@@ -46,6 +46,12 @@ export const AIRPORTS: AirportInfo[] = [
   { iata: 'SVJ', icao: 'ENSH', name: 'Svolvær Airport, Helle', city: 'Svolvær', country: 'NO', lat: 68.2433, lon: 14.6692, terminal: 'Main', timezone: 'Europe/Oslo' },
   { iata: 'AKL', icao: 'NZAA', name: 'Auckland Airport', city: 'Auckland', country: 'NZ', lat: -37.0082, lon: 174.785, terminal: 'Domestic', timezone: 'Pacific/Auckland' },
   { iata: 'LIH', icao: 'PHLI', name: 'Līhuʻe Airport', city: 'Līhuʻe', country: 'US', lat: 21.976, lon: -159.339, terminal: 'Main', timezone: 'Pacific/Honolulu' },
+  { iata: 'GVA', icao: 'LSGG', name: 'Geneva Airport', city: 'Geneva', country: 'CH', lat: 46.2381, lon: 6.1089, terminal: '1', timezone: 'Europe/Zurich' },
+  { iata: 'MXP', icao: 'LIMC', name: 'Milan Malpensa Airport', city: 'Milan', country: 'IT', lat: 45.6306, lon: 8.7281, terminal: '1', timezone: 'Europe/Rome' },
+  { iata: 'VCE', icao: 'LIPZ', name: 'Venice Marco Polo Airport', city: 'Venice', country: 'IT', lat: 45.5053, lon: 12.3519, terminal: 'Main', timezone: 'Europe/Rome' },
+  { iata: 'SCL', icao: 'SCEL', name: 'Arturo Merino Benítez International Airport', city: 'Santiago', country: 'CL', lat: -33.393, lon: -70.7858, terminal: '2', timezone: 'America/Santiago' },
+  { iata: 'FTE', icao: 'SAWC', name: 'Comandante Armando Tola International Airport', city: 'El Calafate', country: 'AR', lat: -50.2803, lon: -72.0531, terminal: 'Main', timezone: 'America/Argentina/Rio_Gallegos' },
+  { iata: 'NP', icao: 'SNTA', name: "Santa's North Pole Base", city: 'North Pole', country: 'ARCTIC', lat: 82.5018, lon: -62.3481, terminal: 'Sleighpad 1', timezone: 'UTC' },
 ];
 
 const AIRPORT_NEARBY_HIGHLIGHTS: Record<string, string> = {
@@ -77,6 +83,12 @@ const AIRPORT_NEARBY_HIGHLIGHTS: Record<string, string> = {
   ZQN: 'Within 30 minutes: Lake Wakatipu waterfront, Skyline Gondola, Arrowtown, and Kawarau Gorge.',
   BOO: 'Within 30 minutes: Saltstraumen maelstrom, Keiservarden summit lookout, and Bodø Harbor promenade.',
   SVJ: 'Within 30 minutes: Svolværgeita peak trailhead, Kabelvåg wooden village, and Henningsvær island harbor.',
+  GVA: 'Within 30 minutes: Lake Geneva Jet d’Eau, Mont Salève ridge overlook, and Old Town Geneva.',
+  MXP: 'Within 30 minutes: Lake Maggiore, Stresa waterfront, and Lombardy alpine foothills.',
+  VCE: 'Within 30 minutes: Venice Grand Canal, St. Mark’s Square, Burano colorful islands, and Lido beaches.',
+  SCL: 'Within 30 minutes: Cerro San Cristóbal overlook, Costanera Center skyline, and Andes foothills.',
+  FTE: 'Within 30 minutes: Lago Argentino turquoise shoreline, Glaciarium museum, and Perito Moreno Glacier corridor.',
+  NP: 'Within 30 minutes: Polar Ice Cap, Aurora Oval sky dome, and Reindeer Runway 12-25.',
 };
 
 /**

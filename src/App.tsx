@@ -169,6 +169,7 @@ export default function App() {
   const effectivelyOffline = !isOnline || isOfflineSimulated;
 
   const [flights, setFlights] = useState<FlightRecord[]>(() => INITIAL_STARTER_FLIGHTS);
+  const [activePreviewFlight, setActivePreviewFlight] = useState<FlightRecord | null>(null);
   const [passportHistory, setPassportHistory] = useState<PassportHistoryEntry[]>([]);
   const [viewedPastFlight, setViewedPastFlight] = useState<FlightRecord | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('flights');
@@ -181,6 +182,7 @@ export default function App() {
   const [isSimulating, setIsSimulating] = useState<boolean>(
     APP_CONFIG.defaults.autoStartFlightSimulation
   );
+  const [isAutoPoiPan, setIsAutoPoiPan] = useState<boolean>(false);
   const [followPlane, setFollowPlane] = useState<boolean>(false);
 
   // 3-position mobile & tablet dock (< 1024px): pill (10dvh), bottom third (36dvh), full screen (94dvh)
@@ -278,6 +280,10 @@ export default function App() {
   selectedPoiIdRef.current = selectedPoiId;
   const isSimulatingRef = useRef<boolean>(false);
   isSimulatingRef.current = isSimulating;
+  const isAutoPoiPanRef = useRef<boolean>(false);
+  isAutoPoiPanRef.current = isAutoPoiPan;
+  const autoTourVisitedRef = useRef<Set<string>>(new Set());
+  const autoTourTimerRef = useRef<number | null>(null);
   const isManualPlayRef = useRef<boolean>(false);
   const windowViewSideRef = useRef<Camera3DMode>(windowViewSide);
   windowViewSideRef.current = windowViewSide;
@@ -360,20 +366,41 @@ export default function App() {
           const updated = await archiveFlightsToPassport(passed);
           setPassportHistory(updated);
         }
-        setFlights(upcoming);
+        // Never persist unlogged route previews locally — only keep logged/booked flights!
+        const loggedUpcoming = upcoming.filter((f) => !f.isRoutePreview);
+        setFlights(loggedUpcoming);
         if (!userInteractedRef.current) {
-          const next = pickUpcomingFlight(upcoming);
+          const next = pickUpcomingFlight(loggedUpcoming);
           setActiveFlightId(next?.id ?? null);
           if (next) {
             setFlightProgressPct(next.status === 'In Flight' ? 56 : 0);
             setIsSimulating(false);
-          } else if (upcoming.length === 0) {
+          } else if (loggedUpcoming.length === 0) {
             setActiveTab('flights');
           }
         }
       }
     })();
-    loadMapPacks().then(setMapPacks);
+    loadMapPacks().then((packs) => {
+      setMapPacks(packs);
+      // Silently auto-cache the 740 KB offline world map in the background so users never need a manual Download button
+      const basePack = packs.find((p) => p.id === 'global-50m');
+      if (basePack && !basePack.downloaded && typeof navigator !== 'undefined' && navigator.onLine) {
+        window.setTimeout(() => {
+          cacheMapAssetInIndexedDB(basePack)
+            .then(() => {
+              const updated = packs.map((p) =>
+                p.id === basePack.id
+                  ? { ...p, downloaded: true, downloadedAt: new Date().toISOString() }
+                  : p
+              );
+              setMapPacks(updated);
+              persistMapPacks(updated);
+            })
+            .catch(() => undefined);
+        }, 2500);
+      }
+    });
     loadNotificationSettings().then(setNotifSettings);
     // Lazily hydrate ~5,300+ OurAirports commercial airports after first paint for global search
     const hydrateTimer = window.setTimeout(() => {
@@ -439,15 +466,22 @@ export default function App() {
 
   useEffect(() => {
     if (!hasHydratedSavedRef.current) return;
-    persistFlights(flights);
+    // Only persist genuinely logged flights — preview routes stay ephemeral until user logs them
+    persistFlights(flights.filter((f) => !f.isRoutePreview));
   }, [flights]);
 
   const activeFlight =
-    viewedPastFlight ?? flights.find((f) => f.id === activeFlightId) ?? pickUpcomingFlight(flights);
+    activePreviewFlight ??
+    viewedPastFlight ??
+    flights.find((f) => f.id === activeFlightId) ??
+    pickUpcomingFlight(flights);
   activeFlightRef.current = activeFlight;
 
   const allMapFlights = useMemo(() => {
     const map = new Map<string, FlightRecord>();
+    if (activePreviewFlight) {
+      map.set(activePreviewFlight.id, activePreviewFlight);
+    }
     for (const f of flights) {
       map.set(f.id, f);
     }
@@ -457,7 +491,7 @@ export default function App() {
       }
     }
     return Array.from(map.values());
-  }, [flights, passportHistory]);
+  }, [activePreviewFlight, flights, passportHistory]);
 
   useEffect(() => {
     let cancelled = false;
@@ -527,6 +561,11 @@ export default function App() {
           cacheFlightRouteOffline(enriched);
           return enriched;
         })
+      );
+      setActivePreviewFlight((prev) =>
+        prev && prev.id === flightSnapshot.id
+          ? { ...prev, pois: scored.pois, aiOverview: scored.aiOverview }
+          : prev
       );
       setOptimizingFlightId((curr) => (curr === flightSnapshot.id ? null : curr));
       setRatingFlashNonce((n) => n + 1);
@@ -865,6 +904,7 @@ export default function App() {
   }, [activeFlight, activeRouteWeather, lightingOverride, weatherOverride]);
 
   const seatPickerFlight =
+    (activePreviewFlight?.id === seatPickerFlightId ? activePreviewFlight : null) ??
     flights.find((f) => f.id === seatPickerFlightId) ??
     (viewedPastFlight?.id === seatPickerFlightId ? viewedPastFlight : null);
   const selectedPoi =
@@ -952,16 +992,14 @@ export default function App() {
           rafId = requestAnimationFrame(step);
           return;
         }
-        // When user explicitly clicks Play, always fly at lively visible preview speed (~1.8%/sec) so the plane
-        // & flight trail immediately animate; only pace at 1x real-time when auto-driven by live telemetry!
+        // Cinematic, watchable playback speed: ~0.48%/sec gliding in Chase, easing to ~0.16%/sec during 5s Google Earth POI pan!
         const isLiveAutoPace =
           curFlight.status === 'In Flight' && !isManualPlayRef.current;
         const realTimePctPerSec =
           100 / Math.max(600, (curFlight.durationMinutes || 60) * 60);
+        const basePreviewPctPerSec = isAutoPoiPanRef.current ? 0.16 : 0.48;
         const previewSpeedPctPerSec =
-          Math.max(1.4, Math.min(2.2, APP_CONFIG.defaults.basePlaybackPctPerSec * 0.72)) *
-          Math.max(0.75, zoomSpeedFactorRef.current) *
-          (windowViewSideRef.current ? 0.85 : 1);
+          basePreviewPctPerSec * Math.max(0.82, Math.min(1.15, zoomSpeedFactorRef.current));
         const speedPctPerSec = isLiveAutoPace ? realTimePctPerSec : previewSpeedPctPerSec;
         const deltaPct = speedPctPerSec * elapsed;
         let hitEnd = false;
@@ -1028,10 +1066,17 @@ export default function App() {
 
   const handleSelectFlight = (flight: FlightRecord) => {
     userInteractedRef.current = true;
+    setActivePreviewFlight(null);
     setViewedPastFlight(null);
     setActiveFlightId(flight.id);
     setSelectedPoiId(null);
     setIsSimulating(false);
+    setIsAutoPoiPan(false);
+    autoTourVisitedRef.current.clear();
+    if (autoTourTimerRef.current) {
+      window.clearTimeout(autoTourTimerRef.current);
+      autoTourTimerRef.current = null;
+    }
     setFollowPlane(false);
     setFlightProgressPct(flight.status === 'In Flight' ? 56 : 0);
     setActiveTab('detail');
@@ -1041,9 +1086,12 @@ export default function App() {
 
   const handleSelectPastFlight = (pastFlight: FlightRecord) => {
     userInteractedRef.current = true;
+    setActivePreviewFlight(null);
     setViewedPastFlight(pastFlight);
     setSelectedPoiId(null);
     setIsSimulating(false);
+    setIsAutoPoiPan(false);
+    autoTourVisitedRef.current.clear();
     setFollowPlane(false);
     setFlightProgressPct(100);
     setActiveTab('detail');
@@ -1051,15 +1099,19 @@ export default function App() {
     triggeredPoisRef.current.clear();
   };
 
-  // Auto-pop floating POI card + auto-pan camera JUST BEFORE the plane reaches each landmark,
-  // then smoothly return to CHASE as soon as the plane passes it!
+  // Auto-Tour during Play: smoothly follows in Chase -> glides into Google Earth 3D POI Pan for 5.2s
+  // just before each landmark -> smoothly glides right back into Chase behind the moving plane!
   useEffect(() => {
-    if (!isSimulating || !activeFlight || activeTab !== 'detail') return;
+    if (!isSimulating || !activeFlight || activeTab !== 'detail') {
+      if (isAutoPoiPan) setIsAutoPoiPan(false);
+      return;
+    }
     if (Date.now() < manualPoiLockUntilRef.current) return;
     if (selectedPoiId === '__origin__' && flightProgressPct >= 1.8) {
       setSelectedPoiId(null);
     }
     if (flightProgressPct >= 98.5) {
+      if (isAutoPoiPan) setIsAutoPoiPan(false);
       if (selectedPoiId !== '__dest__') {
         setSelectedExplorePoi(null);
         setSelectedAirport(null);
@@ -1073,10 +1125,9 @@ export default function App() {
     let upcoming: ScenicPOI | null = null;
     let bestScore = Infinity;
     for (const p of activeFlight.pois) {
-      // aheadPct > 0 means the landmark is still AHEAD of the plane; allow tiny -1.2% grace while abeam
       const aheadPct = p.progressPct - flightProgressPct;
-      if (aheadPct >= -1.2 && aheadPct <= 6.0) {
-        const score = aheadPct >= 0 ? aheadPct : Math.abs(aheadPct) + 6.5;
+      if (aheadPct >= -0.6 && aheadPct <= 3.4) {
+        const score = aheadPct >= 0 ? aheadPct : Math.abs(aheadPct) + 4.0;
         if (score < bestScore) {
           bestScore = score;
           upcoming = p;
@@ -1089,16 +1140,26 @@ export default function App() {
         setSelectedAirport(null);
         setSelectedPoiId(upcoming.id);
       }
-      // Keep Chase locked on the plane during active Start playback; only angle Left/Right if user chose a window view
-    } else if (selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__') {
-      // Once cleanly past the active POI (> 1.5% past abeam), hide card cleanly
+      // Trigger 5.2-second Google Earth 3D POI Pan once per landmark, then smoothly return to Chase!
+      if (!userManualCamRef.current && !autoTourVisitedRef.current.has(upcoming.id)) {
+        autoTourVisitedRef.current.add(upcoming.id);
+        setIsAutoPoiPan(true);
+        if (autoTourTimerRef.current) {
+          window.clearTimeout(autoTourTimerRef.current);
+        }
+        autoTourTimerRef.current = window.setTimeout(() => {
+          setIsAutoPoiPan(false);
+          autoTourTimerRef.current = null;
+        }, 5200);
+      }
+    } else if (selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__' && !isAutoPoiPan) {
       const currentPoi = activeFlight.pois.find((p) => p.id === selectedPoiId);
       const aheadPct = currentPoi ? currentPoi.progressPct - flightProgressPct : -99;
-      if (!currentPoi || aheadPct < -1.5 || aheadPct > 6.5) {
+      if (!currentPoi || aheadPct < -1.5 || aheadPct > 4.2) {
         setSelectedPoiId(null);
       }
     }
-  }, [isSimulating, flightProgressPct, activeFlight, activeTab, selectedPoiId, windowViewSide]);
+  }, [isSimulating, isAutoPoiPan, flightProgressPct, activeFlight, activeTab, selectedPoiId, windowViewSide]);
 
   // Google Earth 3D POI Pan Auto-Return: after panning onto a clicked landmark,
   // hold the 3D terrain orbit for 10 seconds, then smoothly jump back to the plane on the route
@@ -1149,6 +1210,11 @@ export default function App() {
     const next = !isSimulating;
     if (!next) {
       isManualPlayRef.current = false;
+      setIsAutoPoiPan(false);
+      if (autoTourTimerRef.current) {
+        window.clearTimeout(autoTourTimerRef.current);
+        autoTourTimerRef.current = null;
+      }
       setIsSimulating(false);
       return;
     }
@@ -1158,6 +1224,7 @@ export default function App() {
     isManualPlayRef.current = true;
     manualPoiLockUntilRef.current = 0;
     userManualCamRef.current = false;
+    setIsAutoPoiPan(false);
     setHasPannedAway(false);
     setSelectedAirport(null);
     setSelectedExplorePoi(null);
@@ -1166,13 +1233,15 @@ export default function App() {
     if (flightProgressPct >= 99) {
       setFlightProgressPct(0);
       triggeredPoisRef.current.clear();
+      autoTourVisitedRef.current.clear();
     }
     if (startPct <= 1.5) {
+      autoTourVisitedRef.current.clear();
       setSelectedPoiId('__origin__');
     } else {
       const nearPoi = activeFlight.pois.find((p) => {
         const aheadPct = p.progressPct - startPct;
-        return aheadPct >= -1.0 && aheadPct <= 6.0;
+        return aheadPct >= -0.6 && aheadPct <= 3.4;
       });
       setSelectedPoiId(nearPoi ? nearPoi.id : null);
     }
@@ -1187,6 +1256,12 @@ export default function App() {
   const handleRestartFlight = () => {
     isManualPlayRef.current = true;
     triggeredPoisRef.current.clear();
+    autoTourVisitedRef.current.clear();
+    setIsAutoPoiPan(false);
+    if (autoTourTimerRef.current) {
+      window.clearTimeout(autoTourTimerRef.current);
+      autoTourTimerRef.current = null;
+    }
     setSelectedPoiId('__origin__');
     setFlightProgressPct(0);
     setWindowViewSide('CHASE');
@@ -1204,6 +1279,25 @@ export default function App() {
 
   const handleConfirmSeat = (seat: SeatAssignment) => {
     if (!seatPickerFlightId) return;
+    if (activePreviewFlight && activePreviewFlight.id === seatPickerFlightId) {
+      const logged: FlightRecord = {
+        ...activePreviewFlight,
+        seat,
+        isRoutePreview: false,
+        airlineName:
+          activePreviewFlight.airlineName === 'Route Preview'
+            ? `${activePreviewFlight.origin.iata} → ${activePreviewFlight.destination.iata}`
+            : activePreviewFlight.airlineName,
+        offlinePackDownloaded: true,
+        offlinePackUpdatedAt: new Date().toISOString(),
+      };
+      cacheFlightRouteOffline(logged);
+      setActivePreviewFlight(null);
+      setFlights((prev) => sortUpcomingFlights([logged, ...prev.filter((f) => f.id !== logged.id)]));
+      setActiveFlightId(logged.id);
+      setSeatPickerFlightId(null);
+      return;
+    }
     setFlights((prev) =>
       prev.map((f) => {
         if (f.id !== seatPickerFlightId) return f;
@@ -1237,6 +1331,22 @@ export default function App() {
   const handleAddFlight = (newFlight: FlightRecord) => {
     userInteractedRef.current = true;
     setViewedPastFlight(null);
+    autoTourVisitedRef.current.clear();
+    setIsAutoPoiPan(false);
+
+    // Never save route previews to My Flights / localStorage — keep transient until user taps "+ Log Flight"!
+    if (newFlight.isRoutePreview) {
+      setActivePreviewFlight(newFlight);
+      setSelectedPoiId(null);
+      setIsSimulating(false);
+      setFollowPlane(false);
+      setFlightProgressPct(0);
+      setActiveTab('detail');
+      setDockDetent('half');
+      return;
+    }
+
+    setActivePreviewFlight(null);
     const { upcoming, passed } = partitionUpcomingAndPastFlights([newFlight]);
     if (passed.length > 0) {
       archiveFlightsToPassport(passed).then(setPassportHistory);
@@ -1390,24 +1500,24 @@ export default function App() {
 
   const handleLogPreviewFlight = () => {
     if (!activeFlight) return;
-    setFlights((prev) =>
-      prev.map((f) => {
-        if (f.id !== activeFlight.id) return f;
-        const logged: FlightRecord = {
-          ...f,
-          isRoutePreview: false,
-          airlineName: f.airlineName === 'Route Preview' ? `${f.origin.iata} → ${f.destination.iata}` : f.airlineName,
-          offlinePackDownloaded: true,
-          offlinePackUpdatedAt: new Date().toISOString(),
-        };
-        cacheFlightRouteOffline(logged);
-        return logged;
-      })
-    );
+    const logged: FlightRecord = {
+      ...activeFlight,
+      isRoutePreview: false,
+      airlineName:
+        activeFlight.airlineName === 'Route Preview'
+          ? `${activeFlight.origin.iata} → ${activeFlight.destination.iata}`
+          : activeFlight.airlineName,
+      offlinePackDownloaded: true,
+      offlinePackUpdatedAt: new Date().toISOString(),
+    };
+    cacheFlightRouteOffline(logged);
+    setActivePreviewFlight(null);
+    setFlights((prev) => sortUpcomingFlights([logged, ...prev.filter((f) => f.id !== logged.id)]));
+    setActiveFlightId(logged.id);
     setScenicToast({
-      id: `logged-${activeFlight.id}-${Date.now()}`,
+      id: `logged-${logged.id}-${Date.now()}`,
       title: 'Flight Logged to My Flights',
-      subtitle: `${activeFlight.origin.iata} → ${activeFlight.destination.iata} saved & cached for live tracking.`,
+      subtitle: `${logged.origin.iata} → ${logged.destination.iata} saved & cached for live tracking.`,
       side: 'BOTH',
     });
   };
@@ -1546,8 +1656,10 @@ export default function App() {
 
   const openPassportFlights = () => {
     userInteractedRef.current = true;
+    setActivePreviewFlight(null);
     setViewedPastFlight(null);
     setIsSimulating(false);
+    setIsAutoPoiPan(false);
     setFollowPlane(false);
     setSelectedPoiId(null);
     setSelectedExplorePoi(null);
@@ -1666,6 +1778,11 @@ export default function App() {
     if (!activeFlight) return;
     manualPoiLockUntilRef.current = 0;
     userManualCamRef.current = false;
+    setIsAutoPoiPan(false);
+    if (autoTourTimerRef.current) {
+      window.clearTimeout(autoTourTimerRef.current);
+      autoTourTimerRef.current = null;
+    }
     setSelectedPoiId(null);
     setSelectedExplorePoi(null);
     setSelectedAirport(null);
@@ -2140,6 +2257,7 @@ export default function App() {
           selectedPoiId={selectedPoiId}
           followPlane={followPlane}
           isSimulating={isSimulating}
+          isAutoPoiPan={isAutoPoiPan}
           isSideBySide={isWideScreen}
           isOffline={effectivelyOffline}
           controlsBottomOffset={controlsBottomOffset}
@@ -2233,6 +2351,10 @@ export default function App() {
           useHighDetailOffline={mapPacks.some((p) => p.id === 'global-50m' && p.downloaded)}
           liveTrack={activeFlight ? liveTrackByFlight[activeFlight.id] ?? null : null}
           onTapMap={() => {
+            if (selectedExplorePoi || selectedAirport) {
+              setSelectedExplorePoi(null);
+              setSelectedAirport(null);
+            }
             if (activeFlight && activeTab === 'detail') {
               setHudTapVisible((v) => !v);
             }
@@ -2251,35 +2373,6 @@ export default function App() {
             }
           }}
         />
-
-        {/* Floating Apple-Maps-Style Recenter Pill (never overlaps floating mobile cards) */}
-        <AnimatePresence>
-          {hasPannedAway &&
-            !isFullMobileSheet &&
-            !windowViewSide &&
-            (isWideScreen ||
-              (!selectedPoiId &&
-                !selectedAirport &&
-                !selectedExplorePoi)) && (
-            <motion.button
-              key="recenter-pill"
-              type="button"
-              initial={{ opacity: 0, y: 10, scale: 0.94 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.94 }}
-              transition={{ duration: 0.2 }}
-              onClick={() => {
-                setHasPannedAway(false);
-                setRecenterNonce((n) => n + 1);
-              }}
-              style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-              className="absolute left-3.5 lg:bottom-5 z-20 ios-glass-pill rounded-full px-3.5 py-2 flex items-center gap-1.5 text-xs font-semibold text-white hover:bg-white/15 active:scale-95 transition"
-            >
-              <Compass className="w-3.5 h-3.5 text-white/85" />
-              <span>Recenter</span>
-            </motion.button>
-          )}
-        </AnimatePresence>
 
         {/* Clean Top Center HUD Pill (appears in 3D view, POI focus, or whenever user taps the map screen) */}
         <AnimatePresence>
@@ -2340,6 +2433,7 @@ export default function App() {
                       setSelectedPoiId(null);
                       setSelectedExplorePoi(null);
                       setSelectedAirport(null);
+                      setIsAutoPoiPan(false);
                       userManualCamRef.current = true;
                       setWindowViewSide(nextMode);
                       setFollowPlane(true);

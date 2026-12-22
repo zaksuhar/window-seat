@@ -3,15 +3,20 @@ import {
   ArrowRight,
   Bot,
   Check,
+  ChevronDown,
   Compass,
   Copy,
   ExternalLink,
   Eye,
+  Lock,
   Plane,
+  Search,
   Sparkles,
   Sun,
   WifiOff,
+  X,
 } from 'lucide-react';
+import { findAirport } from '../data/airports';
 import { WindowSeatLogo } from './WindowSeatLogo';
 
 interface LandingPageProps {
@@ -33,6 +38,36 @@ const FEATURED_ROUTES = [
     highlight: 'Vestfjorden granite walls & Arctic emerald reefs',
   },
   {
+    origin: 'GVA',
+    dest: 'MXP',
+    title: 'Geneva → Milan',
+    region: 'Matterhorn & Swiss Alps',
+    bestSide: 'LEFT' as const,
+    leftScore: '9.6',
+    rightScore: '8.7',
+    highlight: 'Mont Blanc massif, Matterhorn horn & Lake Maggiore',
+  },
+  {
+    origin: 'ZRH',
+    dest: 'VCE',
+    title: 'Zurich → Venice',
+    region: 'Alps & Italian Dolomites',
+    bestSide: 'RIGHT' as const,
+    leftScore: '8.8',
+    rightScore: '9.5',
+    highlight: 'Snowy Alpine spine, Dolomite towers & Venice Lagoon',
+  },
+  {
+    origin: 'SCL',
+    dest: 'FTE',
+    title: 'Santiago → El Calafate',
+    region: 'Andes & Patagonia, South America',
+    bestSide: 'LEFT' as const,
+    leftScore: '9.7',
+    rightScore: '8.2',
+    highlight: 'High Andes wall, Cerro Fitz Roy & Perito Moreno Glacier',
+  },
+  {
     origin: 'KOA',
     dest: 'HNL',
     title: 'Kona → Honolulu',
@@ -46,45 +81,106 @@ const FEATURED_ROUTES = [
     origin: 'AKL',
     dest: 'ZQN',
     title: 'Auckland → Queenstown',
-    region: 'Southern Alps, NZ',
+    region: 'Southern Alps, New Zealand',
     bestSide: 'LEFT' as const,
     leftScore: '9.5',
     rightScore: '8.6',
     highlight: 'Mount Taranaki, Southern Alps & Lake Wakatipu',
   },
+];
+
+function aerialTileUrl(lat: number, lon: number, zoom = 11): string {
+  const n = 2 ** zoom;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const latRad = (lat * Math.PI) / 180;
+  const y = Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n
+  );
+  return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
+}
+
+const ICONIC_LANDMARKS = [
   {
-    origin: 'LGA',
-    dest: 'MKE',
-    title: 'New York → Milwaukee',
-    region: 'Midtown & Great Lakes',
-    bestSide: 'RIGHT' as const,
-    leftScore: '7.8',
-    rightScore: '8.5',
-    highlight: 'Manhattan climb-out, Niagara Falls & Hoan Bridge',
+    name: 'Matterhorn',
+    subtitle: 'Swiss–Italian Alps',
+    routeLabel: 'GVA → MXP',
+    origin: 'GVA',
+    dest: 'MXP',
+    side: 'Left',
+    lat: 45.9766,
+    lon: 7.6586,
+    zoom: 12,
   },
   {
-    origin: 'JFK',
-    dest: 'LAX',
-    title: 'New York → Los Angeles',
-    region: 'Transcontinental USA',
-    bestSide: 'RIGHT' as const,
-    leftScore: '7.4',
-    rightScore: '9.2',
-    highlight: 'Rockies front range, Grand Canyon & shaded cruise',
+    name: 'Patagonia & Fitz Roy',
+    subtitle: 'Southern Andes Ice Field',
+    routeLabel: 'SCL → FTE',
+    origin: 'SCL',
+    dest: 'FTE',
+    side: 'Left',
+    lat: -49.2712,
+    lon: -73.0432,
+    zoom: 11,
   },
   {
+    name: 'Mount Fuji',
+    subtitle: 'Honshu, Japan',
+    routeLabel: 'SFO → NRT',
     origin: 'SFO',
     dest: 'NRT',
-    title: 'San Francisco → Tokyo',
-    region: 'Transpacific Rim',
-    bestSide: 'RIGHT' as const,
-    leftScore: '7.9',
-    rightScore: '9.1',
-    highlight: 'Golden Gate departure, Aleutian arc & Mount Fuji',
+    side: 'Right',
+    lat: 35.3606,
+    lon: 138.7274,
+    zoom: 11,
+  },
+  {
+    name: 'Haleakalā Crater',
+    subtitle: 'Maui, Hawaiʻi',
+    routeLabel: 'KOA → HNL',
+    origin: 'KOA',
+    dest: 'HNL',
+    side: 'Right',
+    lat: 20.7097,
+    lon: -156.2533,
+    zoom: 11,
+  },
+  {
+    name: 'Lofoten Fjords',
+    subtitle: 'Arctic Circle, Norway',
+    routeLabel: 'BOO → SVJ',
+    origin: 'BOO',
+    dest: 'SVJ',
+    side: 'Right',
+    lat: 68.2342,
+    lon: 14.5683,
+    zoom: 11,
+  },
+  {
+    name: 'Manhattan & Rockies',
+    subtitle: 'Transcontinental Corridor',
+    routeLabel: 'JFK → YVR',
+    origin: 'JFK',
+    dest: 'YVR',
+    side: 'Right',
+    lat: 40.7549,
+    lon: -73.984,
+    zoom: 12,
+  },
+  {
+    name: "Santa's Sleigh Route",
+    subtitle: 'Polar Aurora & Lake Michigan',
+    routeLabel: 'North Pole → Chicago',
+    origin: 'NP',
+    dest: 'ORD',
+    side: 'Both',
+    lat: 74.5,
+    lon: -78.5,
+    zoom: 6,
+    isSanta: true,
   },
 ];
 
-type CellState = 'yes' | 'some' | 'basic' | 'no';
+type CellState = 'yes' | 'some' | 'basic' | 'freemium' | 'no';
 
 const COMPARE_ROWS: Array<{
   label: string;
@@ -92,14 +188,33 @@ const COMPARE_ROWS: Array<{
   flighty: CellState;
   seatSites: CellState;
 }> = [
-  { label: 'Left vs. right scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: 'Landmark timeline', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: '3D panned sights', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
-  { label: 'Shade & sleep scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: 'MCP agent guidance', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: 'Offline flight guide', windowSeat: 'yes', flighty: 'yes', seatSites: 'no' },
-  { label: 'Flight tracking & delays', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
-  { label: 'Cabin seat maps', windowSeat: 'basic', flighty: 'no', seatSites: 'yes' },
+  { label: 'Left vs. right scenic scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Timed landmark timeline', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: '3D Google Earth sight pans', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
+  { label: 'Real-time sun, shade & sleep scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Aurora & celestial horizon alerts', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
+  { label: 'AI agent prompt & MCP guidance', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Offline Airplane-Mode guide', windowSeat: 'yes', flighty: 'yes', seatSites: 'no' },
+  { label: 'Free, no account required', windowSeat: 'yes', flighty: 'freemium', seatSites: 'yes' },
+  { label: 'Delay predictions & FAA alerts', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
+  { label: 'Gate, baggage & inbound plane', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
+  { label: 'Live Activities & Apple Watch', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
+  { label: 'Detailed cabin legroom & seat maps', windowSeat: 'basic', flighty: 'no', seatSites: 'yes' },
+];
+
+const FAQ_ITEMS = [
+  {
+    q: 'How does Window Seat score Left vs. Right windows?',
+    a: 'We compute the great-circle route, runway departure/arrival geometry, terrain elevation, landmark visibility windows, live cloud cover, and exact solar/lunar azimuth along every minute of your flight — giving separate scores for Sights and Low-Glare Sleep.',
+  },
+  {
+    q: 'Does Window Seat work in Airplane Mode at 35,000 ft?',
+    a: 'Yes. Logged flights, their landmark timelines, solar path, and our 740 KB offline world basemap cache automatically in your browser so you can follow along offline even with zero plane Wi-Fi.',
+  },
+  {
+    q: 'Is Window Seat free and private?',
+    a: 'Completely free with no account required. Your flights, seat choices, and preferences stay locally on your device — never sold or shared.',
+  },
 ];
 
 const AGENT_PROMPT =
@@ -120,6 +235,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   initialSection,
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [heroFrom, setHeroFrom] = useState('');
+  const [heroTo, setHeroTo] = useState('');
+  const [heroError, setHeroError] = useState<string | null>(null);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const handleCopyPrompt = async () => {
@@ -133,6 +253,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   };
 
   const scrollToSection = (id: string) => {
+    setMobileNavOpen(false);
     const container = scrollContainerRef.current;
     const el = document.getElementById(id);
     if (container && el) {
@@ -152,6 +273,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     return () => window.clearTimeout(timer);
   }, [initialSection]);
 
+  const handleHeroRouteSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const o = findAirport(heroFrom.trim());
+    const d = findAirport(heroTo.trim());
+    if (!o || !d) {
+      setHeroError('Enter valid airport codes or cities (e.g. JFK and YVR).');
+      return;
+    }
+    if (o.iata === d.iata) {
+      setHeroError('Pick two different airports to check a route.');
+      return;
+    }
+    setHeroError(null);
+    onSelectRoute(o.iata, d.iata);
+  };
+
   const renderCell = (state: CellState, isPrimary = false) => {
     if (state === 'yes') {
       return (
@@ -164,10 +301,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </span>
       );
     }
-    if (state === 'some' || state === 'basic') {
+    if (state === 'some' || state === 'basic' || state === 'freemium') {
+      const label = state === 'some' ? 'Some' : state === 'basic' ? 'Basic' : 'Paid';
       return (
         <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-white/[0.08] text-white/65 text-[10px] font-semibold">
-          {state === 'some' ? 'Some' : 'Basic'}
+          {label}
         </span>
       );
     }
@@ -180,9 +318,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       style={{ WebkitOverflowScrolling: 'touch' }}
       className="fixed inset-0 z-[100] w-full h-[100dvh] bg-[#080D16] text-[#F1F5F9] overflow-y-auto overflow-x-hidden overscroll-y-contain selection:bg-[#38BDF8]/30"
     >
-      {/* Sticky Flighty-Style Top Navigation Bar */}
-      <header className="sticky top-0 z-40 bg-[#080D16]/85 backdrop-blur-xl border-b border-[#263548]/60">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      {/* Sticky Flighty-Style Top Navigation Bar (with Mobile 2-Line Menu Drawer) */}
+      <header className="sticky top-0 z-40 bg-[#080D16]/88 backdrop-blur-xl border-b border-[#263548]/60">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => scrollToSection('overview')}
@@ -197,89 +335,163 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </button>
 
           <nav className="hidden md:flex items-center gap-7 text-[13px] font-medium text-[#94A3B8]">
-            <button
-              type="button"
-              onClick={() => scrollToSection('overview')}
-              className="hover:text-white transition cursor-pointer"
-            >
+            <button type="button" onClick={() => scrollToSection('overview')} className="hover:text-white transition cursor-pointer">
               Overview
             </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('routes')}
-              className="hover:text-white transition cursor-pointer"
-            >
+            <button type="button" onClick={() => scrollToSection('routes')} className="hover:text-white transition cursor-pointer">
               Routes
             </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('compare')}
-              className="hover:text-white transition cursor-pointer"
-            >
+            <button type="button" onClick={() => scrollToSection('landmarks')} className="hover:text-white transition cursor-pointer">
+              Landmarks
+            </button>
+            <button type="button" onClick={() => scrollToSection('compare')} className="hover:text-white transition cursor-pointer">
               Compare
             </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('agents')}
-              className="hover:text-white transition cursor-pointer"
-            >
+            <button type="button" onClick={() => scrollToSection('agents')} className="hover:text-white transition cursor-pointer">
               Agents
             </button>
           </nav>
 
-          <button
-            type="button"
-            onClick={onExploreMap}
-            className="h-9 px-4 rounded-full bg-white hover:bg-white/90 active:scale-[0.97] text-black text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-lg transition cursor-pointer whitespace-nowrap"
-          >
-            <Compass className="w-3.5 h-3.5" />
-            <span>Explore Map</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onExploreMap}
+              className="h-9 px-4 rounded-full bg-white hover:bg-white/90 active:scale-[0.97] text-black text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-lg transition cursor-pointer whitespace-nowrap"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Explore Map</span>
+            </button>
+
+            {/* Flighty-Style Clean 2-Line Mobile Menu Button */}
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((v) => !v)}
+              aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="md:hidden w-9 h-9 rounded-full bg-[#141F2E] border border-[#263548] flex items-center justify-center text-white active:scale-95 transition"
+            >
+              {mobileNavOpen ? (
+                <X className="w-4 h-4" />
+              ) : (
+                <span className="flex flex-col gap-1.5" aria-hidden="true">
+                  <span className="w-4 h-[1.5px] bg-white rounded-full" />
+                  <span className="w-4 h-[1.5px] bg-white rounded-full" />
+                </span>
+              )}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile Flighty-Style Dropdown Drawer */}
+        {mobileNavOpen && (
+          <div className="md:hidden border-t border-[#263548]/70 bg-[#0B1220]/98 backdrop-blur-2xl px-4 py-3 space-y-1">
+            {[
+              { id: 'overview', label: 'Overview' },
+              { id: 'routes', label: 'Scenic Routes' },
+              { id: 'landmarks', label: 'Iconic Landmarks' },
+              { id: 'compare', label: 'Compare' },
+              { id: 'agents', label: 'For Agents' },
+              { id: 'faq', label: 'FAQ' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToSection(item.id)}
+                className="w-full text-left px-3 py-2.5 rounded-xl text-[14px] font-semibold text-white/90 hover:bg-white/[0.08] transition"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       {/* Hero Section — Flighty Dark Mode Composition */}
-      <section id="overview" className="relative pt-14 sm:pt-20 pb-20 px-4 sm:px-6 overflow-hidden">
+      <section id="overview" className="relative pt-12 sm:pt-18 pb-20 px-4 sm:px-6 overflow-hidden">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[780px] h-[420px] rounded-full bg-[#38BDF8]/[0.08] blur-[120px]"
         />
 
-        <div className="max-w-4xl mx-auto text-center space-y-5 relative z-10">
+        <div className="max-w-3xl mx-auto text-center space-y-5 relative z-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141F2E] border border-[#263548] text-[11px] font-semibold text-[#38BDF8]">
             <Sparkles className="w-3 h-3" />
             <span>3D Scenic Flight Path Guide</span>
           </div>
 
-          <h1 className="font-display text-[38px] sm:text-[56px] font-bold tracking-[-0.03em] text-white leading-[1.05]">
+          <h1 className="font-display text-[42px] sm:text-[60px] font-bold tracking-[-0.03em] text-white leading-[1.03]">
             Window Seat
           </h1>
 
-          <p className="max-w-2xl mx-auto text-[15px] sm:text-[17px] text-[#94A3B8] leading-relaxed">
+          <p className="max-w-xl mx-auto text-[15px] sm:text-[17px] text-[#94A3B8] leading-relaxed">
             Pick the best side before you book and never miss a sight in flight.
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          {/* Primary CTA -> Clean Line Break -> Instant From -> To Route Checker */}
+          <div className="pt-1 flex flex-col items-center gap-5">
             <button
               type="button"
               onClick={onExploreMap}
-              className="h-12 px-7 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-[14px] font-bold inline-flex items-center gap-2 shadow-[0_12px_36px_rgba(56,189,248,0.22)] transition cursor-pointer"
+              className="h-12 px-8 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-[14px] font-bold inline-flex items-center gap-2 shadow-[0_12px_36px_rgba(56,189,248,0.22)] transition cursor-pointer"
             >
               <span>Explore Map</span>
               <ArrowRight className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={onOpenAgents}
-              className="h-12 px-6 rounded-full bg-[#141F2E] hover:bg-[#182536] border border-[#263548] active:scale-[0.98] text-white text-[14px] font-semibold inline-flex items-center gap-2 transition cursor-pointer"
+
+            <div className="w-full max-w-md flex items-center gap-3">
+              <div className="flex-1 h-px bg-[#263548]/80" />
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#64748B]">
+                Or check a route
+              </span>
+              <div className="flex-1 h-px bg-[#263548]/80" />
+            </div>
+
+            <form
+              onSubmit={handleHeroRouteSubmit}
+              className="w-full max-w-lg rounded-2xl bg-[#0E1623]/95 border border-[#263548] p-2 shadow-2xl"
             >
-              <Bot className="w-4 h-4 text-[#38BDF8]" />
-              <span>Add to Your Agent</span>
-            </button>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={heroFrom}
+                    onChange={(e) => {
+                      setHeroFrom(e.target.value);
+                      setHeroError(null);
+                    }}
+                    placeholder="From (e.g. JFK)"
+                    aria-label="Departure airport or city"
+                    className="w-full h-10 pl-8 pr-3 rounded-xl bg-[#141F2E] border border-[#263548]/80 text-[13px] text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#38BDF8]"
+                  />
+                </div>
+                <ArrowRight className="hidden sm:block w-4 h-4 text-[#64748B] shrink-0" />
+                <input
+                  type="text"
+                  value={heroTo}
+                  onChange={(e) => {
+                    setHeroTo(e.target.value);
+                    setHeroError(null);
+                  }}
+                  placeholder="To (e.g. YVR)"
+                  aria-label="Destination airport or city"
+                  className="w-full h-10 px-3 rounded-xl bg-[#141F2E] border border-[#263548]/80 text-[13px] text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#38BDF8]"
+                />
+                <button
+                  type="submit"
+                  className="h-10 px-4 rounded-xl bg-[#38BDF8] hover:bg-[#38BDF8]/90 active:scale-[0.98] text-[#080D16] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                >
+                  <span>Check Side</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {heroError && (
+                <p className="text-[11px] text-[#FBBF24] text-left px-2 pt-2">{heroError}</p>
+              )}
+            </form>
           </div>
         </div>
 
-        {/* Flighty-Style Center Device Frame + Floating Scenic Notification Pills */}
+        {/* Flighty-Style Center Device Frame (Sample Flight: JFK -> YVR) + Floating Scenic Notification Pills */}
         <div className="max-w-5xl mx-auto mt-14 relative flex items-center justify-center">
           {/* Left Floating Alerts (Desktop) */}
           <div className="hidden lg:flex flex-col gap-3.5 absolute left-0 top-10 w-[265px] z-10">
@@ -290,7 +502,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
               <div className="text-[13px] font-bold text-white mt-1">Midtown Manhattan Skyline</div>
               <div className="text-[11px] text-[#94A3B8] mt-0.5">
-                Look down on climb-out · Clear 3D skyline
+                Look down on climb-out · Clear skyline view
               </div>
             </div>
 
@@ -299,22 +511,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <Sun className="w-3.5 h-3.5" />
                 <span>Shade &amp; Sleep Pick</span>
               </div>
-              <div className="text-[13px] font-bold text-white mt-1">Right Window · 92% Shaded</div>
+              <div className="text-[13px] font-bold text-white mt-1">Right Window · 94% Shaded</div>
               <div className="text-[11px] text-[#94A3B8] mt-0.5">
-                Avoids direct cabin glare across cruise
+                Avoids direct cabin glare heading northwest
               </div>
             </div>
           </div>
 
-          {/* Center Phone Mockup */}
+          {/* Center Phone Mockup — Sample Flight JFK -> YVR */}
           <div
-            onClick={onExploreMap}
+            onClick={() => onSelectRoute('JFK', 'YVR')}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                onExploreMap();
+                onSelectRoute('JFK', 'YVR');
               }
             }}
             className="w-[310px] sm:w-[340px] rounded-[42px] bg-[#0B111C] border-[6px] border-[#1E2B3E] shadow-[0_32px_90px_rgba(0,0,0,0.85)] overflow-hidden cursor-pointer group transition hover:scale-[1.01]"
@@ -323,87 +535,89 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="relative h-[195px] bg-gradient-to-b from-[#0A192F] via-[#102542] to-[#080D16] p-4 flex flex-col justify-between overflow-hidden">
               <div className="flex items-center justify-between text-[10px] font-mono-tabular text-white/75">
                 <span className="px-2.5 py-1 rounded-full bg-[#080D16]/85 border border-[#263548] font-bold">
-                  278° W · 👁 CHASE · 12,800 ft
+                  294° NW · 👁 CHASE · 36,000 ft
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-[#34D399]/20 text-[#34D399] font-bold">
                   3D
                 </span>
               </div>
 
-              {/* Stylized Curved Flight Arc */}
-              <svg viewBox="0 0 300 90" className="w-full h-24 overflow-visible">
+              {/* Stylized Route Arc Inside Phone */}
+              <svg viewBox="0 0 300 95" className="w-full h-24 my-auto" aria-hidden="true">
                 <defs>
-                  <linearGradient id="lpArc" x1="0" y1="0" x2="1" y2="0">
+                  <linearGradient id="lpArc" x1="0%" y1="0%" x2="100%" y2="0%">
                     <stop offset="0%" stopColor="#34D399" />
                     <stop offset="50%" stopColor="#38BDF8" />
-                    <stop offset="100%" stopColor="#FF9F0A" />
+                    <stop offset="100%" stopColor="#FBBF24" />
                   </linearGradient>
                 </defs>
                 <path
-                  d="M22,70 Q150,8 278,62"
+                  d="M 24 72 Q 150 6 276 68"
                   fill="none"
                   stroke="url(#lpArc)"
-                  strokeWidth="3"
-                  strokeDasharray="5 4"
+                  strokeWidth="3.5"
+                  strokeDasharray="4 6"
+                  opacity="0.9"
                 />
-                <circle cx="22" cy="70" r="4.5" fill="#FFFFFF" />
-                <circle cx="96" cy="36" r="4.5" fill="#38BDF8" stroke="#080D16" strokeWidth="1.5" />
-                <circle cx="195" cy="34" r="4.5" fill="#FF9F0A" stroke="#080D16" strokeWidth="1.5" />
-                <circle cx="278" cy="62" r="4.5" fill="#FFFFFF" />
+                <circle cx="24" cy="72" r="4" fill="#FFFFFF" />
+                <circle cx="102" cy="40" r="4.5" fill="#38BDF8" />
+                <circle cx="192" cy="36" r="5" fill="#FF9F0A" />
+                <circle cx="276" cy="68" r="4" fill="#FFFFFF" />
               </svg>
 
-              <div className="flex items-center justify-between text-[10px] font-bold">
-                <span className="px-2 py-0.5 rounded-full bg-white text-black">KOA</span>
-                <span className="text-[#94A3B8] font-mono-tabular">Tap to open 3D map</span>
-                <span className="px-2 py-0.5 rounded-full bg-white text-black">HNL</span>
+              <div className="flex items-center justify-between text-[10px] text-white/60">
+                <span className="px-2 py-0.5 rounded-full bg-white text-black font-bold">JFK</span>
+                <span className="text-[10.5px] font-medium text-white/75">Tap to fly JFK → YVR in 3D</span>
+                <span className="px-2 py-0.5 rounded-full bg-white text-black font-bold">YVR</span>
               </div>
             </div>
 
-            {/* Simulated Flight Card Inside Phone */}
-            <div className="p-4 space-y-3 bg-[#0E1623]">
+            {/* Simulated Sheet Card Inside Phone */}
+            <div className="p-4 bg-[#0E1623] border-t border-[#263548]/80 space-y-3 text-left">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-[16px] font-bold text-white leading-tight">KOA → HNL</div>
-                  <div className="text-[11px] text-[#94A3B8]">Hawaiian Islands · 52m</div>
+                  <div className="text-[15px] font-bold text-white leading-tight">JFK → YVR</div>
+                  <div className="text-[11px] text-[#94A3B8]">New York to Vancouver · 5h 42m</div>
                 </div>
                 <div className="flex items-center gap-3 text-right">
                   <div>
                     <div className="text-[15px] font-bold text-[#34D399] leading-none">R</div>
-                    <div className="text-[9.5px] text-[#64748B] mt-0.5">Best</div>
+                    <div className="text-[10px] text-[#94A3B8] mt-0.5">Best</div>
                   </div>
                   <div>
                     <div className="text-[15px] font-bold text-white leading-none">6</div>
-                    <div className="text-[9.5px] text-[#64748B] mt-0.5">Sights</div>
+                    <div className="text-[10px] text-[#94A3B8] mt-0.5">Sights</div>
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl bg-[#141F2E] border border-[#263548] p-2.5 text-left">
+                <div className="rounded-2xl bg-[#141F2E] border border-[#263548]/80 p-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-white">← Left</span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#FACC15] text-[#1A1400] text-[10px] font-bold font-mono-tabular">
-                      6.8
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#FBBF24] text-black text-[10px] font-bold">
+                      7.9
                     </span>
                   </div>
-                  <div className="text-[10px] text-[#94A3B8] mt-1.5 leading-snug">
-                    Open Pacific horizon &amp; leeward Oʻahu
+                  <div className="text-[10px] text-[#94A3B8] mt-1 leading-snug">
+                    NYC Harbor, Great Lakes &amp; Mount Baker
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#141F2E] border border-[#34D399]/50 p-2.5 text-left">
+
+                <div className="rounded-2xl bg-[#141F2E] border border-[#34D399]/40 p-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-white">Right →</span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#30D158] text-[#051B0B] text-[10px] font-bold font-mono-tabular">
-                      9.6
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#34D399] text-black text-[10px] font-bold">
+                      9.3
                     </span>
                   </div>
-                  <div className="text-[10px] text-[#94A3B8] mt-1.5 leading-snug">
-                    Haleakalā, West Maui &amp; Diamond Head
+                  <div className="text-[10px] text-[#94A3B8] mt-1 leading-snug">
+                    Canadian Rockies, Glacier Park &amp; shaded cruise
                   </div>
                 </div>
               </div>
 
-              <div className="w-full py-2.5 rounded-full bg-white group-hover:bg-white/90 text-black text-[12px] font-bold text-center transition">
+              <div className="w-full py-2.5 rounded-full bg-white text-black text-center text-[12px] font-bold group-hover:bg-white/90 transition">
                 Launch 3D Flight Preview →
               </div>
             </div>
@@ -416,9 +630,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <Plane className="w-3.5 h-3.5" />
                 <span>→ Right Window · Now</span>
               </div>
-              <div className="text-[13px] font-bold text-white mt-1">Haleakalā Volcanic Summit</div>
+              <div className="text-[13px] font-bold text-white mt-1">Glacier National Park</div>
               <div className="text-[11px] text-[#94A3B8] mt-0.5">
-                Front-lit · 22,000 ft · Clear sky view
+                Front-lit alpine tarns · 36,000 ft clear skies
               </div>
             </div>
 
@@ -436,9 +650,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Routes Section */}
+      {/* Featured Scenic Routes Grid (Norway · Matterhorn · Dolomites · Patagonia · Hawaiʻi · New Zealand) */}
       <section id="routes" className="py-16 px-4 sm:px-6 border-t border-[#263548]/50">
-        <div className="max-w-5xl mx-auto space-y-6">
+        <div className="max-w-5xl mx-auto space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
@@ -451,20 +665,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={onExploreMap}
-              className="text-[13px] font-semibold text-[#38BDF8] hover:text-white inline-flex items-center gap-1 transition cursor-pointer"
+              className="text-[13px] font-semibold text-[#38BDF8] hover:text-white transition inline-flex items-center gap-1 cursor-pointer self-start sm:self-auto"
             >
               <span>Search any route on Earth</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {FEATURED_ROUTES.map((r) => (
               <button
                 key={`${r.origin}-${r.dest}`}
                 type="button"
                 onClick={() => onSelectRoute(r.origin, r.dest)}
-                className="text-left rounded-2xl bg-[#0E1623] hover:bg-[#141F2E] border border-[#263548] p-4 space-y-2.5 transition active:scale-[0.98] cursor-pointer group"
+                className="text-left rounded-2xl bg-[#0E1623] hover:bg-[#141F2E] border border-[#263548]/80 hover:border-[#38BDF8]/50 p-4 space-y-3 transition active:scale-[0.99] cursor-pointer group"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -495,33 +709,96 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Compare Section */}
+      {/* Explore by Iconic Landmark Visual Strip (WhichSideOfThePlane-Inspired + Santa's North Pole -> Chicago!) */}
+      <section id="landmarks" className="py-16 px-4 sm:px-6 border-t border-[#263548]/50">
+        <div className="max-w-5xl mx-auto space-y-6">
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
+              Landmarks From The Air
+            </div>
+            <h2 className="font-display text-[26px] sm:text-[32px] font-bold text-white tracking-tight mt-1">
+              Pick a Wonder, See Which Side Wins
+            </h2>
+            <p className="text-[13.5px] text-[#94A3B8] mt-1">
+              Tap any landmark below to launch its signature corridor right on the 3D globe.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+            {ICONIC_LANDMARKS.map((lm) => (
+              <button
+                key={lm.name}
+                type="button"
+                onClick={() => onSelectRoute(lm.origin, lm.dest)}
+                className={`group relative text-left rounded-2xl overflow-hidden border transition active:scale-[0.98] cursor-pointer ${
+                  lm.isSanta
+                    ? 'col-span-2 sm:col-span-1 border-[#34D399]/40 bg-[#0E1623] hover:border-[#34D399]'
+                    : 'border-[#263548]/80 bg-[#0E1623] hover:border-[#38BDF8]/60'
+                }`}
+              >
+                <div className="relative h-28 w-full overflow-hidden bg-[#0A1424]">
+                  <img
+                    src={aerialTileUrl(lm.lat, lm.lon, lm.zoom)}
+                    alt={`${lm.name} aerial view`}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500 opacity-90"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#080D16] via-[#080D16]/35 to-transparent" />
+                  <span
+                    className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md ${
+                      lm.side === 'Left'
+                        ? 'bg-[#38BDF8]/25 text-[#BAE6FD] border border-[#38BDF8]/40'
+                        : lm.side === 'Right'
+                        ? 'bg-[#FF9F0A]/25 text-[#FDE68A] border border-[#FF9F0A]/40'
+                        : 'bg-[#34D399]/25 text-[#A7F3D0] border border-[#34D399]/40'
+                    }`}
+                  >
+                    {lm.side === 'Left' ? '← Left' : lm.side === 'Right' ? 'Right →' : '↔ Both'}
+                  </span>
+                </div>
+                <div className="p-3 space-y-0.5">
+                  <div className="text-[13.5px] font-bold text-white group-hover:text-[#38BDF8] transition leading-tight">
+                    {lm.name}
+                  </div>
+                  <div className="text-[11px] text-[#94A3B8] truncate">{lm.subtitle}</div>
+                  <div className="text-[10.5px] font-mono-tabular font-semibold text-[#38BDF8] pt-1">
+                    {lm.routeLabel} →
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Honest Side-by-Side Comparison Section (Credit to Flighty + Seat Sites) */}
       <section id="compare" className="py-16 px-4 sm:px-6 border-t border-[#263548]/50">
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="text-center space-y-2">
             <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
-              Side by Side
+              Honest Comparison
             </div>
             <h2 className="font-display text-[26px] sm:text-[32px] font-bold text-white tracking-tight">
               Compare Window Seat to Others
             </h2>
             <p className="text-[13.5px] text-[#94A3B8]">
-              Free to use, no account required, and privacy-first — built for everything outside your window.
+              Flighty owns live flight tracking and delay alerts. Window Seat owns everything outside your window.
             </p>
           </div>
 
           <div className="rounded-2xl bg-[#0E1623] border border-[#263548] overflow-hidden">
-            <div className="grid grid-cols-[minmax(0,1.95fr)_repeat(3,minmax(0,0.58fr))] items-center gap-1 px-4 py-3 bg-[#141F2E] border-b border-[#263548] text-center">
+            <div className="grid grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,0.6fr))] items-center gap-1 px-4 py-3 bg-[#141F2E] border-b border-[#263548] text-center">
               <div className="text-left text-[10px] font-bold uppercase tracking-[0.1em] text-[#64748B]">
                 Feature
               </div>
-              <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#34D399]">
+              <div className="text-[10px] sm:text-[10.5px] font-bold uppercase tracking-wider text-[#34D399]">
                 Window Seat
               </div>
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+              <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                 Flighty
               </div>
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+              <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                 Seat Sites
               </div>
             </div>
@@ -529,9 +806,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               {COMPARE_ROWS.map((row) => (
                 <div
                   key={row.label}
-                  className="grid grid-cols-[minmax(0,1.95fr)_repeat(3,minmax(0,0.58fr))] items-center gap-1 px-4 py-3 text-center"
+                  className="grid grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,0.6fr))] items-center gap-1 px-4 py-2.5 text-center"
                 >
-                  <div className="text-left text-[12px] sm:text-[13px] font-medium text-[#F1F5F9] whitespace-nowrap">
+                  <div className="text-left text-[12px] sm:text-[13px] font-medium text-[#F1F5F9] whitespace-nowrap truncate pr-2">
                     {row.label}
                   </div>
                   <div className="flex justify-center">{renderCell(row.windowSeat, true)}</div>
@@ -541,6 +818,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               ))}
             </div>
           </div>
+
+          <p className="text-[12px] text-[#94A3B8] text-center leading-relaxed max-w-2xl mx-auto">
+            We use Flighty ourselves for FAA delay predictions, gate changes, and inbound aircraft tracking.
+            Window Seat is built to pair right alongside it — answering which side of the plane to sit on and what you&apos;ll see in 3D.
+          </p>
         </div>
       </section>
 
@@ -589,12 +871,69 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
+      {/* Compact 3-Question SEO FAQ + Free & Privacy Trust Strip */}
+      <section id="faq" className="py-14 px-4 sm:px-6 border-t border-[#263548]/50">
+        <div className="max-w-3xl mx-auto space-y-6">
+          <div className="text-center">
+            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
+              Quick Answers
+            </div>
+            <h2 className="font-display text-[22px] sm:text-[26px] font-bold text-white tracking-tight mt-1">
+              Frequently Asked Questions
+            </h2>
+          </div>
+
+          <div className="rounded-2xl bg-[#0E1623] border border-[#263548] divide-y divide-[#263548]/60 overflow-hidden">
+            {FAQ_ITEMS.map((item, idx) => {
+              const isOpen = openFaqIdx === idx;
+              return (
+                <div key={item.q}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                    className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition cursor-pointer"
+                  >
+                    <span className="text-[13.5px] font-semibold text-white">{item.q}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#94A3B8] shrink-0 transition-transform duration-200 ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <p className="px-5 pb-4 text-[12.5px] text-[#94A3B8] leading-relaxed">
+                      {item.a}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Privacy / Free / Offline Trust Bar */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+            <div className="rounded-2xl bg-[#0E1623]/80 border border-[#263548]/70 px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#94A3B8]">
+              <Lock className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
+              <span>Private · Zero accounts</span>
+            </div>
+            <div className="rounded-2xl bg-[#0E1623]/80 border border-[#263548]/70 px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#94A3B8]">
+              <Sparkles className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+              <span>100% Free · Open data</span>
+            </div>
+            <div className="rounded-2xl bg-[#0E1623]/80 border border-[#263548]/70 px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#94A3B8]">
+              <WifiOff className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+              <span>Works in Airplane Mode</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Clean Footer */}
       <footer className="py-10 px-4 sm:px-6 border-t border-[#263548]/50 text-center">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-[#64748B]">
           <div className="flex items-center gap-2">
             <WindowSeatLogo className="w-4 h-4" />
-            <span>Window Seat · Scenic 3D Flight Path Guide</span>
+            <span>Window Seat · 3D Scenic Flight Path Guide</span>
           </div>
           <div className="flex items-center gap-4">
             <button type="button" onClick={onExploreMap} className="text-[#94A3B8] hover:text-white transition cursor-pointer">
