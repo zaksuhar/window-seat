@@ -2,17 +2,24 @@ import type { FlightRecord, RouteOverview, ScenicPOI, WindowSide } from '../type
 import { SCENIC_WEIGHTS } from '../config/scenicWeights';
 import { estimateFlightAltitude } from './altitude';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './flightTrack';
-import type { ContinuousTerrainRelief, WindApproachPrediction } from './aerialPhysics';
-import type { CorridorGeodataResult } from './geoDataLoader';
+import {
+  computeContinuousTerrainRelief,
+  findTerrainOccludedPoiIds,
+  predictWindDrivenApproachGlobal,
+  type ContinuousTerrainRelief,
+  type WindApproachPrediction,
+} from './aerialPhysics';
+import { queryCorridorGeodata, type CorridorGeodataResult } from './geoDataLoader';
 import { computeMaxVisibleDistanceMiles, haversineMiles } from './routePlanner';
 import {
   computeRouteSunGlare,
   computeSunElevationDeg,
   evaluatePoiVisibility,
+  fetchRouteWeather,
   getCrossingTimestampMs,
   type RouteWeatherReport,
 } from './visibility';
-import type { AuroraForecast } from './liveTelemetry';
+import { fetchAirportMetar, type AuroraForecast } from './liveTelemetry';
 import { BAD_AERIAL_IMAGE_RX, cleanAerialDisplayTitle } from './aerialCuration';
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php';
@@ -443,11 +450,15 @@ export async function discoverLiveCorridorPois(
  * Merges curated/existing POIs with live-discovered Wikipedia landmarks,
  * deduplicating by proximity & name similarity and preserving chronological order.
  */
-export function mergeLivePois(existingPois: ScenicPOI[], livePois: ScenicPOI[]): ScenicPOI[] {
-  if (livePois.length === 0) return existingPois;
-
-  // Drop generic placeholder mid-route crossing when we have real live landmarks
-  const base = existingPois.filter((p) => !p.id.startsWith('poi-enroute-mid-'));
+export function mergeLivePois(
+  existingPois: ScenicPOI[],
+  livePois: ScenicPOI[],
+  durationMinutes?: number
+): ScenicPOI[] {
+  const base =
+    livePois.length > 0
+      ? existingPois.filter((p) => !p.id.startsWith('poi-enroute-mid-'))
+      : [...existingPois];
   const merged: ScenicPOI[] = [...base];
 
   for (const live of livePois) {
@@ -464,7 +475,17 @@ export function mergeLivePois(existingPois: ScenicPOI[], livePois: ScenicPOI[]):
     }
   }
 
-  return merged.sort((a, b) => a.progressPct - b.progressPct);
+  merged.sort((a, b) => a.progressPct - b.progressPct);
+  if (durationMinutes && durationMinutes > 0) {
+    let prevEta = 0;
+    return merged.map((p) => {
+      const rawEta = Math.max(1, Math.min(durationMinutes, Math.round((p.progressPct / 100) * durationMinutes)));
+      const monotonicEta = Math.max(prevEta, rawEta);
+      prevEta = monotonicEta;
+      return monotonicEta === p.etaMinutes ? p : { ...p, etaMinutes: monotonicEta };
+    });
+  }
+  return merged;
 }
 
 export interface LiveOptimizationContext {
@@ -898,4 +919,130 @@ export function optimizeFlightOverviewLive(
     runwayConfidence: ctx?.windApproach?.confidence ?? flight.aiOverview.runwayConfidence,
     limitedData: ctx?.limitedData ?? flight.aiOverview.limitedData,
   };
+}
+
+export interface UnifiedFlightScoreResult {
+  pois: ScenicPOI[];
+  aiOverview: RouteOverview;
+  weather: RouteWeatherReport;
+  windApproach: WindApproachPrediction | null;
+}
+
+const unifiedScoreCache = new Map<string, UnifiedFlightScoreResult>();
+const unifiedScoreInflight = new Map<string, Promise<UnifiedFlightScoreResult>>();
+
+export function getUnifiedRouteScoreKey(flight: FlightRecord, isOffline: boolean): string {
+  const timeBucket = (flight.departureTimeISO || '').slice(0, 16);
+  return `${flight.origin.iata}-${flight.destination.iata}-${timeBucket}-${isOffline ? 'off' : 'on'}`;
+}
+
+/**
+ * Single Source of Truth for Window Seat scoring used identically by BOTH Explore Routes (SearchFlightSheet)
+ * and Opened Flights (App / FlightDetailSheet) so Left/Right ratings, Best Side, sight count, and timeline POIs
+ * always match 1:1 with zero post-open jumps or side flips.
+ */
+export async function scoreFlightUnified(
+  flight: FlightRecord,
+  isOffline: boolean,
+  auroraForecast: AuroraForecast | null = null,
+  forceRefresh = false
+): Promise<UnifiedFlightScoreResult> {
+  const key = getUnifiedRouteScoreKey(flight, isOffline);
+  if (!forceRefresh) {
+    const cached = unifiedScoreCache.get(key);
+    if (cached) return cached;
+    const inflight = unifiedScoreInflight.get(key);
+    if (inflight) return inflight;
+  }
+
+  const run = (async (): Promise<UnifiedFlightScoreResult> => {
+    const shouldDiscoverWiki =
+      !isOffline &&
+      (flight.isRoutePreview ||
+        flight.pois.length < 6 ||
+        flight.pois.some((p) => p.id.startsWith('poi-enroute-mid-')));
+
+    const [weather, liveWikiPois, destMetar, corridorGeo, terrainRelief] = await Promise.all([
+      fetchRouteWeather(flight, isOffline),
+      shouldDiscoverWiki ? discoverLiveCorridorPois(flight, isOffline) : Promise.resolve([]),
+      fetchAirportMetar(
+        flight.destination.iata,
+        flight.destination.lat,
+        flight.destination.lon,
+        30,
+        16093,
+        isOffline
+      ),
+      queryCorridorGeodata(flight).catch(() => null),
+      computeContinuousTerrainRelief(flight, isOffline).catch(() => null),
+    ]);
+
+    const windApproach = await predictWindDrivenApproachGlobal(
+      flight,
+      destMetar.windDirDeg,
+      destMetar.windSpeedKt,
+      isOffline ? 'offline' : destMetar.source
+    ).catch(() => null);
+
+    const geodataPois = corridorGeo?.landmarks ?? [];
+    let mergedPois = mergeLivePois(
+      flight.pois,
+      [...geodataPois, ...liveWikiPois],
+      flight.durationMinutes
+    );
+
+    if (!isOffline) {
+      const occludedIds = await findTerrainOccludedPoiIds(flight, mergedPois, isOffline).catch(
+        () => new Set<string>()
+      );
+      if (occludedIds.size > 0) {
+        const filtered = mergedPois.filter((p) => !occludedIds.has(p.id));
+        if (filtered.length >= 2) {
+          mergedPois = filtered;
+        }
+      }
+    }
+
+    if (windApproach?.didFlipFromDefault) {
+      mergedPois = mergedPois.map((p) =>
+        p.progressPct >= 86
+          ? {
+              ...p,
+              side: windApproach.preferredArrivalSide,
+            }
+          : p
+      );
+    }
+
+    const limitedData =
+      weather.origin.source === 'offline-fallback' ||
+      (isOffline && destMetar.source === 'open-meteo-fallback');
+
+    const aiOverview = optimizeFlightOverviewLive(flight, mergedPois, weather, auroraForecast, {
+      geodata: corridorGeo,
+      relief: terrainRelief,
+      windApproach,
+      limitedData,
+    });
+
+    const result: UnifiedFlightScoreResult = {
+      pois: mergedPois,
+      aiOverview,
+      weather,
+      windApproach,
+    };
+    unifiedScoreCache.set(key, result);
+    if (unifiedScoreCache.size > 40) {
+      const oldestKey = unifiedScoreCache.keys().next().value;
+      if (oldestKey) unifiedScoreCache.delete(oldestKey);
+    }
+    return result;
+  })();
+
+  unifiedScoreInflight.set(key, run);
+  try {
+    return await run;
+  } finally {
+    unifiedScoreInflight.delete(key);
+  }
 }

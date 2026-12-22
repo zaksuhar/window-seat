@@ -72,7 +72,6 @@ import { getPoiGoogleSearchUrl } from './utils/poiSearch';
 import {
   buildOfflineFallbackWeather,
   evaluatePoiVisibility,
-  fetchRouteWeather,
   type PoiVisibilityEvaluation,
   type RouteWeatherReport,
 } from './utils/visibility';
@@ -101,18 +100,9 @@ import {
   type TrajectoryPoint,
 } from './utils/liveTrackEngine';
 import { buildRouteGuideFlight } from './utils/routePlanner';
-import {
-  discoverLiveCorridorPois,
-  mergeLivePois,
-  optimizeFlightOverviewLive,
-} from './utils/liveRouteIntelligence';
-import {
-  computeContinuousTerrainRelief,
-  findTerrainOccludedPoiIds,
-  predictWindDrivenApproachGlobal,
-  type WindApproachPrediction,
-} from './utils/aerialPhysics';
-import { loadGlobalAirports, queryCorridorGeodata } from './utils/geoDataLoader';
+import { scoreFlightUnified } from './utils/liveRouteIntelligence';
+import { type WindApproachPrediction } from './utils/aerialPhysics';
+import { loadGlobalAirports } from './utils/geoDataLoader';
 import { WindowSeatLogo } from './components/WindowSeatLogo';
 import type { Camera3DMode, ExploreMapPoi } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
@@ -468,114 +458,37 @@ export default function App() {
     if (!activeFlight) return;
     let cancelled = false;
     const flightSnapshot = activeFlight;
-    const needsOptimization =
-      !effectivelyOffline && !liveOptimizedFlightsRef.current.has(flightSnapshot.id);
+    const needsOptimization = !liveOptimizedFlightsRef.current.has(flightSnapshot.id);
     const optStartMs = Date.now();
     let capPulseTimer: number | undefined;
     if (needsOptimization) {
       setOptimizingFlightId(flightSnapshot.id);
-      // Hard-cap visual pill pulse at 0.3s max so ratings feel snappy and instantaneous
+      // Hard-cap visual pill pulse at <= 0.3s max so ratings feel snappy and instantaneous
       capPulseTimer = window.setTimeout(() => {
         setOptimizingFlightId((curr) => (curr === flightSnapshot.id ? null : curr));
       }, 280);
     }
 
-    const shouldDiscoverWiki =
-      needsOptimization &&
-      (flightSnapshot.isRoutePreview ||
-        flightSnapshot.pois.length < 6 ||
-        flightSnapshot.pois.some((p) => p.id.startsWith('poi-enroute-mid-')));
-
-    Promise.all([
-      fetchRouteWeather(flightSnapshot, effectivelyOffline),
-      shouldDiscoverWiki
-        ? discoverLiveCorridorPois(flightSnapshot, effectivelyOffline)
-        : Promise.resolve([]),
-      fetchAirportMetar(
-        flightSnapshot.destination.iata,
-        flightSnapshot.destination.lat,
-        flightSnapshot.destination.lon,
-        30,
-        16093,
-        effectivelyOffline
-      ),
-      queryCorridorGeodata(flightSnapshot).catch(() => null),
-      computeContinuousTerrainRelief(flightSnapshot, effectivelyOffline).catch(() => null),
-    ]).then(async ([report, liveWikiPois, destMetar, corridorGeo, terrainRelief]) => {
+    scoreFlightUnified(flightSnapshot, effectivelyOffline, auroraForecast).then(async (scored) => {
       if (cancelled) return;
       setRouteWeatherByFlight((prev) => ({
         ...prev,
-        [flightSnapshot.id]: report,
+        [flightSnapshot.id]: scored.weather,
       }));
-
-      const windPred = await predictWindDrivenApproachGlobal(
-        flightSnapshot,
-        destMetar.windDirDeg,
-        destMetar.windSpeedKt,
-        effectivelyOffline ? 'offline' : destMetar.source
-      ).catch(() => null);
-      if (cancelled) return;
       setWindApproachByFlight((prev) => ({
         ...prev,
-        [flightSnapshot.id]: windPred,
+        [flightSnapshot.id]: scored.windApproach,
       }));
 
-      if (effectivelyOffline || liveOptimizedFlightsRef.current.has(flightSnapshot.id)) {
+      if (!needsOptimization) {
         setOptimizingFlightId((curr) => (curr === flightSnapshot.id ? null : curr));
         return;
       }
       liveOptimizedFlightsRef.current.add(flightSnapshot.id);
 
-      // Merge high-fame global Wikidata/curated landmarks & stadiums + Wikipedia discoveries
-      const geodataPois = corridorGeo?.landmarks ?? [];
-      let mergedPois = mergeLivePois(flightSnapshot.pois, [...geodataPois, ...liveWikiPois]);
-
-      // True Terrain-Ridge Line-of-Sight Raycasting (Open-Meteo Elevation API)
-      const occludedIds = await findTerrainOccludedPoiIds(
-        flightSnapshot,
-        mergedPois,
-        effectivelyOffline
-      );
-      if (cancelled) return;
-      if (occludedIds.size > 0) {
-        const filtered = mergedPois.filter((p) => !occludedIds.has(p.id));
-        if (filtered.length >= 2) {
-          mergedPois = filtered;
-        }
-      }
-
-      // Live Wind-Driven Approach Side Flipping (e.g., HNL Kona winds flipping Diamond Head L/R)
-      if (windPred?.didFlipFromDefault) {
-        mergedPois = mergedPois.map((p) =>
-          p.progressPct >= 86
-            ? {
-                ...p,
-                side: windPred.preferredArrivalSide,
-              }
-            : p
-        );
-      }
-
-      const limitedData =
-        report.origin.source === 'offline-fallback' ||
-        (effectivelyOffline && destMetar.source === 'open-meteo-fallback');
-
-      const liveOverview = optimizeFlightOverviewLive(
-        flightSnapshot,
-        mergedPois,
-        report,
-        auroraForecast,
-        {
-          geodata: corridorGeo,
-          relief: terrainRelief,
-          windApproach: windPred,
-          limitedData,
-        }
-      );
-
       const elapsedOpt = Date.now() - optStartMs;
-      if (elapsedOpt < 220) {
-        await new Promise((r) => window.setTimeout(r, 220 - elapsedOpt));
+      if (elapsedOpt < 180) {
+        await new Promise((r) => window.setTimeout(r, 180 - elapsedOpt));
         if (cancelled) return;
       }
 
@@ -587,8 +500,8 @@ export default function App() {
           if (f.id !== flightSnapshot.id) return f;
           const enriched: FlightRecord = {
             ...f,
-            pois: mergedPois,
-            aiOverview: liveOverview,
+            pois: scored.pois,
+            aiOverview: scored.aiOverview,
           };
           cacheFlightRouteOffline(enriched);
           return enriched;
@@ -1402,46 +1315,43 @@ export default function App() {
 
   const handleRefreshAI = async () => {
     if (!activeFlight) return;
-    const [freshWeather, freshAurora, liveTelemetry, liveWikiPois] = await Promise.all([
-      fetchRouteWeather(activeFlight, effectivelyOffline),
+    const [freshAurora, liveTelemetry] = await Promise.all([
       fetchNoaaAuroraForecast(effectivelyOffline),
       activeFlight.flightNumber
         ? fetchLiveFlightTelemetry(activeFlight.flightNumber, effectivelyOffline)
         : Promise.resolve(null),
-      discoverLiveCorridorPois(activeFlight, effectivelyOffline),
     ]);
+    setAuroraForecast(freshAurora);
+
+    const scored = await scoreFlightUnified(activeFlight, effectivelyOffline, freshAurora, true);
 
     setRouteWeatherByFlight((prev) => ({
       ...prev,
-      [activeFlight.id]: freshWeather,
+      [activeFlight.id]: scored.weather,
     }));
-    setAuroraForecast(freshAurora);
-
-    const mergedPois = mergeLivePois(activeFlight.pois, liveWikiPois);
-    const nextOverview = optimizeFlightOverviewLive(
-      activeFlight,
-      mergedPois,
-      freshWeather,
-      freshAurora
-    );
+    setWindApproachByFlight((prev) => ({
+      ...prev,
+      [activeFlight.id]: scored.windApproach,
+    }));
 
     setFlights((prev) =>
       prev.map((f) => {
         if (f.id !== activeFlight.id) return f;
         const enriched: FlightRecord = {
           ...f,
-          pois: mergedPois,
+          pois: scored.pois,
           status: liveTelemetry?.isAirborne ? 'In Flight' : f.status,
           cruiseAltitudeFt:
             liveTelemetry?.isAirborne && liveTelemetry.altitudeFt > 1000
               ? Math.max(f.cruiseAltitudeFt, liveTelemetry.altitudeFt)
               : f.cruiseAltitudeFt,
-          aiOverview: nextOverview,
+          aiOverview: scored.aiOverview,
         };
         cacheFlightRouteOffline(enriched);
         return enriched;
       })
     );
+    setRatingFlashNonce((n) => n + 1);
   };
 
   const handleLogPreviewFlight = () => {

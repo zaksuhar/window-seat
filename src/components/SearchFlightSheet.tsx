@@ -23,13 +23,11 @@ import {
 import type { AirportInfo, FlightRecord } from '../types/flight';
 import { findAirport, searchAirports } from '../data/airports';
 import { buildRouteGuideFlight } from '../utils/routePlanner';
-import { mergeLivePois, optimizeFlightOverviewLive } from '../utils/liveRouteIntelligence';
-import { queryCorridorGeodata } from '../utils/geoDataLoader';
+import { optimizeFlightOverviewLive, scoreFlightUnified } from '../utils/liveRouteIntelligence';
 import { fetchLiveFlightTelemetry } from '../utils/liveTelemetry';
 import {
   buildOfflineFallbackWeather,
   computeRouteSunGlare,
-  fetchRouteWeather,
   getGroundViewConfidence,
 } from '../utils/visibility';
 import type { DockDetent } from './FlightDetailSheet';
@@ -287,8 +285,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [isScoringPreview, setIsScoringPreview] = useState<boolean>(false);
   const [previewFlashNonce, setPreviewFlashNonce] = useState<number>(0);
 
-  // Enrich Search Preview with the exact same local global geodata + live cached weather
-  // and unified optimizeFlightOverviewLive() engine so Explore Routes & Opened Flight ALWAYS match 1:1!
+  // Run the exact same scoreFlightUnified() pipeline used by App.tsx so Explore Routes & Opened Flight
+  // ALWAYS share the exact same cached POIs, weather, runway wind, terrain relief, and Left/Right ratings 1:1!
   useEffect(() => {
     if (!baseInstantPreview) {
       setEnrichedPreview(null);
@@ -302,28 +300,15 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       if (!cancelled) setIsScoringPreview(false);
     }, 280);
 
-    Promise.all([
-      queryCorridorGeodata(snap.flight).catch(() => null),
-      fetchRouteWeather(snap.flight, isOffline).catch(() => snap.weather),
-    ])
-      .then(([geodata, liveWeather]) => {
+    scoreFlightUnified(snap.flight, isOffline, null)
+      .then((scored) => {
         if (cancelled) return;
-        const mergedPois = geodata
-          ? mergeLivePois(snap.flight.pois, geodata.landmarks ?? [])
-          : snap.flight.pois;
-        const unifiedOverview = optimizeFlightOverviewLive(
-          snap.flight,
-          mergedPois,
-          liveWeather,
-          null,
-          geodata ? { geodata } : undefined
-        );
         setEnrichedPreview({
           key: snap.key,
           flight: {
             ...snap.flight,
-            pois: mergedPois,
-            aiOverview: unifiedOverview,
+            pois: scored.pois,
+            aiOverview: scored.aiOverview,
           },
         });
         window.clearTimeout(pulseCapTimer);
@@ -386,38 +371,20 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     bookingCode?: string;
   }) => {
     let flight = buildRouteGuideFlight(params);
-    // Reuse exact previewed flight scoring when route matches, or run the exact same geodata + live weather + rating engine
-    const matchKey = `${flight.origin.iata}-${flight.destination.iata}-${params.departureDate || ''}-${params.departureTime || ''}`;
-    if (enrichedPreview && enrichedPreview.key === matchKey && !params.flightNumber) {
+    // Run the exact same scoreFlightUnified() cache as Search Preview & App.tsx so scores match 100% 1:1
+    try {
+      const scored = await scoreFlightUnified(flight, isOffline, null);
       flight = {
         ...flight,
-        pois: enrichedPreview.flight.pois,
-        aiOverview: enrichedPreview.flight.aiOverview,
+        pois: scored.pois,
+        aiOverview: scored.aiOverview,
       };
-    } else {
-      try {
-        const [geodata, liveWeather] = await Promise.all([
-          queryCorridorGeodata(flight).catch(() => null),
-          fetchRouteWeather(flight, isOffline).catch(() => buildOfflineFallbackWeather(flight)),
-        ]);
-        const mergedPois = geodata
-          ? mergeLivePois(flight.pois, geodata.landmarks ?? [])
-          : flight.pois;
-        const unifiedOverview = optimizeFlightOverviewLive(
-          flight,
-          mergedPois,
-          liveWeather,
-          null,
-          geodata ? { geodata } : undefined
-        );
-        flight = { ...flight, pois: mergedPois, aiOverview: unifiedOverview };
-      } catch {
-        const weather = buildOfflineFallbackWeather(flight);
-        flight = {
-          ...flight,
-          aiOverview: optimizeFlightOverviewLive(flight, flight.pois, weather, null),
-        };
-      }
+    } catch {
+      const weather = buildOfflineFallbackWeather(flight);
+      flight = {
+        ...flight,
+        aiOverview: optimizeFlightOverviewLive(flight, flight.pois, weather, null),
+      };
     }
     const trimmedNo = (params.flightNumber || '').trim().toUpperCase();
 

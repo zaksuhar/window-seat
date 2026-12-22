@@ -686,6 +686,63 @@ function pointToGreatCircleSide(
   };
 }
 
+/**
+ * Exact downtown / skyline reference coordinates for major aviation hubs so departure & arrival
+ * window sides are computed via true spherical cross-track geometry (never hardcoded guesses!).
+ */
+const HUB_DOWNTOWN_COORDS: Record<string, { lat: number; lon: number; landmarkLabel?: string }> = {
+  JFK: { lat: 40.7484, lon: -73.9857, landmarkLabel: 'Jamaica Bay, Verrazzano Bridge & Manhattan Skyline' },
+  LGA: { lat: 40.7549, lon: -73.9840, landmarkLabel: 'Midtown Manhattan & Hudson River Skyline' },
+  EWR: { lat: 40.7128, lon: -74.0060, landmarkLabel: 'Statue of Liberty & Lower Manhattan Skyline' },
+  MKE: { lat: 43.0389, lon: -87.8980, landmarkLabel: 'Milwaukee Lakefront & Hoan Bridge' },
+  ORD: { lat: 41.8781, lon: -87.6298, landmarkLabel: 'Chicago Loop Skyline & Lake Michigan' },
+  MDW: { lat: 41.8781, lon: -87.6298, landmarkLabel: 'Chicago Loop Skyline & Lake Michigan' },
+  SFO: { lat: 37.7897, lon: -122.4014, landmarkLabel: 'San Francisco Bay, Golden Gate & Skyline' },
+  LAX: { lat: 34.0522, lon: -118.2437, landmarkLabel: 'Santa Monica Bay, Hollywood Hills & LA Basin' },
+  SEA: { lat: 47.6062, lon: -122.3321, landmarkLabel: 'Puget Sound, Elliott Bay & Seattle Skyline' },
+  HNL: { lat: 21.2619, lon: -157.8059, landmarkLabel: 'Waikīkī Coastline & Diamond Head Crater' },
+  OGG: { lat: 20.7097, lon: -156.2533, landmarkLabel: 'Haleakalā Slopes & Maui North Shore' },
+  KOA: { lat: 19.8207, lon: -155.4681, landmarkLabel: 'Kona Lava Flows & Kohala Coastline' },
+  ITO: { lat: 19.7297, lon: -155.0900, landmarkLabel: 'Hilo Bay, Rainbow Falls & Mauna Kea Slopes' },
+  LIH: { lat: 22.0964, lon: -159.5261, landmarkLabel: 'Nā Pali Ridges & Kauaʻi Emerald Coast' },
+  MIA: { lat: 25.7825, lon: -80.1304, landmarkLabel: 'Biscayne Bay, South Beach & Miami Skyline' },
+  BOS: { lat: 42.3601, lon: -71.0589, landmarkLabel: 'Boston Harbor Islands & Back Bay Skyline' },
+  DCA: { lat: 38.8893, lon: -77.0502, landmarkLabel: 'Potomac River, National Mall & Monuments' },
+  DEN: { lat: 39.7392, lon: -104.9903, landmarkLabel: 'Front Range Foothills & Denver Skyline' },
+  SLC: { lat: 40.7608, lon: -111.8910, landmarkLabel: 'Wasatch Mountain Wall & Great Salt Lake' },
+  SAN: { lat: 32.7157, lon: -117.1611, landmarkLabel: 'Coronado Bridge, San Diego Bay & Pacific Surf' },
+  LAS: { lat: 36.1147, lon: -115.1728, landmarkLabel: 'Las Vegas Strip & Red Rock Canyon Rim' },
+  ANC: { lat: 61.2181, lon: -149.9003, landmarkLabel: 'Cook Inlet, Chugach Peaks & Turnagain Arm' },
+  YVR: { lat: 49.2827, lon: -123.1207, landmarkLabel: 'Stanley Park, Burrard Inlet & North Shore Peaks' },
+  YYZ: { lat: 43.6426, lon: -79.3871, landmarkLabel: 'CN Tower, Toronto Skyline & Lake Ontario' },
+  LHR: { lat: 51.5074, lon: -0.1278, landmarkLabel: 'River Thames, Windsor Castle & Central London' },
+  CDG: { lat: 48.8584, lon: 2.2945, landmarkLabel: 'Seine Valley, Eiffel Tower & Paris Skyline' },
+  AMS: { lat: 52.3676, lon: 4.9041, landmarkLabel: 'North Sea Coast, Polders & Amsterdam Canals' },
+  ZRH: { lat: 47.3769, lon: 8.5417, landmarkLabel: 'Lake Zurich & Snow-Capped Swiss Alps' },
+  KEF: { lat: 64.1466, lon: -21.9426, landmarkLabel: 'Reykjanes Lava Fields & Faxaflói Bay' },
+  BOO: { lat: 67.2804, lon: 14.4049, landmarkLabel: 'Bodø Harbor & Saltfjorden Coastline' },
+  SVJ: { lat: 68.2342, lon: 14.5683, landmarkLabel: 'Svolvær Harbor & Lofoten Granite Peaks' },
+  HND: { lat: 35.6762, lon: 139.6503, landmarkLabel: 'Tokyo Bay, Rainbow Bridge & Mount Fuji Horizon' },
+  NRT: { lat: 35.6762, lon: 139.6503, landmarkLabel: 'Bōsō Coastline & Tokyo Bay Approach' },
+  SYD: { lat: -33.8568, lon: 151.2153, landmarkLabel: 'Sydney Harbour Bridge, Opera House & Botany Bay' },
+  AKL: { lat: -36.8485, lon: 174.7633, landmarkLabel: 'Manukau Harbour, Rangitoto Cone & Auckland Skyline' },
+  ZQN: { lat: -45.0312, lon: 168.6626, landmarkLabel: 'The Remarkables & Lake Wakatipu Alpine Basin' },
+};
+
+/** Computes true spherical LEFT / RIGHT window side for a hub's downtown/landmark along flight bearing. */
+function computeHubLandmarkSide(
+  airport: AirportInfo,
+  flightBearingDeg: number,
+  fallbackSide: 'LEFT' | 'RIGHT'
+): 'LEFT' | 'RIGHT' {
+  const hub = HUB_DOWNTOWN_COORDS[airport.iata];
+  if (!hub) return fallbackSide;
+  const toCityBearing = initialBearingDeg(airport.lat, airport.lon, hub.lat, hub.lon);
+  let rel = ((toCityBearing - flightBearingDeg + 540) % 360) - 180;
+  if (rel < -180) rel += 360;
+  return rel >= 0 ? 'RIGHT' : 'LEFT';
+}
+
 function describeDepartureView(origin: AirportInfo, dest: AirportInfo, bearingDeg: number): {
   name: string;
   category: ScenicPOI['category'];
@@ -694,25 +751,49 @@ function describeDepartureView(origin: AirportInfo, dest: AirportInfo, bearingDe
   summary: string;
   photographyTip: string;
 } {
-  if (['LGA', 'JFK', 'EWR'].includes(origin.iata)) {
-    const westbound = bearingDeg > 210 && bearingDeg < 340;
+  if (origin.iata === 'JFK') {
+    const side = computeHubLandmarkSide(origin, bearingDeg, 'RIGHT');
     return {
-      name: `${origin.city} Skyline & Harbor Climb-Out`,
+      name: 'Jamaica Bay, Verrazzano Bridge & NYC Skyline',
       category: 'Skyline',
-      side: westbound ? 'LEFT' : 'RIGHT',
+      side,
       litAtNight: true,
-      summary: `Climbing out of ${origin.name} brings Manhattan’s skyline, the Hudson River, and harbor bridges into clear view.`,
-      photographyTip: 'Look out early just after takeoff turns before entering higher clouds.',
+      summary: `Climbing out of JFK sweeps over Jamaica Bay and Rockaway Peninsula, framing New York Harbor, the Verrazzano-Narrows Bridge, and Lower Manhattan off the ${side.toLowerCase()} wing.`,
+      photographyTip: 'Sit ahead of the wing right after liftoff — initial turns reveal the full skyline before cruise clouds.',
     };
   }
-  if (['HNL', 'OGG', 'KOA', 'ITO'].includes(origin.iata)) {
+  if (origin.iata === 'LGA') {
+    const side = computeHubLandmarkSide(origin, bearingDeg, 'LEFT');
     return {
-      name: `${origin.city} Coastline & Volcanic Ridges`,
+      name: 'Midtown Manhattan & Hudson River Climb-Out',
+      category: 'Skyline',
+      side,
+      litAtNight: true,
+      summary: `Departing LaGuardia quickly puts Central Park, Midtown’s skyscraper spine, and the Hudson River bridges in sharp relief off the ${side.toLowerCase()} window.`,
+      photographyTip: 'Keep your camera ready within 90 seconds of wheels-up while banking past Manhattan.',
+    };
+  }
+  if (origin.iata === 'EWR') {
+    const side = computeHubLandmarkSide(origin, bearingDeg, 'LEFT');
+    return {
+      name: 'New York Harbor & Lower Manhattan Climb-Out',
+      category: 'Skyline',
+      side,
+      litAtNight: true,
+      summary: `Climbing off Newark frames Newark Bay, the Statue of Liberty, and Lower Manhattan’s tower cluster across the Hudson off the ${side.toLowerCase()} side.`,
+      photographyTip: 'Look out immediately after initial climb turns before crossing above coastal haze.',
+    };
+  }
+  if (['HNL', 'OGG', 'KOA', 'ITO', 'LIH'].includes(origin.iata)) {
+    const side = computeHubLandmarkSide(origin, bearingDeg, bearingDeg < 180 ? 'RIGHT' : 'LEFT');
+    const hubLabel = HUB_DOWNTOWN_COORDS[origin.iata]?.landmarkLabel ?? `${origin.city} Coastline & Volcanic Ridges`;
+    return {
+      name: hubLabel,
       category: 'Coastline',
-      side: bearingDeg < 180 ? 'RIGHT' : 'LEFT',
+      side,
       litAtNight: false,
-      summary: `Departing ${origin.city} reveals turquoise reef shelves, volcanic headlands, and white surf below the wing.`,
-      photographyTip: 'Keep your lens close to the window glass to minimize glare off the water.',
+      summary: `Departing ${origin.city} reveals bright turquoise reef shelves, volcanic headlands, and white surf breaking below the ${side.toLowerCase()} wing.`,
+      photographyTip: 'Cup your lens close to the window glass to cut reflections off the sunlit ocean.',
     };
   }
   const coastalCities = [
@@ -731,13 +812,15 @@ function describeDepartureView(origin: AirportInfo, dest: AirportInfo, bearingDe
     'Honolulu',
   ];
   const isCoastal = coastalCities.includes(origin.city);
+  const side = computeHubLandmarkSide(origin, bearingDeg, bearingDeg >= 180 ? 'LEFT' : 'RIGHT');
+  const hubLabel = HUB_DOWNTOWN_COORDS[origin.iata]?.landmarkLabel;
   return {
-    name: isCoastal ? `${origin.city} Waterfront & Bay Climb-Out` : `${origin.city} Metro Climb-Out`,
+    name: hubLabel ?? (isCoastal ? `${origin.city} Waterfront & Bay Climb-Out` : `${origin.city} Skyline Climb-Out`),
     category: isCoastal ? 'Coastline' : 'Skyline',
-    side: bearingDeg >= 180 ? 'LEFT' : 'RIGHT',
-    litAtNight: !isCoastal,
-    summary: `Initial climb above ${origin.city} (${origin.iata}) opens views over downtown neighborhoods and the surrounding ${isCoastal ? 'harbor and coastline' : 'river and road network'} heading toward ${dest.city}.`,
-    photographyTip: 'Best seen in the first 8 minutes after wheels-up while climbing through lower altitudes.',
+    side,
+    litAtNight: !isCoastal || ['San Francisco', 'Seattle', 'Miami', 'Boston', 'Sydney', 'San Diego'].includes(origin.city),
+    summary: `Initial climb above ${origin.city} (${origin.iata}) opens clear low-altitude views over downtown and the surrounding ${isCoastal ? 'harbor and coastline' : 'river and metro grid'} off the ${side.toLowerCase()} wing.`,
+    photographyTip: 'Best framed in the first 6 minutes after wheels-up while climbing below 14,000 ft.',
   };
 }
 
@@ -749,41 +832,52 @@ function describeArrivalView(origin: AirportInfo, dest: AirportInfo, bearingDeg:
   summary: string;
   photographyTip: string;
 } {
+  // Approach bearing near destination (slightly adjusted for great-circle curvature)
+  const arrivalHeading = initialBearingDeg(
+    slerpGreatCirclePoint([origin.lon, origin.lat], [dest.lon, dest.lat], 0.92)[1],
+    slerpGreatCirclePoint([origin.lon, origin.lat], [dest.lon, dest.lat], 0.92)[0],
+    dest.lat,
+    dest.lon
+  );
   if (dest.iata === 'MKE') {
+    const side = computeHubLandmarkSide(dest, arrivalHeading, 'RIGHT');
     return {
       name: 'Milwaukee Lakefront & Hoan Bridge Approach',
       category: 'Coastline',
-      side: 'RIGHT',
+      side,
       litAtNight: true,
-      summary: `Approaching ${dest.city} from across Lake Michigan highlights downtown towers, the harbor breakwater, and the Hoan Bridge before touchdown.`,
-      photographyTip: 'Sit forward of the wing on final descent for clear lakefront and bridge angles.',
+      summary: `Descending into Milwaukee sweeps past Lake Michigan’s shoreline, the Art Museum wings, downtown towers, and the Hoan Bridge off the ${side.toLowerCase()} window.`,
+      photographyTip: 'Sit ahead of the wing on final descent for crisp lakefront and bridge perspectives.',
     };
   }
   if (dest.iata === 'LGA') {
+    const side = computeHubLandmarkSide(dest, arrivalHeading, bearingDeg < 180 ? 'LEFT' : 'RIGHT');
     return {
-      name: 'Citi Field, Arthur Ashe Stadium & Midtown Approach',
-      category: 'Monument',
-      side: bearingDeg < 180 ? 'LEFT' : 'RIGHT',
+      name: 'Midtown Manhattan, Citi Field & Flushing Meadows Approach',
+      category: 'Skyline',
+      side,
       litAtNight: true,
-      summary: `Descending into LaGuardia sweeps right past Midtown Manhattan, Flushing Meadows’ Unisphere, Arthur Ashe Stadium, and Citi Field seconds before touchdown.`,
-      photographyTip: 'Have your phone ready below 3,000 ft — the stadium roofs and East River bridges fill the window.',
+      summary: `Descending into LaGuardia sweeps past Midtown Manhattan, the East River bridges, Arthur Ashe Stadium, and Citi Field seconds before touchdown.`,
+      photographyTip: 'Have your camera ready below 3,500 ft — the stadium roofs and skyline fill the frame.',
     };
   }
   if (dest.iata === 'JFK') {
+    const side = computeHubLandmarkSide(dest, arrivalHeading, bearingDeg < 180 ? 'LEFT' : 'RIGHT');
     return {
       name: 'South Shore Coastline, Rockaway & NYC Skyline',
       category: 'Coastline',
-      side: bearingDeg < 180 ? 'LEFT' : 'RIGHT',
+      side,
       litAtNight: true,
       summary: `Approaching JFK traces Long Island’s barrier beaches, Jamaica Bay wildlife refuge, and the distant Manhattan skyline across New York Harbor.`,
       photographyTip: 'Watch for bright Atlantic surf lines along Jones Beach and Rockaway before turning final.',
     };
   }
   if (dest.iata === 'EWR') {
+    const side = computeHubLandmarkSide(dest, arrivalHeading, bearingDeg < 180 ? 'LEFT' : 'RIGHT');
     return {
       name: 'Statue of Liberty & Lower Manhattan Approach',
       category: 'Skyline',
-      side: bearingDeg < 180 ? 'LEFT' : 'RIGHT',
+      side,
       litAtNight: true,
       summary: `Descending into Newark frames New York Harbor, the Statue of Liberty, and Lower Manhattan’s towers right across the Hudson.`,
       photographyTip: 'Keep your camera ready for final runway alignment turns below 6,000 ft.',
@@ -791,12 +885,14 @@ function describeArrivalView(origin: AirportInfo, dest: AirportInfo, bearingDeg:
   }
   const lakeOrCoastal = ['Chicago', 'San Francisco', 'Seattle', 'Boston', 'Miami', 'Honolulu', 'Toronto', 'Tokyo', 'Sydney', 'San Diego'];
   const waterApproach = lakeOrCoastal.includes(dest.city);
+  const side = computeHubLandmarkSide(dest, arrivalHeading, bearingDeg >= 180 ? 'RIGHT' : 'LEFT');
+  const hubLabel = HUB_DOWNTOWN_COORDS[dest.iata]?.landmarkLabel;
   return {
-    name: waterApproach ? `${dest.city} Shoreline & City Approach` : `${dest.city} Basin & Final Approach`,
+    name: hubLabel ?? (waterApproach ? `${dest.city} Shoreline & City Approach` : `${dest.city} Skyline & Final Approach`),
     category: waterApproach ? 'Coastline' : 'Skyline',
-    side: bearingDeg >= 180 ? 'RIGHT' : 'LEFT',
-    litAtNight: !waterApproach || ['Chicago', 'Honolulu', 'Tokyo', 'Boston', 'Toronto'].includes(dest.city),
-    summary: `Descending toward ${dest.city} (${dest.iata}) from ${origin.city} reveals ${waterApproach ? 'shoreline bays, harbors, and' : 'regional landmarks and'} downtown landmarks before final landing.`,
+    side,
+    litAtNight: true,
+    summary: `Descending into ${dest.city} (${dest.iata}) reveals ${waterApproach ? 'harbors, shorelines, and' : 'regional ridgelines and'} downtown landmarks off the ${side.toLowerCase()} window before touchdown.`,
     photographyTip: 'Views sharpen below 12,000 ft during the final 10 minutes before landing.',
   };
 }

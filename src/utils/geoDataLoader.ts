@@ -485,6 +485,41 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
       seenLabels.add(lm.label);
 
       const etaMinutes = Math.max(2, Math.round((flight.durationMinutes * cone.progressPct) / 100));
+      // Skip small urban stadiums/monuments when the aircraft is too high or too far to resolve them clearly
+      const isSmallFootprint =
+        lm.category === 'Monument' ||
+        /\b(stadium|field|arena|park|dome|coliseum|ballpark|circuit)\b/i.test(lm.label);
+      if (isSmallFootprint && (altFt > 16500 || cone.distNm > 11)) {
+        continue;
+      }
+
+      const phasePhrase =
+        cone.progressPct <= 16
+          ? `Climbing out of ${flight.origin.city}`
+          : cone.progressPct >= 84
+          ? `Descending into ${flight.destination.city}`
+          : `Cruising past at ${Math.round(altFt / 1000) * 1000 >= 10000 ? `${Math.round(altFt / 1000)},000 ft` : `${Math.round(altFt / 100) * 100} ft`}`;
+      const sidePhrase =
+        cone.side === 'BOTH' ? 'directly beneath the flight path' : `off the ${cone.side.toLowerCase()} wing`;
+      const isStadium = /\b(stadium|field|arena|dome|ballpark|coliseum)\b/i.test(lm.label);
+      const naturalSummary = isStadium
+        ? `${phasePhrase} reveals the distinctive geometric bowl and glowing footprint of ${lm.label} ${sidePhrase}.`
+        : lm.category === 'Volcano'
+        ? `${phasePhrase} opens sweeping views of ${lm.label}’s volcanic cone and shadowed crater rim ${sidePhrase}.`
+        : lm.category === 'Glacier'
+        ? `${phasePhrase} showcases bright white icefields and braided glacial valleys around ${lm.label} ${sidePhrase}.`
+        : lm.category === 'Mountain'
+        ? `${phasePhrase} frames the jagged alpine ridgelines and relief shadows of ${lm.label} ${sidePhrase}.`
+        : lm.category === 'Canyon'
+        ? `${phasePhrase} exposes the carved gorge walls and dramatic terrain contrast of ${lm.label} ${sidePhrase}.`
+        : lm.category === 'Coastline' || lm.category === 'Island'
+        ? `${phasePhrase} traces the sharp shoreline, coastal waters, and headlands of ${lm.label} ${sidePhrase}.`
+        : lm.category === 'Waterway'
+        ? `${phasePhrase} highlights the winding shoreline and sunlit water contrast of ${lm.label} ${sidePhrase}.`
+        : lm.category === 'Skyline'
+        ? `${phasePhrase} brings the urban grid and high-rise skyline of ${lm.label} cleanly into view ${sidePhrase}.`
+        : `${phasePhrase} frames ${lm.label} clearly ${sidePhrase} with crisp aerial geometry.`;
+
       const poi: ScenicPOI = {
         id: `wd-${lm.wikiTitle.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20)}`,
         name: lm.label,
@@ -497,13 +532,12 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
         visibilityWindowMin: cone.progressPct <= 15 || cone.progressPct >= 85 ? 4 : 6,
         distanceNm: Math.max(2, Math.round(cone.distNm)),
         litAtNight: lm.category === 'Skyline' || lm.category === 'Monument',
-        summary: `${lm.label} passes ${Math.max(2, Math.round(cone.distNm))} nm off the ${
-          cone.side === 'BOTH' ? 'cabin' : `${cone.side.toLowerCase()} wing`
-        } (${lm.fame.toFixed(1)}/10 global prominence).`,
-        photographyTip:
-          lm.category === 'Monument'
-            ? 'Best framed during climb or descent below 18,000 ft — cup lens against glass.'
-            : 'Scan the horizon slightly ahead of abeam for crisp depth and contrast.',
+        summary: naturalSummary,
+        photographyTip: isStadium
+          ? 'Look slightly downward during climb or approach — stadium bowls pop cleanly against city street grids.'
+          : lm.category === 'Mountain' || lm.category === 'Volcano' || lm.category === 'Glacier'
+          ? 'Sit ahead of the wing for unobstructed horizon depth across the peaks.'
+          : 'Scan slightly ahead of abeam with your lens cupped against the glass for crisp contrast.',
         sourceTag: 'Corridor Analysis',
       };
       const rank = lm.fame - (cone.distNm / Math.max(12, capNm)) * 1.6;
