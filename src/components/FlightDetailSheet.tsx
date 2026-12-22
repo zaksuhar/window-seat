@@ -314,7 +314,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
     const rx = new RegExp(`(${escaped.join('|')})`, 'gi');
     const parts = summary.split(rx);
     const colorCls =
-      side === 'LEFT' ? 'text-[#38BDF8] font-medium' : 'text-[#FF9F0A] font-medium';
+      side === 'LEFT'
+        ? 'text-[#38BDF8] font-medium lg:text-white/75 lg:font-normal'
+        : 'text-[#FF9F0A] font-medium lg:text-white/75 lg:font-normal';
     return parts.map((part, idx) =>
       idx % 2 === 1 ? (
         <span key={idx} className={colorCls}>
