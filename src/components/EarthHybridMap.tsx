@@ -610,7 +610,7 @@ function buildHybridStyle(
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 18],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
           'fill-extrusion-vertical-gradient': true,
-          'fill-extrusion-opacity': initialSatellite ? 0.9 : 0.94,
+          'fill-extrusion-opacity': initialSatellite ? 0.82 : 0.92,
         },
       },
       {
@@ -1816,7 +1816,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
               ? ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#475569', 40, '#64748B', 110, '#94A3B8', 220, '#CBD5E1', 380, '#E2E8F0']
               : ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#182536', 45, '#263B56', 120, '#38587E', 240, '#5A84B4']
           );
-          map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', satelliteEnabled ? 0.9 : 0.94);
+          map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', satelliteEnabled ? 0.82 : 0.92);
         }
         if (map.getLayer('terrain-hillshade')) {
           map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
@@ -2418,6 +2418,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const use3D = modeRef.current === '3d' && !terrainUnavailableRef.current;
 
     if (selectedPoiId === '__origin__' || selectedPoiId === '__dest__') {
+      // When Chase playback is actively following the plane on takeoff, let the Chase camera drive smoothly without tug-of-war!
+      if (selectedPoiId === '__origin__' && windowViewSideRef.current === 'CHASE') {
+        return;
+      }
       const apt = selectedPoiId === '__origin__' ? curFlight.origin : curFlight.destination;
       if (use3D) {
         try {
@@ -2462,7 +2466,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           terrainActiveRef.current = false;
         } else {
           urbanFlatTerrainRef.current = false;
-          map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.7 : 2.3 });
+          map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.8 : 2.5 });
           terrainActiveRef.current = true;
         }
         if (map.getLayer('city-3d-buildings')) {
@@ -2479,8 +2483,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const activeCoords = tracksByIdRef.current[curFlight.id] ?? [];
     let targetCenter: [number, number] = [poi.lon, poi.lat];
     let targetBearing = map.getBearing();
-    const targetZoom = isUrban3D ? 15.4 : isCoastal3D ? 14.1 : 13.7;
-    const targetPitch = use3D ? (isUrban3D ? 60 : 64) : 0;
+    const targetZoom = isUrban3D ? 14.5 : isCoastal3D ? 14.1 : 14.0;
+    const targetPitch = use3D ? (isUrban3D ? 62 : 64) : 0;
 
     if (activeCoords.length >= 2) {
       const anchorPct =
@@ -2672,10 +2676,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const camTransitionUntilRef = useRef<number>(0);
 
   // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window
-  // Yields gracefully while a Google Earth 3D POI Pan (selectedPoiId) is active, then seamlessly resumes!
+  // Yields gracefully while a mid-route 3D POI Pan is active, while ALWAYS following on takeoff ('__origin__')!
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !activeFlight || !windowViewSide || selectedPoiId) {
+    const isMidRoutePoiPan = Boolean(
+      selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__'
+    );
+    if (!map || !mapReady || !activeFlight || !windowViewSide || isMidRoutePoiPan) {
       if (!windowViewSide) {
         prevWindowModeRef.current = null;
       }

@@ -935,6 +935,9 @@ export default function App() {
         let reachedEnd = false;
         setFlightProgressPct((prev) => {
           const next = prev + speedPctPerSec * elapsed;
+          if (prev < 1.8 && next >= 1.8 && selectedPoiIdRef.current === '__origin__') {
+            setSelectedPoiId(null);
+          }
           if (next >= 100) {
             reachedEnd = true;
             return 100;
@@ -1125,10 +1128,11 @@ export default function App() {
           setFlightProgressPct(0);
           triggeredPoisRef.current.clear();
         }
-        // Starting at takeoff begins cleanly on stop #1 (Departure Airport) rather than jumping straight to POI 1
+        // Starting at takeoff shows stop #1 (Departure Airport) while Chase camera immediately locks onto & follows the plane!
         if (startPct <= 1.5) {
           setSelectedPoiId('__origin__');
           setWindowViewSide('CHASE');
+          setFocusPlaneTrigger((n) => n + 1);
         } else {
           const nearPoi = activeFlight.pois.find((p) => {
             const aheadPct = p.progressPct - startPct;

@@ -16,24 +16,13 @@ const COMPARISON_ROWS: Array<{
   seatSites: CellState;
 }> = [
   { label: 'Left vs. right scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: 'Curated landmark timeline', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: '3D panned view of sights', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
+  { label: 'Landmark timeline', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: '3D panned sights', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
   { label: 'Shade & sleep scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: 'MCP guidance for agents', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: 'Offline Airplane-Mode guide', windowSeat: 'yes', flighty: 'yes', seatSites: 'no' },
+  { label: 'MCP agent guidance', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Offline flight guide', windowSeat: 'yes', flighty: 'yes', seatSites: 'no' },
   { label: 'Flight tracking & delays', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
-  { label: 'Cabin seat & legroom maps', windowSeat: 'basic', flighty: 'no', seatSites: 'yes' },
-];
-
-const THEN_VS_NOW = [
-  {
-    before: 'Static one-line side guesses with zero map or timeline',
-    after: 'Curated 3D landmark timeline timed to your flight path',
-  },
-  {
-    before: 'No way to know which side faces harsh sun glare vs. shade',
-    after: 'Real-time Left vs. Right shade, sleep, and golden-hour scores',
-  },
+  { label: 'Cabin seat maps', windowSeat: 'basic', flighty: 'no', seatSites: 'yes' },
 ];
 
 export const CompareFeaturesModal: React.FC<CompareFeaturesModalProps> = ({
@@ -121,19 +110,19 @@ export const CompareFeaturesModal: React.FC<CompareFeaturesModalProps> = ({
           </button>
         </div>
 
-        {/* Clean SeatMap.app + Flighty-style Feature Table */}
+        {/* Clean SeatMap.app + Flighty-style Feature Table (Every Feature Fits Strictly on 1 Line) */}
         <div className="rounded-2xl bg-[#0E1623]/90 border border-[#263548] overflow-hidden">
-          <div className="grid grid-cols-[minmax(0,1.7fr)_repeat(3,minmax(0,0.75fr))] items-center gap-1 px-3.5 py-2.5 bg-[#141F2E] border-b border-[#263548] text-center">
+          <div className="grid grid-cols-[minmax(0,1.95fr)_repeat(3,minmax(0,0.58fr))] items-center gap-1 px-3 py-2.5 bg-[#141F2E] border-b border-[#263548] text-center">
             <div className="text-left text-[10px] font-bold uppercase tracking-[0.1em] text-[#64748B]">
               Feature
             </div>
-            <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#34D399]">
+            <div className="text-[10px] sm:text-[10.5px] font-bold uppercase tracking-wider text-[#34D399] leading-tight">
               Window Seat
             </div>
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8] leading-tight">
               Flighty
             </div>
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8] leading-tight">
               Seat Sites
             </div>
           </div>
@@ -142,43 +131,14 @@ export const CompareFeaturesModal: React.FC<CompareFeaturesModalProps> = ({
             {COMPARISON_ROWS.map((row) => (
               <div
                 key={row.label}
-                className="grid grid-cols-[minmax(0,1.7fr)_repeat(3,minmax(0,0.75fr))] items-center gap-1 px-3.5 py-2.5 text-center"
+                className="grid grid-cols-[minmax(0,1.95fr)_repeat(3,minmax(0,0.58fr))] items-center gap-1 px-3 py-2.5 text-center"
               >
-                <div className="text-left text-[12.5px] font-medium text-[#F1F5F9] pr-2 leading-snug">
+                <div className="text-left text-[11.5px] sm:text-[12.5px] font-medium text-[#F1F5F9] pr-1.5 whitespace-nowrap">
                   {row.label}
                 </div>
                 <div className="flex justify-center">{renderCell(row.windowSeat, true)}</div>
                 <div className="flex justify-center">{renderCell(row.flighty)}</div>
                 <div className="flex justify-center">{renderCell(row.seatSites)}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* SeatMap.app-Inspired Then vs. Now 2-Card Strip */}
-        <div className="space-y-1.5">
-          <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#64748B]">
-            Then vs. Now
-          </div>
-          <div className="space-y-1.5">
-            {THEN_VS_NOW.map((item) => (
-              <div key={item.after} className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <div className="rounded-xl px-3 py-2 bg-[#F87171]/[0.06] border border-[#F87171]/25">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#F87171]/80">
-                    Old Seat Sites
-                  </div>
-                  <div className="text-[11px] text-[#94A3B8] leading-snug mt-0.5">
-                    {item.before}
-                  </div>
-                </div>
-                <div className="rounded-xl px-3 py-2 bg-[#34D399]/[0.07] border border-[#34D399]/30">
-                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#34D399]">
-                    Window Seat
-                  </div>
-                  <div className="text-[11px] text-[#F1F5F9] leading-snug mt-0.5">
-                    {item.after}
-                  </div>
-                </div>
               </div>
             ))}
           </div>
