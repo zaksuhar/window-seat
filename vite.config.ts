@@ -59,6 +59,8 @@ export default defineConfig(() => {
           ],
           globIgnores: ['**/assets/aistudio/**', '**/assets/images/**'],
           cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
           runtimeCaching: [
             {
               urlPattern: /\/assets\/.*\.(js|css|woff2?)$/i,
@@ -152,6 +154,18 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+          // Copy MapLibre GL JS v6 external Web Worker into dist/assets/ so vector tiles,
+          // 3D extruded buildings, GeoJSON terminator, and Dark Mode vector maps never 404!
+          const maplibreDistDir = path.resolve(import.meta.dirname, 'node_modules/maplibre-gl/dist');
+          const distBundledAssets = path.resolve(distDir, 'assets');
+          if (fs.existsSync(maplibreDistDir) && fs.existsSync(distBundledAssets)) {
+            for (const workerFile of ['maplibre-gl-worker.mjs', 'maplibre-gl-shared.mjs']) {
+              const srcFile = path.join(maplibreDistDir, workerFile);
+              if (fs.existsSync(srcFile)) {
+                fs.copyFileSync(srcFile, path.join(distBundledAssets, workerFile));
+              }
+            }
           }
           if (fs.existsSync(distDir)) {
             generateSeoRoutePages(distDir, base);

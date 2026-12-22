@@ -344,70 +344,7 @@ export async function fetchAirportMetar(
 
   if (isOffline) return makeFallback();
 
-  // 1. Try NOAA Aviation Weather METAR JSON
-  const ctrl = new AbortController();
-  const t = window.setTimeout(() => ctrl.abort(), 3500);
-  try {
-    const res = await fetch(
-      `https://aviationweather.gov/api/data/metar?ids=${encodeURIComponent(icao)}&format=json`,
-      { signal: ctrl.signal }
-    );
-    if (res.ok) {
-      const arr = (await res.json()) as Array<{
-        icaoId?: string;
-        fltCat?: string;
-        temp?: number;
-        wdir?: number | string;
-        wspd?: number;
-        wgst?: number;
-        visib?: number | string;
-        clouds?: Array<{ cover?: string; base?: number }>;
-        rawOb?: string;
-      }>;
-      const m = Array.isArray(arr) ? arr[0] : undefined;
-      if (m) {
-        const catRaw = (m.fltCat || '').toUpperCase();
-        const flightCategory: AirportMetarReport['flightCategory'] =
-          catRaw === 'VFR' || catRaw === 'MVFR' || catRaw === 'IFR' || catRaw === 'LIFR'
-            ? catRaw
-            : fallbackCat;
-        const firstCloud = m.clouds?.find((c) => c.cover && c.cover !== 'CLR' && c.cover !== 'SKC');
-        const ceilingLabel = firstCloud
-          ? `${firstCloud.cover} ${firstCloud.base ? `${firstCloud.base.toLocaleString()} ft` : ''}`.trim()
-          : 'Clear (CLR)';
-        const windLabel =
-          typeof m.wspd === 'number' && m.wspd > 0
-            ? `${typeof m.wdir === 'number' ? `${String(m.wdir).padStart(3, '0')}°` : m.wdir || 'VRB'} at ${m.wspd}${m.wgst ? `G${m.wgst}` : ''} kt`
-            : 'Calm';
-        const visNum =
-          typeof m.visib === 'number'
-            ? m.visib
-            : typeof m.visib === 'string'
-            ? parseFloat(m.visib.replace('+', '')) || fallbackVisMi
-            : fallbackVisMi;
-        return {
-          icao: m.icaoId || icao,
-          iata: iata.toUpperCase(),
-          flightCategory,
-          ceilingLabel,
-          windLabel,
-          windDirDeg: typeof m.wdir === 'number' ? m.wdir : null,
-          windSpeedKt: typeof m.wspd === 'number' ? m.wspd : null,
-          visibilityMiles: Math.round(visNum),
-          tempC: typeof m.temp === 'number' ? Math.round(m.temp) : null,
-          rawOb: m.rawOb,
-          source: 'noaa-metar',
-          fetchedAt: Date.now(),
-        };
-      }
-    }
-  } catch {
-    // CORS or network fallback to Open-Meteo current wind + temp
-  } finally {
-    window.clearTimeout(t);
-  }
-
-  // 2. Keyless Open-Meteo live wind/temp/cloud fallback (always CORS-open!)
+  // Keyless CORS-open Open-Meteo live airport wind/temp/cloud/visibility (zero CORS errors on static web hosts)
   const ctrl2 = new AbortController();
   const t2 = window.setTimeout(() => ctrl2.abort(), 3500);
   try {

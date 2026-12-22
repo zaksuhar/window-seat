@@ -1126,23 +1126,28 @@ export default function App() {
           setFlightProgressPct(0);
           triggeredPoisRef.current.clear();
         }
-        // Check if a landmark is just ahead (within 6% ahead of plane); otherwise begin cleanly in CHASE
-        const nearPoi = activeFlight.pois.find((p) => {
-          const aheadPct = p.progressPct - startPct;
-          return aheadPct >= -1.0 && aheadPct <= 6.0;
-        });
-        if (nearPoi) {
-          setSelectedPoiId(nearPoi.id);
-          setWindowViewSide(
-            nearPoi.side === 'LEFT'
-              ? 'LEFT'
-              : nearPoi.side === 'RIGHT'
-              ? 'RIGHT'
-              : 'CHASE'
-          );
-        } else {
-          setSelectedPoiId(null);
+        // Starting at takeoff begins cleanly on stop #1 (Departure Airport) rather than jumping straight to POI 1
+        if (startPct <= 1.5) {
+          setSelectedPoiId('__origin__');
           setWindowViewSide('CHASE');
+        } else {
+          const nearPoi = activeFlight.pois.find((p) => {
+            const aheadPct = p.progressPct - startPct;
+            return aheadPct >= -1.0 && aheadPct <= 6.0;
+          });
+          if (nearPoi) {
+            setSelectedPoiId(nearPoi.id);
+            setWindowViewSide(
+              nearPoi.side === 'LEFT'
+                ? 'LEFT'
+                : nearPoi.side === 'RIGHT'
+                ? 'RIGHT'
+                : 'CHASE'
+            );
+          } else {
+            setSelectedPoiId(null);
+            setWindowViewSide('CHASE');
+          }
         }
         setFollowPlane(true);
         if (!isWideScreen) {
