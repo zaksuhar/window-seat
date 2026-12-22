@@ -539,7 +539,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 172.92,
     litAtNight: false,
     summary: 'A 20-mile curving golden sandbar hooks gracefully into the Tasman Sea at the northwestern tip of the South Island.',
-    photographyTip: 'Right window (F) frames the entire sweeping sand arc on western tracks.',
+    photographyTip: 'Right window frames the entire sweeping sand arc on western tracks.',
   },
   {
     name: 'Lake Tekapo & Lake Pukaki',
@@ -548,7 +548,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 170.21,
     litAtNight: false,
     summary: 'Intense milky-turquoise glacial lakes fed by alpine rock flour glow brilliantly along the Southern Alps foothills.',
-    photographyTip: 'Left window (A) catches the surreal electric-cyan water against dry golden tussock.',
+    photographyTip: 'Left window catches the surreal electric-cyan water against dry golden tussock.',
   },
   {
     name: 'Aoraki / Mount Cook & Tasman Glacier',
@@ -629,7 +629,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: -159.37,
     litAtNight: true,
     summary: 'Jagged emerald peaks of the Hāʻupu range frame Kalapakī Beach, Nāwiliwili breakwater, and cruise harbor on final.',
-    photographyTip: 'Left window (A) gives the clearest final-approach frame of Kauaʻi’s green cliffs.',
+    photographyTip: 'Left window gives the clearest final-approach frame of Kauaʻi’s green cliffs.',
   },
   {
     name: 'Mount Waiʻaleʻale & Wailua Falls',
@@ -1041,10 +1041,10 @@ export function buildRouteGuideFlight(params: {
 
   if (northernHemisphere && westbound) {
     sunlightNote =
-      'Heading west in the northern hemisphere keeps direct sun off the Right (F) windows while lighting up scenery ahead and north.';
+      'Heading west in the northern hemisphere keeps direct sun off the Right windows while lighting up scenery ahead and north.';
   } else if (northernHemisphere && eastbound) {
     sunlightNote =
-      'Heading east in the northern hemisphere puts direct daytime glare on Right (F) windows, leaving Left (A) windows calmer and sharper.';
+      'Heading east in the northern hemisphere puts direct daytime glare on Right windows, leaving Left windows calmer and sharper.';
   } else {
     sunlightNote =
       'Low sun angles shift along north-south headings — morning departures favor West-facing windows, while late afternoon favors East-facing seats.';
@@ -1160,7 +1160,7 @@ export function buildRouteGuideFlight(params: {
     if (takeoff) parts.push(`${shorten(takeoff)} on takeoff`);
     if (cruise) parts.push(`${shorten(cruise)} mid-flight`);
     if (landing) parts.push(`${shorten(landing)} on touchdown`);
-    const label = side === 'LEFT' ? 'Left windows (A)' : 'Right windows (F)';
+    const label = side === 'LEFT' ? 'Left windows' : 'Right windows';
     if (parts.length >= 2) {
       return `${label} frame ${joinNice(parts)} ${tailNote}`;
     }
@@ -1171,13 +1171,13 @@ export function buildRouteGuideFlight(params: {
   const leftSideSummary = composePhaseSummary(
     'LEFT',
     eastbound && northernHemisphere ? 'in cooler shaded light.' : 'from climb to touchdown.',
-    `Left windows (A) open wide horizon views departing ${o.city} toward ${d.city}.`
+    `Left windows open wide horizon views departing ${o.city} toward ${d.city}.`
   );
 
   const rightSideSummary = composePhaseSummary(
     'RIGHT',
     westbound && northernHemisphere ? 'in cooler shaded light.' : 'from climb to touchdown.',
-    `Right windows (F) open wide coastal horizons arriving into ${d.city}.`
+    `Right windows open wide coastal horizons arriving into ${d.city}.`
   );
 
   // Clean spherical great-circle flight path (never zig-zag sideways onto off-wing POIs)

@@ -45,6 +45,42 @@ export function getRealRegistration(flight: FlightRecord): string | null {
 }
 
 /**
+ * Returns the accurate left & right window seat letters for the flight's actual aircraft type:
+ * - Regional 2-2 (CRJ, E175, E190, Dash 8, ATR): A & D
+ * - Narrowbody 2-3 (A220, B717): A & E
+ * - Standard Narrowbody 3-3 (B737, A320, A321, B757): A & F
+ * - Widebody 2-3-2 (B767): A & G
+ * - Widebody 2-4-2 (A330): A & J
+ * - Widebody 3-3-3 / 3-4-3 (B787, B777, A350, A380, B747): A & K
+ */
+export function getAircraftWindowLetters(flight: FlightRecord): { left: string; right: string } {
+  const code = `${flight.aircraftCode || ''} ${flight.aircraftType || ''}`.toUpperCase();
+  const isGenericPreview =
+    Boolean(flight.isRoutePreview) &&
+    /REGIONAL \/ NARROWBODY|NARROWBODY JET|WIDEBODY JET/.test(code);
+
+  if (/CRJ|E17|E19|ERJ|DH8|DASH|ATR|AT7|SF3|Q400|E75|E90/.test(code)) {
+    return { left: 'A', right: 'D' };
+  }
+  if (/A22|220|717|B71/.test(code)) {
+    return { left: 'A', right: 'E' };
+  }
+  if (/767|B76/.test(code)) {
+    return { left: 'A', right: 'G' };
+  }
+  if (/A33|330/.test(code)) {
+    return { left: 'A', right: 'J' };
+  }
+  if (/777|B77|787|B78|350|A35|380|A38|747|B74/.test(code)) {
+    return { left: 'A', right: 'K' };
+  }
+  if (isGenericPreview) {
+    return /WIDEBODY/.test(code) ? { left: 'A', right: 'K' } : { left: 'A', right: 'F' };
+  }
+  return { left: 'A', right: 'F' };
+}
+
+/**
  * Formats POI timing into plain-English "When to look" labels
  * (e.g. "5m after takeoff", "12m before landing", or "+45m in · 14 mi").
  */

@@ -1,3 +1,4 @@
+import type * as GeoJSON from 'geojson';
 import type { FlightRecord } from '../types/flight';
 import { findAirport } from '../data/airports';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './flightTrack';
@@ -12,7 +13,7 @@ const RAD = 180 / Math.PI;
 
 export interface CelestialTimelineMoment {
   id: string;
-  kind: 'sunrise' | 'sunset' | 'moonrise' | 'moonset';
+  kind: 'sunrise' | 'sunset' | 'moonrise' | 'moonset' | 'aurora';
   label: string;
   etaMinutes: number;
   progressPct: number;
@@ -103,10 +104,13 @@ function classifyWindowSide(relAngleDeg: number): 'LEFT' | 'RIGHT' | 'AHEAD' {
 }
 
 /**
- * Scans a flight route for exact Sunrise, Sunset, Moonrise, and Moonset crossings
- * so they can be merged cleanly inline into the chronological POI Timeline.
+ * Scans a flight route for exact Sunrise, Sunset, Moonrise, Moonset, and dark high-latitude Aurora
+ * crossings so they can be merged cleanly inline into the chronological POI Timeline.
  */
-export function computeRouteCelestialMoments(flight: FlightRecord): {
+export function computeRouteCelestialMoments(
+  flight: FlightRecord,
+  kpIndex = 0
+): {
   moments: CelestialTimelineMoment[];
   moon: RouteMoonSummary;
 } {
@@ -127,6 +131,16 @@ export function computeRouteCelestialMoments(flight: FlightRecord): {
   let moonLeftCount = 0;
   let moonRightCount = 0;
   let midMoon = defaultMoon;
+
+  // Track best dark auroral-oval window (only surfaced when NOAA Kp + latitude genuinely support aurora!)
+  const ovalMinLat = Math.max(48, 66.5 - Math.max(0, kpIndex) * 2.4);
+  let bestAurora: {
+    absLat: number;
+    lat: number;
+    pct: number;
+    etaMinutes: number;
+    side: 'LEFT' | 'RIGHT' | 'AHEAD';
+  } | null = null;
 
   for (let i = 0; i <= steps; i++) {
     const pct = (i / steps) * 100;
@@ -159,6 +173,29 @@ export function computeRouteCelestialMoments(flight: FlightRecord): {
     }
 
     const etaMinutes = Math.max(1, Math.round((pct / 100) * Math.max(20, flight.durationMinutes)));
+
+    // Detect real dark high-latitude Aurora Borealis / Australis window (NOAA OVATION latitude vs Kp)
+    const absLat = Math.abs(pos[1]);
+    if (
+      i > 1 &&
+      i < steps - 1 &&
+      sunElev < -6 &&
+      absLat >= ovalMinLat &&
+      (kpIndex >= 2.5 || (absLat >= 62 && kpIndex >= 1.5))
+    ) {
+      const poleAz = pos[1] >= 0 ? 0 : 180;
+      let poleRel = ((poleAz - heading + 540) % 360) - 180;
+      if (poleRel < -180) poleRel += 360;
+      if (!bestAurora || absLat > bestAurora.absLat) {
+        bestAurora = {
+          absLat,
+          lat: pos[1],
+          pct,
+          etaMinutes,
+          side: classifyWindowSide(poleRel),
+        };
+      }
+    }
 
     // Detect Sunrise / Sunset horizon crossing (at -0.8° apparent horizon from cruise altitude)
     if (prevSunElev !== null && i > 0 && i < steps) {
@@ -226,8 +263,26 @@ export function computeRouteCelestialMoments(flight: FlightRecord): {
     prevMoonElev = moonPos.elevationDeg;
   }
 
+  if (bestAurora) {
+    const isNorth = bestAurora.lat >= 0;
+    moments.push({
+      id: `celestial-aurora-${flight.id}`,
+      kind: 'aurora',
+      label: isNorth
+        ? `Aurora Borealis · Kp ${kpIndex.toFixed(1)}`
+        : `Aurora Australis · Kp ${kpIndex.toFixed(1)}`,
+      etaMinutes: bestAurora.etaMinutes,
+      progressPct: Math.round(bestAurora.pct),
+      side: bestAurora.side,
+      isHorizonHighlight: kpIndex >= 4 || bestAurora.absLat >= 62,
+      detail: `Dark high-latitude crossing (${Math.round(bestAurora.absLat)}°${isNorth ? 'N' : 'S'}) — scan the ${
+        isNorth ? 'northern' : 'southern'
+      } horizon for green-violet curtains.`,
+    });
+  }
+
   return {
-    moments: moments.slice(0, 4),
+    moments: moments.slice(0, 5),
     moon: {
       ...midMoon,
       visibleOnRoute: moonVisibleCount > 0,

@@ -30,7 +30,6 @@ import {
   getGroundViewConfidence,
 } from '../utils/visibility';
 import type { DockDetent } from './FlightDetailSheet';
-import { GoogleSignInButton } from './GoogleSignInButton';
 import { scanGmailForFlights, type ExtractedGmailFlight } from '../utils/gmailScanner';
 import {
   lookupLiveFlightCallsign,
@@ -782,6 +781,154 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   ))}
                 </div>
               )}
+            {/* Inline Compact Fast Import Strip (Gmail · Boarding Pass · CSV / .ics) */}
+            <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+              <input
+                ref={boardingPassInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleBoardingPassFile}
+                className="hidden"
+              />
+              <input
+                ref={fileImportInputRef}
+                type="file"
+                accept=".csv,.ics,text/csv,text/calendar"
+                onChange={handleCsvOrIcsFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={handleScanGmail}
+                disabled={isConnectingGmail || scanningGmail}
+                className="h-8 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[11px] font-semibold text-white/90 flex items-center gap-1.5 transition whitespace-nowrap"
+              >
+                {isConnectingGmail || scanningGmail ? (
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                ) : (
+                  <Mail className="w-3 h-3 text-white/75 shrink-0" />
+                )}
+                <span>{gmailToken ? 'Scan Gmail' : 'Gmail'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => boardingPassInputRef.current?.click()}
+                disabled={scanningBoardingPass}
+                className="h-8 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[11px] font-semibold text-white/90 flex items-center gap-1.5 transition whitespace-nowrap"
+              >
+                {scanningBoardingPass ? (
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                ) : (
+                  <Camera className="w-3 h-3 text-white/75 shrink-0" />
+                )}
+                <span>Boarding Pass</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileImportInputRef.current?.click()}
+                disabled={importingFile}
+                className="h-8 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[11px] font-semibold text-white/90 flex items-center gap-1.5 transition whitespace-nowrap"
+              >
+                {importingFile ? (
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                ) : (
+                  <Upload className="w-3 h-3 text-white/75 shrink-0" />
+                )}
+                <span>CSV / .ics</span>
+              </button>
+              {gmailToken && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGmailResults(null);
+                    setGmailError(null);
+                    onDisconnectGmail();
+                  }}
+                  aria-label="Sign out of Gmail"
+                  title={gmailUser?.email ? `Sign out (${gmailUser.email})` : 'Sign out of Gmail'}
+                  className="ml-auto h-8 w-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-white/60 hover:text-white transition shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {importFeedback && (
+              <div
+                className={`mt-2 flex items-start gap-2 p-2.5 rounded-xl border text-xs ${
+                  importFeedback.type === 'success'
+                    ? 'bg-[#30D158]/12 border-[#30D158]/30 text-[#30D158]'
+                    : 'bg-red-500/15 border-red-500/30 text-red-200'
+                }`}
+              >
+                {importFeedback.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#30D158] shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                )}
+                <span>{importFeedback.text}</span>
+              </div>
+            )}
+
+            {(gmailAuthError || gmailError) && (
+              <div className="mt-2 flex items-start gap-2 p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{gmailError || gmailAuthError}</span>
+              </div>
+            )}
+
+            {gmailResults !== null && (
+              <div className="mt-2 space-y-1.5">
+                {gmailResults.length === 0 ? (
+                  <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs text-white/60">
+                    Checked {scannedCount} recent messages — no airline itineraries found.
+                  </div>
+                ) : (
+                  gmailResults.map((item) => {
+                    const isAdding = importingGmailId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-2.5 rounded-2xl bg-white/[0.06] border border-white/[0.1] flex items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-white font-mono-tabular">
+                              {item.flightNumber}
+                            </span>
+                            <span className="text-xs font-semibold text-white/80">
+                              {item.originQuery} → {item.destinationQuery}
+                            </span>
+                            {item.seatCode && (
+                              <span className="text-[11px] font-medium text-[#30D158] flex items-center gap-0.5">
+                                <CheckCircle2 className="w-3 h-3" />
+                                {item.seatCode}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] text-white/55 truncate mt-0.5">
+                            {item.departureDate} · {item.emailSubject}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleImportGmailFlight(item)}
+                          disabled={isAdding}
+                          className="min-h-[34px] px-3 rounded-full bg-white hover:bg-white/90 disabled:opacity-60 text-black text-xs font-bold flex items-center gap-1 shrink-0 transition"
+                        >
+                          {isAdding ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Plus className="w-3.5 h-3.5" />
+                          )}
+                          <span>Add</span>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex items-stretch gap-2 min-w-0">
@@ -959,20 +1106,27 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </div>
           </div>
 
-          {/* Instant Window Seat & Sun/Lighting Preview */}
+          {/* Instant Window Seat Preview (Clickable Direct CTA when route is filled) */}
           {instantPreview && (
-            <div className="rounded-2xl bg-white/[0.05] border border-white/15 p-3 space-y-2">
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full text-left rounded-2xl bg-white/[0.07] hover:bg-white/[0.11] border border-white/20 p-3.5 space-y-2 transition active:scale-[0.99] cursor-pointer"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-[#30D158]">
-                    Best Window Pick
+                    Best Window Pick · Tap to Open
                   </div>
                   <div className="text-sm font-bold text-white">
                     {instantPreview.bestSide === 'LEFT'
-                      ? 'Left Window (Seat A)'
-                      : 'Right Window (Seat F/K)'}
+                      ? 'Left Window'
+                      : 'Right Window'}
                   </div>
                 </div>
+                <span className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center shrink-0">
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/75">
@@ -980,10 +1134,10 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   const lScore = Number(instantPreview.flight.aiOverview.leftRating ?? 7.5);
                   const rScore = Number(instantPreview.flight.aiOverview.rightRating ?? 7.5);
                   const pillCls = (s: number) =>
-                    s >= 8.5
+                    s >= 8.0
                       ? 'bg-[#30D158] text-[#051B0B]'
-                      : s >= 6.5
-                      ? 'bg-[#FACC15] text-[#1A1400]'
+                      : s >= 6.0
+                      ? 'bg-[#FF9F0A] text-[#1A1400]'
                       : 'bg-white/15 text-white/75';
                   return (
                     <>
@@ -1005,10 +1159,10 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   {instantPreview.flight.pois.length} sights
                 </span>
               </div>
-              <p className="text-[11.5px] text-white/80 leading-snug">
+              <p className="text-[11.5px] text-white/75 leading-snug">
                 {instantPreview.flight.aiOverview.recommendationReason}
               </p>
-            </div>
+            </button>
           )}
 
           {/* Popular Routes Quick Picks */}
@@ -1040,24 +1194,26 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full min-h-[46px] rounded-full bg-[#0A84FF] hover:bg-[#3399FF] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Building Route Guide...</span>
-              </>
-            ) : (
-              <>
-                <MapPin className="w-4 h-4" />
-                <span>Preview Window Seat Guide</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
+          {!instantPreview && (
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full min-h-[46px] rounded-full bg-white hover:bg-white/90 disabled:opacity-60 text-black font-bold text-sm flex items-center justify-center gap-2 transition"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Building Route Guide...</span>
+                </>
+              ) : (
+                <>
+                  <MapPin className="w-4 h-4" />
+                  <span>Preview Window Seat Guide</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          )}
 
           {/* Check Flights & Check Starlink External Tools */}
           {(() => {
@@ -1101,190 +1257,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             );
           })()}
         </form>
-
-        {/* SECONDARY: Fast Flight Importers (Gmail, Boarding Pass Barcode Scanner, Flighty CSV & Calendar .ics) */}
-        <section className="ios-glass-card rounded-[22px] p-4 space-y-3 min-w-0 max-w-full overflow-hidden">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-white/[0.08] text-white flex items-center justify-center shrink-0">
-                <Mail className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold text-white">Have a Booked Flight? Fast Import</h2>
-                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                  {gmailToken && gmailUser?.email
-                    ? `Signed in as ${gmailUser.email}`
-                    : 'Sync Gmail, scan a boarding pass, or import Flighty CSV & Calendar (.ics).'}
-                </p>
-              </div>
-            </div>
-
-            {gmailToken && (
-              <button
-                type="button"
-                onClick={() => {
-                  setGmailResults(null);
-                  setGmailError(null);
-                  onDisconnectGmail();
-                }}
-                aria-label="Sign out of Gmail"
-                className="min-w-[36px] min-h-[36px] rounded-full bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white/70 shrink-0"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {/* Hidden native inputs for Boarding Pass Camera/Screenshot & Flighty CSV / Calendar .ics */}
-          <input
-            ref={boardingPassInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleBoardingPassFile}
-            className="hidden"
-          />
-          <input
-            ref={fileImportInputRef}
-            type="file"
-            accept=".csv,.ics,text/csv,text/calendar"
-            onChange={handleCsvOrIcsFile}
-            className="hidden"
-          />
-
-          {!gmailToken ? (
-            <GoogleSignInButton
-              onClick={handleScanGmail}
-              loading={isConnectingGmail}
-              label="Import from Gmail"
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={handleScanGmail}
-              disabled={scanningGmail}
-              className="w-full min-h-[42px] rounded-full bg-white/[0.12] hover:bg-white/[0.2] disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
-            >
-              {scanningGmail ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Scanning Gmail Confirmations...</span>
-                </>
-              ) : (
-                <>
-                  <Mail className="w-4 h-4" />
-                  <span>Scan Gmail Confirmations</span>
-                </>
-              )}
-            </button>
-          )}
-
-          {/* Companion Zero-Login Importers: Boarding Pass Scanner + Flighty CSV / Calendar .ics */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => boardingPassInputRef.current?.click()}
-              disabled={scanningBoardingPass}
-              className="min-h-[40px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-            >
-              {scanningBoardingPass ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              ) : (
-                <Camera className="w-3.5 h-3.5 text-white/80 shrink-0" />
-              )}
-              <span className="whitespace-nowrap">Scan Boarding Pass</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => fileImportInputRef.current?.click()}
-              disabled={importingFile}
-              className="min-h-[40px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-            >
-              {importingFile ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              ) : (
-                <Upload className="w-3.5 h-3.5 text-white/80 shrink-0" />
-              )}
-              <span className="whitespace-nowrap">CSV / Calendar</span>
-            </button>
-          </div>
-
-          {importFeedback && (
-            <div
-              className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${
-                importFeedback.type === 'success'
-                  ? 'bg-[#30D158]/12 border-[#30D158]/30 text-[#86EFAC]'
-                  : 'bg-red-500/15 border-red-500/30 text-red-200'
-              }`}
-            >
-              {importFeedback.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#30D158] shrink-0 mt-0.5" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              )}
-              <span>{importFeedback.text}</span>
-            </div>
-          )}
-
-          {(gmailAuthError || gmailError) && (
-            <div className="flex items-start gap-2 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              <span>{gmailError || gmailAuthError}</span>
-            </div>
-          )}
-
-          {gmailResults !== null && (
-            <div className="space-y-2 pt-1">
-              {gmailResults.length === 0 ? (
-                <div className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs text-white/60">
-                  Checked {scannedCount} recent messages — no airline itineraries found.
-                </div>
-              ) : (
-                gmailResults.map((item) => {
-                  const isAdding = importingGmailId === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      className="p-3 rounded-2xl bg-white/[0.06] border border-white/[0.1] flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-white font-mono-tabular">
-                            {item.flightNumber}
-                          </span>
-                          <span className="text-xs font-semibold text-white/80">
-                            {item.originQuery} → {item.destinationQuery}
-                          </span>
-                          {item.seatCode && (
-                            <span className="text-[11px] font-medium text-[#30D158] flex items-center gap-0.5">
-                              <CheckCircle2 className="w-3 h-3" />
-                              {item.seatCode}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-white/55 truncate mt-0.5">
-                          {item.departureDate} · {item.emailSubject}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleImportGmailFlight(item)}
-                        disabled={isAdding}
-                        className="min-h-[38px] px-3.5 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1 shrink-0 transition"
-                      >
-                        {isAdding ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Plus className="w-3.5 h-3.5" />
-                        )}
-                        <span>Add</span>
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </section>
       </div>
     </div>
   );

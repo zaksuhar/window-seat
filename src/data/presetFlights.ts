@@ -57,6 +57,8 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
     seat: {
       code: '14F',
       side: 'RIGHT',
+      row: 14,
+      letter: 'F',
       confirmedBeforeTakeoff: true,
     },
     waypoints: [
@@ -181,9 +183,9 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
       generalSummary:
         'Following Victor Airway V15 offshore along the windward Hawaiian coast at 17,000 ft keeps waterfalls, coral reefs, and volcanic calderas in intimate detail.',
       leftSideSummary:
-        'Left seats (A) look out over open Pacific swells and catch sweeping sunset colors across the eastern horizon before turning toward Hilo Bay.',
+        'Left windows look out over open Pacific swells and catch sweeping sunset colors across the eastern horizon before turning toward Hilo Bay.',
       rightSideSummary:
-        'Right seats (F) dominate this island-hopping route with Haleakalā Crater, the Hāna coastline, Kohala sea cliffs, and Mauna Kea in continuous sequence.',
+        'Right windows dominate this island-hopping route with Haleakalā Crater, the Hāna coastline, Kohala sea cliffs, and Mauna Kea in continuous sequence.',
       leftRating: 4.6,
       rightRating: 9.6,
       recommendedSide: 'RIGHT',
@@ -381,7 +383,7 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
         visibilityWindowMin: 5,
         distanceNm: 7,
         summary: 'Descending beneath Oʻahu’s trade-wind clouds reveals Waikīkī’s high-rise beachfront skyline and Diamond Head crater rising across Māmala Bay.',
-        photographyTip: 'Right side (F) captures the full Waikīkī skyline and Diamond Head silhouette in the mid-distance.',
+        photographyTip: 'Right side captures the full Waikīkī skyline and Diamond Head silhouette in the mid-distance.',
         sourceTag: 'Corridor Analysis',
       },
       {
@@ -404,9 +406,9 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
       generalSummary:
         'AS 1067 climbs northwest out of Kona over turquoise coral shelves, tracks V2 southwest of Kahoʻolawe, Lānaʻi, and Molokaʻi, and descends past Waikīkī & Diamond Head into Honolulu.',
       leftSideSummary:
-        'Left seats (A) catch Keāhole Reef on climb-out and Māmala Bay on final, with wide open Pacific ocean through cruise.',
+        'Left windows catch Keāhole Reef on climb-out and Māmala Bay on final, with wide open Pacific ocean through cruise.',
       rightSideSummary:
-        'Right seats (F) see the entire island chain parade past — Kohala lava bays, Kahoʻolawe cliffs, West Maui peaks, Lānaʻi, Molokaʻi, and the Waikīkī skyline arriving in Honolulu.',
+        'Right windows see the entire island chain parade past — Kohala lava bays, Kahoʻolawe cliffs, West Maui peaks, Lānaʻi, Molokaʻi, and the Waikīkī skyline arriving in Honolulu.',
       leftRating: 4.8,
       rightRating: 9.7,
       recommendedSide: 'RIGHT',
@@ -566,7 +568,7 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
         distanceNm: 9,
         litAtNight: true,
         summary: 'Descending via the LENDY6 arrival over New Jersey frames Midtown, One World Trade, and the Statue of Liberty off the left wing.',
-        photographyTip: 'Left side (A) commands the full Manhattan skyline profile before turning final into JFK.',
+        photographyTip: 'Left side commands the full Manhattan skyline profile before turning final into JFK.',
         sourceTag: 'Corridor Analysis',
       },
     ],
@@ -574,9 +576,9 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
       generalSummary:
         'DL 650 climbs out of Honolulu at dusk onto Pacific gateway R464, crosses the California coast near San Francisco overnight, and arrives across Chicago and Manhattan into JFK at morning light.',
       leftSideSummary:
-        'Left seats (A) catch Waikīkī on departure, San Francisco Bay landfall, Chicago’s lakefront at sunrise, and the marquee Manhattan skyline approach into JFK.',
+        'Left windows catch Waikīkī on departure, San Francisco Bay landfall, Chicago’s lakefront at sunrise, and the marquee Manhattan skyline approach into JFK.',
       rightSideSummary:
-        'Right seats (K) avoid low southern winter morning glare over the Plains and view the Sierra Nevada crest and Lake Tahoe.',
+        'Right windows avoid low southern winter morning glare over the Plains and view the Sierra Nevada crest and Lake Tahoe.',
       leftRating: 9.3,
       rightRating: 7.4,
       recommendedSide: 'LEFT',
@@ -647,11 +649,9 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
     seat: null,
     waypoints: [
       { lat: 40.7769, lon: -73.874, label: 'LGA' },
-      { lat: 40.82, lon: -74.05, label: 'TNNIS' },
-      { lat: 41.32, lon: -74.98, label: 'GAYEL' },
-      { lat: 42.93, lon: -78.73, label: 'BUF' },
-      { lat: 42.32, lon: -83.05, label: 'DTW' },
-      { lat: 43.17, lon: -86.24, label: 'MKG' },
+      { lat: 41.32, lon: -75.05, label: 'GAYEL' },
+      { lat: 42.18, lon: -79.45, label: 'ERI' },
+      { lat: 42.42, lon: -83.18, label: 'DTW' },
       { lat: 42.9472, lon: -87.8966, label: 'MKE' },
     ],
     pois: [
@@ -668,7 +668,7 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
         distanceNm: 5,
         litAtNight: true,
         summary: 'Climbing northwest off LaGuardia on the TNNIS6 departure puts Central Park, Times Square, and the illuminated Empire State Building off the left wing.',
-        photographyTip: 'Sit forward of the CRJ-900 rear-mounted engines (rows 1–12) for an ultra-clean night skyline frame.',
+        photographyTip: 'Sit forward of the CRJ-900 rear-mounted engines for an ultra-clean night skyline frame.',
         sourceTag: 'Flight Deck Scenic',
       },
       {
@@ -716,7 +716,7 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
         distanceNm: 4,
         litAtNight: true,
         summary: 'Descending westward off Lake Michigan into MKE places downtown Milwaukee, the Art Museum wings, and the LED-lit Hoan Bridge right off the starboard wing.',
-        photographyTip: 'Right side (D) catches the Hoan Bridge night light show on approach.',
+        photographyTip: 'Right side catches the Hoan Bridge night light show on approach.',
         sourceTag: 'Corridor Analysis',
       },
     ],
@@ -724,11 +724,11 @@ export const PRESET_FLIGHTS: FlightRecord[] = [
       generalSummary:
         'DL 5780 departs LaGuardia past Manhattan, tracks Q818 across upstate New York, Buffalo, and Detroit, and crosses Lake Michigan into Milwaukee.',
       leftSideSummary:
-        'Left seats (A) score the dazzling Midtown Manhattan climb-out right after takeoff from LaGuardia before crossing Pennsylvania and southern Michigan.',
+        'Left windows score the dazzling Midtown Manhattan climb-out right after takeoff from LaGuardia before crossing Pennsylvania and southern Michigan.',
       rightSideSummary:
-        'Right seats (D) overlook illuminated Niagara Falls near Buffalo and capture Milwaukee’s harbor and Hoan Bridge lights arriving off Lake Michigan.',
+        'Right windows overlook distant Niagara Falls near Lake Erie and capture Milwaukee’s harbor and Hoan Bridge lights arriving off Lake Michigan.',
       leftRating: 8.6,
-      rightRating: 8.4,
+      rightRating: 7.4,
       recommendedSide: 'LEFT',
       recommendationReason:
         'Midtown Manhattan at close range immediately off LGA edges out the distant Buffalo and Milwaukee night approaches.',

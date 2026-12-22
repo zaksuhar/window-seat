@@ -76,16 +76,33 @@ export function buildFlightTrackCoords(flight: FlightRecord): Array<[number, num
 
   if (rawPts.length < 2) return rawPts;
 
-  // Compute cumulative spherical arc length across waypoints
+  // Smooth multi-waypoint flight paths with 2 passes of spherical Chaikin corner-cutting
+  // so airways curve naturally like real radar/ADS-B tracks and never form jagged zig-zags.
+  let smoothPts = rawPts;
+  if (rawPts.length > 2) {
+    for (let pass = 0; pass < 2; pass++) {
+      const next: Array<[number, number]> = [smoothPts[0]];
+      for (let i = 0; i < smoothPts.length - 1; i++) {
+        const a = smoothPts[i];
+        const b = smoothPts[i + 1];
+        if (i > 0) next.push(slerpGreatCirclePoint(a, b, 0.25));
+        if (i < smoothPts.length - 2) next.push(slerpGreatCirclePoint(a, b, 0.75));
+      }
+      next.push(smoothPts[smoothPts.length - 1]);
+      smoothPts = next;
+    }
+  }
+
+  // Compute cumulative spherical arc length across smoothed waypoints
   const cumLen: number[] = [0];
   let totalLen = 0;
-  for (let i = 0; i < rawPts.length - 1; i++) {
-    const segLen = Math.max(1e-6, angularDistRad(rawPts[i], rawPts[i + 1]));
+  for (let i = 0; i < smoothPts.length - 1; i++) {
+    const segLen = Math.max(1e-6, angularDistRad(smoothPts[i], smoothPts[i + 1]));
     totalLen += segLen;
     cumLen.push(totalLen);
   }
 
-  if (totalLen < 1e-6) return rawPts;
+  if (totalLen < 1e-6) return smoothPts;
 
   // 160 uniformly spaced spherical great-circle samples along the entire route
   const totalSamples = 160;
@@ -94,13 +111,13 @@ export function buildFlightTrackCoords(flight: FlightRecord): Array<[number, num
 
   for (let s = 0; s <= totalSamples; s++) {
     const targetDist = (s / totalSamples) * totalLen;
-    while (segIdx < rawPts.length - 2 && cumLen[segIdx + 1] < targetDist) {
+    while (segIdx < smoothPts.length - 2 && cumLen[segIdx + 1] < targetDist) {
       segIdx++;
     }
     const segStart = cumLen[segIdx];
     const segSpan = Math.max(1e-7, cumLen[segIdx + 1] - segStart);
     const localT = Math.max(0, Math.min(1, (targetDist - segStart) / segSpan));
-    const pt = slerpGreatCirclePoint(rawPts[segIdx], rawPts[segIdx + 1], localT);
+    const pt = slerpGreatCirclePoint(smoothPts[segIdx], smoothPts[segIdx + 1], localT);
     dense.push([pt[0], Math.max(-89.5, Math.min(89.5, pt[1]))]);
   }
 

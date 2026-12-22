@@ -1,3 +1,5 @@
+import type * as GeoJSON from 'geojson';
+
 /**
  * Pure astronomical math for the live Day/Night solar terminator polygon on the 3D globe.
  * Zero external dependencies, zero API keys, runs in <1ms.

@@ -99,7 +99,7 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
               Preview in 3D Maps
             </div>
             <p className="text-[11.5px] text-white/60 leading-snug mt-0.5">
-              Look out the Left, Right, or Cockpit over real 3D mountains, coastlines, and skylines before boarding.
+              Look out the Left, Right, or Chase view over real 3D mountains, coastlines, and skylines before boarding.
             </p>
           </div>
         </div>
@@ -119,7 +119,7 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
         </div>
       </div>
 
-      {/* Primary Action Buttons: Explore a Route + Add to your agent + Sign in with Google */}
+      {/* Primary Action Buttons: Explore a Route + Add to Your Agent + Sign in with Google */}
       <div className="space-y-2 pt-1">
         <button
           type="button"
@@ -136,7 +136,7 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
           className="w-full min-h-[44px] px-5 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-[13.5px] font-bold flex items-center justify-center gap-2 transition"
         >
           <Bot className="w-4 h-4" />
-          <span>Add to your agent</span>
+          <span>Add to Your Agent</span>
         </button>
 
         <GoogleSignInButton

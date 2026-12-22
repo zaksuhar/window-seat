@@ -174,7 +174,7 @@ export const QuickCheckModal: React.FC<QuickCheckModalProps> = ({
             <Compass className="w-4 h-4 text-[#38BDF8]" />
             <div className="text-xs font-bold text-white">3D Window View</div>
             <div className="text-[10.5px] text-white/55 leading-snug">
-              Look out Left, Right, Cockpit, or 360° Orbit.
+              Look out Left, Right, Chase, or 360° Orbit.
             </div>
           </div>
           <div className="ios-glass-card rounded-2xl p-3 space-y-1">

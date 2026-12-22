@@ -13,6 +13,7 @@ import {
   Eye,
   Globe,
   Plane,
+  Signal,
   Wifi,
 } from 'lucide-react';
 import {
@@ -78,12 +79,10 @@ import {
 import {
   buildFallbackAuroraForecast,
   fetchAirportMetar,
+  fetchLiveFlightTelemetry,
   fetchNoaaAuroraForecast,
-  lookupNearbyAircraftRoute,
   type AirportMetarReport,
   type AuroraForecast,
-  type NearbyAircraft,
-  type NearbyRouteInfo,
 } from './utils/liveTelemetry';
 import {
   appendTrajectoryPointSafe,
@@ -206,7 +205,6 @@ export default function App() {
   const [seatPickerFlightId, setSeatPickerFlightId] = useState<string | null>(null);
   const [expandedPhoto, setExpandedPhoto] = useState<ExpandedPhotoState | null>(null);
   const [windowViewSide, setWindowViewSide] = useState<Camera3DMode>(null);
-  const [selectedNearbyPlane, setSelectedNearbyPlane] = useState<NearbyAircraft | null>(null);
   const [selectedAirport, setSelectedAirport] = useState<AirportInfo | null>(null);
   const [selectedExplorePoi, setSelectedExplorePoi] = useState<ExploreMapPoi | null>(null);
   const [airportMetar, setAirportMetar] = useState<AirportMetarReport | null>(null);
@@ -214,8 +212,6 @@ export default function App() {
   const [showQuickCheck, setShowQuickCheck] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [showAgentsModal, setShowAgentsModal] = useState<boolean>(false);
-  const [selectedNearbyRoute, setSelectedNearbyRoute] = useState<NearbyRouteInfo | null>(null);
-  const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
   const [hudTapVisible, setHudTapVisible] = useState(false);
@@ -1443,24 +1439,8 @@ export default function App() {
     });
   };
 
-  const handleSelectNearbyPlane = (plane: NearbyAircraft) => {
-    setSelectedPoiId(null);
-    setSelectedAirport(null);
-    setSelectedNearbyPlane(plane);
-    setSelectedNearbyRoute(null);
-    setLoadingNearbyRoute(true);
-    lookupNearbyAircraftRoute(plane)
-      .then((info) => {
-        setSelectedNearbyRoute(info);
-      })
-      .finally(() => {
-        setLoadingNearbyRoute(false);
-      });
-  };
-
   const handleSelectAirport = (airport: AirportInfo) => {
     setSelectedPoiId(null);
-    setSelectedNearbyPlane(null);
     setSelectedAirport(airport);
     setAirportMetar(null);
     setLoadingMetar(true);
@@ -1482,18 +1462,6 @@ export default function App() {
     )
       .then((report) => setAirportMetar(report))
       .finally(() => setLoadingMetar(false));
-  };
-
-  const handleOpenNearbyFlightPath = () => {
-    if (!selectedNearbyPlane || !selectedNearbyRoute) return;
-    const built = buildRouteGuideFlight({
-      flightNumber: selectedNearbyPlane.callsign,
-      originQuery: selectedNearbyRoute.originIata,
-      destinationQuery: selectedNearbyRoute.destinationIata,
-    });
-    setSelectedNearbyPlane(null);
-    setSelectedNearbyRoute(null);
-    handleAddFlight(built);
   };
 
   const handleDownloadFlightOffline = (flightId: string) => {
@@ -1548,7 +1516,7 @@ export default function App() {
 
   const handleDeletePastFlight = (flightId: string) => {
     removePassportEntry(flightId);
-    setPassportHistory((prev) => prev.filter((entry) => entry.flight.id !== flightId));
+    setPassportHistory((prev) => prev.filter((entry) => entry.flightId !== flightId));
     if (viewedPastFlight?.id === flightId) {
       setViewedPastFlight(null);
       setActiveTab('flights');
@@ -1719,6 +1687,8 @@ export default function App() {
     manualPoiLockUntilRef.current = 0;
     userManualCamRef.current = false;
     setSelectedPoiId(null);
+    setSelectedExplorePoi(null);
+    setSelectedAirport(null);
     setHasPannedAway(false);
     const lt = liveTrackByFlight[activeFlight.id];
     if (
@@ -2030,12 +2000,14 @@ export default function App() {
                   liveTrack={liveTrackByFlight[activeFlight.id] ?? null}
                   onSnapToLive={handleSnapToLive}
                   onToggleWindowView={(side) => {
+                    setSelectedPoiId(null);
+                    setSelectedExplorePoi(null);
+                    setSelectedAirport(null);
+                    userManualCamRef.current = Boolean(side);
                     setWindowViewSide(side);
-                    if (side) {
-                      setFollowPlane(false);
-                      if (!isWideScreen && dockDetent !== 'pill') {
-                        setDockDetent('pill');
-                      }
+                    setFollowPlane(Boolean(side));
+                    if (side && !isWideScreen && dockDetent !== 'pill') {
+                      setDockDetent('pill');
                     }
                   }}
                   onLogPreviewFlight={handleLogPreviewFlight}
@@ -2105,9 +2077,7 @@ export default function App() {
           isOffline={effectivelyOffline}
           controlsBottomOffset={controlsBottomOffset}
           hideFloatingControls={isFullMobileSheet}
-          hasOpenMapCard={Boolean(
-            selectedPoiId || selectedAirport || selectedNearbyPlane || selectedExplorePoi
-          )}
+          hasOpenMapCard={Boolean(selectedPoiId || selectedAirport || selectedExplorePoi)}
           mobileDockDetent={dockDetent}
           onFocusPlane={() => {
             if (activeTab === 'flights' && activeFlight) {
@@ -2143,7 +2113,6 @@ export default function App() {
             setFollowPlane(false);
             setHasPannedAway(false);
             setWindowViewSide(null);
-            setSelectedNearbyPlane(null);
             setSelectedAirport(null);
             setSelectedExplorePoi(null);
             setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
@@ -2152,12 +2121,14 @@ export default function App() {
           onSelectFlight={(f) => {
             setWindowViewSide(null);
             setHasPannedAway(false);
-            setSelectedNearbyPlane(null);
             setSelectedAirport(null);
             setSelectedExplorePoi(null);
             handleSelectFlight(f);
           }}
           onSelectAirport={(apt) => {
+            setIsSimulating(false);
+            setFollowPlane(false);
+            setWindowViewSide(null);
             setSelectedExplorePoi(null);
             handleSelectAirport(apt);
           }}
@@ -2165,7 +2136,6 @@ export default function App() {
             setIsSimulating(false);
             setFollowPlane(false);
             setWindowViewSide(null);
-            setSelectedNearbyPlane(null);
             setSelectedAirport(null);
             setSelectedPoiId(null);
             setSelectedExplorePoi(poi);
@@ -2188,7 +2158,6 @@ export default function App() {
           poiVisibilityById={poiVisibilityById}
           windowViewSide={windowViewSide}
           recenterNonce={recenterNonce}
-          onSelectNearbyPlane={handleSelectNearbyPlane}
           weatherCloudImpactEnabled={weatherOverride === 'auto'}
           onToggleWeatherCloudImpact={() =>
             setWeatherOverride((prev) => (prev === 'auto' ? 'clear' : 'auto'))
@@ -2223,7 +2192,6 @@ export default function App() {
             (isWideScreen ||
               (!selectedPoiId &&
                 !selectedAirport &&
-                !selectedNearbyPlane &&
                 !selectedExplorePoi)) && (
             <motion.button
               key="recenter-pill"
@@ -2304,8 +2272,12 @@ export default function App() {
                       const current = windowViewSide ?? activeLookMode;
                       const nextIdx = (order.indexOf(current) + 1) % order.length;
                       const nextMode = order[nextIdx];
-                      userManualCamRef.current = false;
+                      setSelectedPoiId(null);
+                      setSelectedExplorePoi(null);
+                      setSelectedAirport(null);
+                      userManualCamRef.current = true;
                       setWindowViewSide(nextMode);
+                      setFollowPlane(true);
                     }}
                     title="Tap eye to switch between Chase, Right & Left"
                     className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full hover:bg-white/[0.12] active:scale-95 transition cursor-pointer"
@@ -2323,7 +2295,7 @@ export default function App() {
           })()}
         </AnimatePresence>
 
-        {/* Mobile Default Floating Search Bar (Always ready on mobile unless HUD/card/search is active) */}
+        {/* Mobile Unified Top Bar (Mirrors Desktop Header: Logo · Search · Agents — Exact 46px height aligned with right rail) */}
         <AnimatePresence>
           {!isWideScreen &&
             !isFullMobileSheet &&
@@ -2342,24 +2314,43 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.16 }}
-                className="lg:hidden absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[62px] z-[23]"
+                className="lg:hidden absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[68px] z-[23]"
               >
-                <button
-                  type="button"
-                  onClick={openSearch}
-                  aria-label="Search flights or routes"
-                  className="w-full h-[42px] px-3.5 rounded-full ios-glass-pill flex items-center gap-2.5 text-left active:scale-[0.98] transition"
-                >
-                  <Search className="w-4 h-4 text-white/60 shrink-0" />
-                  <span className="text-[13px] font-medium text-white/65 truncate flex-1">
-                    Search flight # or route…
-                  </span>
-                </button>
+                <div className="w-full h-[46px] pl-2 pr-1.5 rounded-full ios-glass-pill flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickCheck(true)}
+                    aria-label="Window Seat quick guide"
+                    className="w-8 h-8 rounded-full hover:bg-white/10 active:scale-95 flex items-center justify-center text-white shrink-0 transition"
+                  >
+                    <WindowSeatLogo className="w-5 h-5 text-white" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openSearch}
+                    aria-label="Search flights or routes"
+                    className="flex-1 min-w-0 h-full px-1 flex items-center gap-2 text-left active:opacity-80 transition"
+                  >
+                    <Search className="w-3.5 h-3.5 text-white/55 shrink-0" />
+                    <span className="text-[13px] font-medium text-white/70 truncate">
+                      Search flight # or route…
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAgentsModal(true)}
+                    aria-label="Window Seat for Agents"
+                    title="Window Seat for Agents"
+                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 flex items-center justify-center text-white/85 shrink-0 transition"
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </motion.div>
             )}
         </AnimatePresence>
 
-        {/* Unified Clickable Connectivity Pill (Live · Connected · Offline) + FlightyWiFi Offline Banner + Sync Card */}
+        {/* Single Unified 4-State Connectivity Pill (Live · Wi-Fi · Cellular · Offline) + FlightyWiFi Offline Banner */}
         <AnimatePresence>
           {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (() => {
             const trk = liveTrackByFlight[activeFlight.id] ?? null;
@@ -2368,6 +2359,29 @@ export default function App() {
             const isAdsbLive = trk?.syncKind === 'adsb-live' && !isStale;
             const isLive = isGps || isAdsbLive;
             const isOfflineState = effectivelyOffline && !isGps;
+
+            const navConn =
+              typeof navigator !== 'undefined'
+                ? (navigator as unknown as { connection?: { type?: string; effectiveType?: string } }).connection
+                : undefined;
+            const isCellular =
+              !isOfflineState &&
+              !isLive &&
+              (navConn?.type === 'cellular' ||
+                (!isWideScreen &&
+                  navConn?.type !== 'wifi' &&
+                  navConn?.type !== 'ethernet' &&
+                  Boolean(navConn?.effectiveType)));
+
+            const isDeviatedFromLive =
+              isLive &&
+              Boolean(
+                selectedPoiId ||
+                  selectedExplorePoi ||
+                  selectedAirport ||
+                  hasPannedAway ||
+                  (trk && Math.abs(flightProgressPct - trk.progressPct) > 1.5)
+              );
 
             const hasCompassHud =
               Boolean(windowViewSide) || isSimulating || Boolean(selectedPoiId) || hudTapVisible;
@@ -2379,10 +2393,14 @@ export default function App() {
               !hasCompassHud;
 
             const pillLabel = isLive
-              ? 'Live'
+              ? isDeviatedFromLive
+                ? 'Live · Back to plane'
+                : 'Live'
               : isOfflineState
               ? 'Offline'
-              : 'Connected';
+              : isCellular
+              ? 'Cellular'
+              : 'Wi-Fi';
 
             return (
               <motion.div
@@ -2393,42 +2411,40 @@ export default function App() {
                 transition={{ duration: 0.18 }}
                 className={`absolute left-1/2 -translate-x-1/2 z-[24] flex flex-col items-center gap-2 ${
                   mobileSearchBarVisible
-                    ? 'top-[calc(64px+env(safe-area-inset-top))]'
+                    ? 'top-[calc(68px+env(safe-area-inset-top))]'
                     : hasCompassHud
                     ? 'top-[calc(52px+env(safe-area-inset-top))]'
                     : 'top-[calc(14px+env(safe-area-inset-top))]'
                 }`}
               >
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowConnectivityCard((v) => !v)}
-                    title="Connectivity, Airplane-Mode GPS & Offline status"
-                    className={`pointer-events-auto px-3 py-1 rounded-full text-[11px] font-semibold shadow-lg flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap ${
-                      isLive
-                        ? 'bg-[#30D158] text-black font-bold'
-                        : 'ios-glass-pill text-white/90 hover:text-white'
-                    }`}
-                  >
-                    {isLive ? (
-                      <Plane className="w-3 h-3" />
-                    ) : isOfflineState ? (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A]" />
-                    ) : (
-                      <Wifi className="w-3 h-3 text-[#30D158]" />
-                    )}
-                    <span className="font-mono-tabular">{pillLabel}</span>
-                  </button>
-                  {isLive && trk && Math.abs(flightProgressPct - trk.progressPct) > 2 && (
-                    <button
-                      type="button"
-                      onClick={handleSnapToLive}
-                      className="pointer-events-auto px-2.5 py-1 rounded-full bg-[#30D158] text-black text-[10.5px] font-bold shadow-lg active:scale-95 transition whitespace-nowrap"
-                    >
-                      Now
-                    </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isDeviatedFromLive) {
+                      setShowConnectivityCard(false);
+                      handleSnapToLive();
+                    } else {
+                      setShowConnectivityCard((v) => !v);
+                    }
+                  }}
+                  title={
+                    isDeviatedFromLive
+                      ? 'Tap to snap straight back to the live aircraft position'
+                      : 'Connectivity, Airplane-Mode GPS & Offline status'
+                  }
+                  className="pointer-events-auto ios-glass-pill px-2.5 py-1 rounded-full text-[11px] font-semibold text-white/95 hover:text-white shadow-lg flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
+                >
+                  {isLive ? (
+                    <Plane className="w-3 h-3 text-[#30D158]" />
+                  ) : isOfflineState ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A]" />
+                  ) : isCellular ? (
+                    <Signal className="w-3 h-3 text-[#30D158]" />
+                  ) : (
+                    <Wifi className="w-3 h-3 text-[#30D158]" />
                   )}
-                </div>
+                  <span className="font-mono-tabular">{pillLabel}</span>
+                </button>
 
                 {/* Auto FlightyWiFi Notification Banner when Offline */}
                 {isOfflineState && !offlineWifiDismissed && !showConnectivityCard && (
@@ -2470,57 +2486,46 @@ export default function App() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.96 }}
                     transition={{ duration: 0.16 }}
-                    className="pointer-events-auto w-[285px] ios-glass-pill rounded-[22px] p-3.5 text-left space-y-2.5 shadow-2xl"
+                    className="pointer-events-auto w-[248px] bg-[#0B0D12]/95 backdrop-blur-2xl border border-white/15 rounded-[18px] p-3 text-left space-y-2.5 shadow-2xl"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Wifi className="w-3.5 h-3.5 text-white/80 shrink-0" />
-                        <span className="text-xs font-bold text-white truncate">
-                          In-Flight Sync &amp; Offline
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowConnectivityCard(false)}
-                        aria-label="Close connectivity card"
-                        className="w-6 h-6 rounded-full hover:bg-white/12 flex items-center justify-center text-white/60 hover:text-white transition shrink-0"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="rounded-xl bg-white/[0.06] border border-white/10 p-2.5 space-y-1 text-[11px]">
-                      <div className="flex items-center justify-between text-white/85 font-semibold">
-                        <span>Status</span>
-                        <span className="font-mono-tabular text-white">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {isLive ? (
+                          <Plane className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
+                        ) : isOfflineState ? (
+                          <span className="w-2 h-2 rounded-full bg-[#FF9F0A] shrink-0" />
+                        ) : (
+                          <Wifi className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
+                        )}
+                        <span className="text-[11.5px] font-semibold text-white truncate">
                           {isGps
                             ? 'Live · Device GPS'
                             : isAdsbLive
                             ? `Live · ${trk?.providerName || 'ADS-B'}`
                             : isOfflineState
                             ? 'Offline Mode'
-                            : 'Connected'}
+                            : isCellular
+                            ? 'Cellular'
+                            : 'Wi-Fi Connected'}
                         </span>
                       </div>
-                      <p className="text-[10.5px] text-white/55 leading-snug">
-                        {isGps
-                          ? 'Tracking directly from your device GPS near the window.'
-                          : isAdsbLive
-                          ? 'Receiving live transponder updates over Wi-Fi.'
-                          : isOfflineState
-                          ? 'Using cached offline route. Connect to plane Wi-Fi or turn on Airplane-Mode GPS below.'
-                          : 'Connected — live tracking starts automatically at takeoff.'}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowConnectivityCard(false)}
+                        aria-label="Close connectivity card"
+                        className="w-5 h-5 rounded-full hover:bg-white/12 flex items-center justify-center text-white/55 hover:text-white transition shrink-0"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
                     </div>
 
-                    {/* Opt-In Device GPS Toggle with Privacy Guarantee */}
-                    <div className="rounded-xl bg-white/[0.05] border border-white/10 p-2.5 flex items-start justify-between gap-2.5">
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
                       <div className="min-w-0">
-                        <div className="text-[11px] font-semibold text-white">
+                        <div className="text-[11px] font-medium text-white">
                           Airplane-Mode GPS
                         </div>
-                        <div className="text-[10px] text-white/50 leading-snug mt-0.5">
-                          Opt-in · Location stays on your device and is never sent to any server.
+                        <div className="text-[9.5px] text-white/45 leading-tight mt-0.5">
+                          On-device only · never uploaded
                         </div>
                       </div>
                       <button
@@ -2528,34 +2533,36 @@ export default function App() {
                         role="switch"
                         aria-checked={gpsOptIn}
                         onClick={handleToggleGpsOptIn}
-                        className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold transition ${
-                          gpsOptIn
-                            ? 'bg-[#30D158] text-black'
-                            : 'bg-white/[0.12] text-white/75 hover:bg-white/[0.2]'
+                        className={`relative shrink-0 w-9 h-5 rounded-full transition-colors ${
+                          gpsOptIn ? 'bg-[#30D158]' : 'bg-white/15'
                         }`}
                       >
-                        {gpsOptIn ? 'ON' : 'OFF'}
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                            gpsOptIn ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 pt-0.5">
+                    <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.08] text-[10.5px]">
                       <button
                         type="button"
                         onClick={() => {
                           handleDownloadFlightOffline(activeFlight.id);
                           setShowConnectivityCard(false);
                         }}
-                        className="flex-1 py-1.5 px-2.5 rounded-full bg-white text-black text-[11px] font-bold hover:bg-white/90 active:scale-[0.98] transition whitespace-nowrap"
+                        className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-white/90 font-medium transition whitespace-nowrap"
                       >
-                        {activeFlight.offlinePackDownloaded ? 'Cached Offline ✓' : 'Cache Route Offline'}
+                        {activeFlight.offlinePackDownloaded ? 'Cached offline ✓' : 'Cache offline'}
                       </button>
                       <a
                         href="http://flightywifi.com"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="py-1.5 px-2.5 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-[11px] font-semibold text-white/90 transition whitespace-nowrap"
+                        className="px-2 py-1 rounded-full text-white/60 hover:text-white font-medium transition whitespace-nowrap"
                       >
-                        Wi-Fi ↗
+                        flightywifi.com ↗
                       </a>
                     </div>
                   </motion.div>
@@ -2669,7 +2676,7 @@ export default function App() {
 
         {/* Clickable Airport Code Live NOAA METAR Weather Card */}
         <AnimatePresence>
-          {selectedAirport && !isFullMobileSheet && !windowViewSide && (
+          {selectedAirport && !isFullMobileSheet && (
             <motion.div
               key={selectedAirport.iata}
               initial={{ opacity: 0, y: isWideScreen ? -10 : 10, scale: 0.97 }}
@@ -2796,74 +2803,12 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Nearby Live Plane Info Card (adsb.lol) */}
-        <AnimatePresence>
-          {selectedNearbyPlane && !isFullMobileSheet && (
-            <motion.div
-              key={selectedNearbyPlane.hex}
-              initial={{ opacity: 0, y: 10, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              style={isWideScreen ? undefined : { bottom: controlsBottomOffset }}
-              className="flex absolute left-3 right-3 lg:top-4 lg:left-4 lg:bottom-auto lg:right-auto z-20 lg:w-[320px] ios-glass-pill rounded-[24px] p-4 flex-col gap-2.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-white/50">
-                    Live Nearby Aircraft
-                  </div>
-                  <div className="text-sm font-bold text-white font-mono-tabular truncate">
-                    {selectedNearbyPlane.callsign}
-                    {selectedNearbyPlane.aircraftType ? ` · ${selectedNearbyPlane.aircraftType}` : ''}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedNearbyPlane(null);
-                    setSelectedNearbyRoute(null);
-                  }}
-                  aria-label="Close nearby aircraft card"
-                  className="w-7 h-7 rounded-full hover:bg-white/12 flex items-center justify-center text-white/60 transition shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between text-xs text-white/75 font-mono-tabular">
-                <span>
-                  {loadingNearbyRoute
-                    ? 'Looking up route…'
-                    : selectedNearbyRoute
-                    ? `${selectedNearbyRoute.originIata} → ${selectedNearbyRoute.destinationIata}`
-                    : 'Live ADS-B position'}
-                </span>
-                <span className="text-white/55">
-                  {selectedNearbyPlane.altitudeFt.toLocaleString()} ft · {selectedNearbyPlane.groundSpeedKt} kt
-                </span>
-              </div>
-
-              {selectedNearbyRoute && (
-                <button
-                  type="button"
-                  onClick={handleOpenNearbyFlightPath}
-                  className="w-full py-2 px-3 rounded-xl bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-[0.98] transition"
-                >
-                  Open Flight Path ({selectedNearbyRoute.originIata} → {selectedNearbyRoute.destinationIata})
-                </button>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination; shows on BOTH mobile & desktop during Start/Play and manual stepping) */}
+        {/* Floating Route Stop Cycle Card (Origin -> All POIs -> Destination) */}
         <AnimatePresence>
           {activeFlight &&
             activeTab === 'detail' &&
             !isFullMobileSheet &&
-            (Boolean(selectedPoiId) || (!windowViewSide && isWideScreen)) &&
-            !selectedNearbyPlane &&
+            Boolean(selectedPoiId) &&
             !selectedAirport &&
             !selectedExplorePoi && (() => {
             const stopIds: string[] = Array.from(
@@ -2871,6 +2816,7 @@ export default function App() {
             );
             const totalStops = stopIds.length;
             const activeStopIdx = selectedPoiId ? stopIds.indexOf(selectedPoiId) : -1;
+            if (activeStopIdx === -1) return null;
 
             const stepStop = (delta: number) => {
               manualPoiLockUntilRef.current = Date.now() + 11000;
@@ -2879,12 +2825,6 @@ export default function App() {
               setHasPannedAway(false);
               // Clear 3D window camera so Google Earth 3D flyTo + 36° terrain orbit pans directly onto the site!
               setWindowViewSide(null);
-              if (activeStopIdx === -1) {
-                const startId = delta > 0 ? '__origin__' : '__dest__';
-                setSelectedPoiId(startId);
-                setFlightProgressPct(startId === '__origin__' ? 0 : 100);
-                return;
-              }
               const nextIdx = (activeStopIdx + delta + totalStops) % totalStops;
               const nextId = stopIds[nextIdx];
               setSelectedPoiId(nextId);
@@ -2899,44 +2839,6 @@ export default function App() {
                 }
               }
             };
-
-            // When no stop is open yet on Desktop, place the Tour Route cycler pill cleanly on the top-right (beside the right rail)
-            if (activeStopIdx === -1) {
-              if (!isWideScreen) return null;
-              return (
-                <motion.div
-                  key="desktop-route-cycler"
-                  initial={{ opacity: 0, y: -8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  className="hidden lg:flex items-center gap-2 absolute top-4 right-[72px] z-[26] ios-glass-pill rounded-full px-3 py-2"
-                >
-                  <button
-                    type="button"
-                    onClick={() => stepStop(-1)}
-                    aria-label="Jump to arrival airport"
-                    className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepStop(1)}
-                    className="px-2.5 text-xs font-semibold text-white hover:text-white/80 transition whitespace-nowrap"
-                  >
-                    {activeFlight.origin.iata} → {activeFlight.destination.iata} · {totalStops} Stops
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepStop(1)}
-                    aria-label="Start route tour from departure airport"
-                    className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </motion.div>
-              );
-            }
 
             const isOrigin = selectedPoiId === '__origin__';
             const isDest = selectedPoiId === '__dest__';
@@ -3007,14 +2909,32 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          setSelectedPoiId(null);
-                          setHasPannedAway(false);
-                          setFollowPlane(true);
-                          setWindowViewSide('CHASE');
-                          setRecenterNonce((n) => n + 1);
+                          const liveTrk = liveTrackByFlight[activeFlight.id];
+                          if (liveTrk && (liveTrk.syncKind === 'gps-live' || liveTrk.syncKind === 'adsb-live')) {
+                            handleSnapToLive();
+                          } else {
+                            setIsSimulating(false);
+                            setSelectedPoiId(null);
+                            setSelectedExplorePoi(null);
+                            setSelectedAirport(null);
+                            setHasPannedAway(false);
+                            setFollowPlane(false);
+                            setWindowViewSide(null);
+                            setRecenterNonce((n) => n + 1);
+                          }
                         }}
-                        aria-label="Recenter on plane"
-                        title="Back to plane (Chase view)"
+                        aria-label={
+                          liveTrackByFlight[activeFlight.id]?.syncKind === 'gps-live' ||
+                          liveTrackByFlight[activeFlight.id]?.syncKind === 'adsb-live'
+                            ? 'Snap back to live aircraft'
+                            : 'Zoom out to full flight overview'
+                        }
+                        title={
+                          liveTrackByFlight[activeFlight.id]?.syncKind === 'gps-live' ||
+                          liveTrackByFlight[activeFlight.id]?.syncKind === 'adsb-live'
+                            ? 'Back to live aircraft'
+                            : 'Flight overview'
+                        }
                         className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
                       >
                         <Plane className="w-3.5 h-3.5" />

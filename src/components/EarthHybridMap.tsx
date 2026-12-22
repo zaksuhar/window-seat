@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type * as GeoJSON from 'geojson';
 import {
   Map as MapLibreMap,
   Marker,
@@ -571,6 +572,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const airportOverlayRef = useRef<HTMLDivElement | null>(null);
+  const exploreOverlayRef = useRef<HTMLDivElement | null>(null);
   const planeOverlayRef = useRef<HTMLDivElement | null>(null);
   const planeWrapperRef = useRef<HTMLButtonElement | null>(null);
   const viewportSizeRef = useRef<{ w: number; h: number }>({ w: 1200, h: 800 });
@@ -622,7 +624,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   onSelectAirportRef.current = onSelectAirport;
   const onSelectExplorePoiRef = useRef(onSelectExplorePoi);
   onSelectExplorePoiRef.current = onSelectExplorePoi;
-  const exploreMarkersRef = useRef<Marker[]>([]);
+  const explorePoiStoreRef = useRef<Map<string, ExploreMapPoi>>(new Map());
+  const exploreDomItemsRef = useRef<Array<{ item: ExploreMapPoi; el: HTMLButtonElement }>>([]);
   const exploreFetchTimerRef = useRef<number | null>(null);
   const lastExploreCenterRef = useRef<{ lat: number; lon: number } | null>(null);
   const onZoomChangeRef = useRef(onZoomChange);
@@ -650,8 +653,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       lat: number,
       centerLon: number,
       centerLat: number,
-      curZoom: number
+      curZoom = 4
     ): boolean => {
+      const safeZoom = Number.isFinite(curZoom) ? curZoom : 4;
       const phi1 = centerLat * DEG;
       const phi2 = lat * DEG;
       const dLam = (lon - centerLon) * DEG;
@@ -659,9 +663,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         Math.sin(phi1) * Math.sin(phi2) +
         Math.cos(phi1) * Math.cos(phi2) * Math.cos(dLam);
       const maxDeg =
-        curZoom <= 2.8
+        safeZoom <= 2.8
           ? 84
-          : Math.min(82, 240 / Math.pow(2, Math.max(0, curZoom - 1)) + 14);
+          : Math.min(82, 240 / Math.pow(2, Math.max(0, safeZoom - 1)) + 14);
       return cosC > Math.cos(maxDeg * DEG);
     };
 
@@ -720,9 +724,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const mapBounds = map.getBounds();
       const viewW = viewportSizeRef.current.w;
       const viewH = viewportSizeRef.current.h;
+      const hasActive = Boolean(curActive);
       for (const item of airportDomItemsRef.current) {
         const { apt, el, isPrimary } = item;
-        if (!isPrimary && curZoom < 6.0) {
+        // When an active flight is loaded, hide surrounding non-route airports (e.g. EWR floating over Manhattan)
+        // during close-up 3D POI pans (zoom >= 11.2) or wide overviews (zoom < 7.5)
+        if (!isPrimary && (curZoom < (hasActive ? 7.5 : 6.0) || (hasActive && curZoom >= 11.2))) {
           el.style.display = 'none';
           continue;
         }
@@ -757,6 +764,32 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           pt.x > viewW + 36 ||
           pt.y < -36 ||
           pt.y > viewH + 36
+        ) {
+          el.style.display = 'none';
+          continue;
+        }
+        el.style.display = '';
+        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      }
+
+      // Pixel-lock Grey Discovery Dots 1:1 onto exact geographic coordinates (0.0px drift on pan/tilt/3D globe!)
+      for (const { item, el } of exploreDomItemsRef.current) {
+        if (curZoom < 5.0) {
+          el.style.display = 'none';
+          continue;
+        }
+        if (is3DGlobe && !isPointVisibleOnGlobe(item.lon, item.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
+          el.style.display = 'none';
+          continue;
+        }
+        const pt = map.project([item.lon, item.lat]);
+        if (
+          !Number.isFinite(pt.x) ||
+          !Number.isFinite(pt.y) ||
+          pt.x < -28 ||
+          pt.x > viewW + 28 ||
+          pt.y < -28 ||
+          pt.y > viewH + 28
         ) {
           el.style.display = 'none';
           continue;
@@ -914,7 +947,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const ptPrev = map.project(tangentPrevCoord);
       const ptNext = map.project(tangentNextCoord);
       const planeOnFront =
-        !is3DGlobe || isPointVisibleOnGlobe(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat);
+        !is3DGlobe || isPointVisibleOnGlobe(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat, zoom);
       if (planeWrapperRef.current) {
         if (
           !planeOnFront ||
@@ -1156,10 +1189,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     };
 
+    let lastEmittedZoom = -1;
     const handleZoom = () => {
       const z = map.getZoom();
       setIsZoomedForLabels(z >= 7.5);
-      onZoomChangeRef.current?.(z);
+      if (Math.abs(z - lastEmittedZoom) >= 0.25) {
+        lastEmittedZoom = z;
+        onZoomChangeRef.current?.(z);
+      }
     };
 
     const handleUserInteractStart = (e: { originalEvent?: unknown }) => {
@@ -1176,15 +1213,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const fetchExploreGreyDots = async () => {
       const z = map.getZoom();
       if (z < 5.2) {
-        for (const m of exploreMarkersRef.current) m.remove();
-        exploreMarkersRef.current = [];
-        lastExploreCenterRef.current = null;
         return;
       }
       const center = map.getCenter();
       if (
         lastExploreCenterRef.current &&
-        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lng) < 0.08
+        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lon) < 0.14
       ) {
         return;
       }
@@ -1296,18 +1330,28 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           items.push(cand.item);
         }
 
-        for (const m of exploreMarkersRef.current) m.remove();
-        exploreMarkersRef.current = items.map((item) => {
-          // Plain MapLibre root (never put CSS transition/scale on the Marker root element)
-          const root = document.createElement('div');
-          root.style.zIndex = '15';
+        // Accumulate discovered landmarks in persistent store so existing grey dots NEVER jump or vanish when panning!
+        const overlay = exploreOverlayRef.current;
+        if (!overlay) return;
+        const store = explorePoiStoreRef.current;
+        let addedAny = false;
 
-          // Generous 32px hit area for effortless mobile tap & desktop hover/click
+        for (const item of items) {
+          if (store.has(item.id)) continue;
+          const dupCoord = Array.from(store.values()).some(
+            (ex) => Math.hypot(ex.lat - item.lat, ex.lon - item.lon) < 0.015
+          );
+          if (dupCoord) continue;
+          store.set(item.id, item);
+          addedAny = true;
+
+          // Generous 32px screen-locked hit button (NO CSS transition on transform!)
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.setAttribute('aria-label', `Explore ${item.title}`);
           btn.className =
-            'group relative w-8 h-8 flex items-center justify-center cursor-pointer touch-manipulation focus:outline-none';
+            'group absolute top-0 left-0 pointer-events-auto w-8 h-8 flex items-center justify-center cursor-pointer touch-manipulation select-none focus:outline-none';
+          btn.style.willChange = 'transform';
 
           const dot = document.createElement('span');
           dot.className =
@@ -1321,13 +1365,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
           btn.appendChild(dot);
           btn.appendChild(tip);
-          root.appendChild(btn);
 
           btn.addEventListener('mouseenter', () => {
-            root.style.zIndex = '28';
+            btn.style.zIndex = '28';
           });
           btn.addEventListener('mouseleave', () => {
-            root.style.zIndex = '15';
+            btn.style.zIndex = '';
           });
           btn.addEventListener('mousedown', (ev) => {
             ev.stopPropagation();
@@ -1335,7 +1378,18 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           btn.addEventListener('click', (ev) => {
             ev.stopPropagation();
             onSelectExplorePoiRef.current?.(item);
+            if (modeRef.current === '3d' && !terrainUnavailableRef.current) {
+              try {
+                if (!terrainActiveRef.current) {
+                  map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 1.8 : 1.5 });
+                  terrainActiveRef.current = true;
+                }
+              } catch {
+                // ignore
+              }
+            }
             isProgrammaticMoveRef.current = true;
+            map.stop();
             map.flyTo({
               center: [item.lon, item.lat],
               zoom: Math.max(map.getZoom(), 13.8),
@@ -1345,10 +1399,21 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             });
           });
 
-          return new Marker({ element: root, anchor: 'center' })
-            .setLngLat([item.lon, item.lat])
-            .addTo(map);
-        });
+          overlay.appendChild(btn);
+          exploreDomItemsRef.current.push({ item, el: btn });
+        }
+
+        // Cap persistent cache at 60 dots (evicting oldest far-away entries first)
+        while (exploreDomItemsRef.current.length > 60) {
+          const oldest = exploreDomItemsRef.current.shift();
+          if (oldest) {
+            oldest.el.remove();
+            store.delete(oldest.item.id);
+          }
+        }
+        if (addedAny) {
+          redrawSvgRoutes();
+        }
       } catch {
         // offline or transient
       }
@@ -1364,16 +1429,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }, 550);
     };
 
-    const scheduleRedrawSvg = () => {
-      if (svgRafRef.current !== null) return;
-      svgRafRef.current = requestAnimationFrame(() => {
-        svgRafRef.current = null;
-        redrawSvgRoutes();
-      });
+    // Run synchronously inside MapLibre's render/move loop (0-frame latency, 0.0px drift vs 3D terrain & markers!)
+    const syncRedrawSvg = () => {
+      redrawSvgRoutes();
     };
 
     const handleRotate = () => {
-      scheduleRedrawSvg();
+      redrawSvgRoutes();
     };
 
     const handleError = (rawEvent: unknown) => {
@@ -1427,8 +1489,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const initialExploreTimer = window.setTimeout(() => {
       fetchExploreGreyDots();
     }, 1100);
-    map.on('render', scheduleRedrawSvg);
-    map.on('move', scheduleRedrawSvg);
+    map.on('render', syncRedrawSvg);
+    map.on('move', syncRedrawSvg);
+    map.on('resize', syncRedrawSvg);
     map.on('zoom', handleZoom);
     map.on('dragstart', handleUserInteractStart);
     map.on('rotatestart', handleUserInteractStart);
@@ -1455,8 +1518,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       map.off('style.load', handleLoad);
       map.off('styledata', handleLoad);
       map.off('load', handleLoad);
-      map.off('render', scheduleRedrawSvg);
-      map.off('move', scheduleRedrawSvg);
+      map.off('render', syncRedrawSvg);
+      map.off('move', syncRedrawSvg);
+      map.off('resize', syncRedrawSvg);
       map.off('zoom', handleZoom);
       map.off('dragstart', handleUserInteractStart);
       map.off('rotatestart', handleUserInteractStart);
@@ -1473,8 +1537,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         window.clearTimeout(exploreFetchTimerRef.current);
         exploreFetchTimerRef.current = null;
       }
-      for (const m of exploreMarkersRef.current) m.remove();
-      exploreMarkersRef.current = [];
+      for (const { el } of exploreDomItemsRef.current) el.remove();
+      exploreDomItemsRef.current = [];
+      explorePoiStoreRef.current.clear();
       planeWrapperRef.current?.remove();
       planeWrapperRef.current = null;
       planeSunDotRef.current = null;
@@ -1784,7 +1849,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const pill = document.createElement('span');
       pill.className = isPrimary
         ? 'inline-flex items-center px-2.5 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold tracking-tight shadow-[0_3px_12px_rgba(0,0,0,0.72)] ring-1 ring-black/20 transition-transform duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight'
-        : 'inline-flex items-center px-2 py-0.5 rounded-full bg-white/85 hover:bg-white text-black text-[9.5px] font-bold tracking-tight shadow-[0_2px_10px_rgba(0,0,0,0.65)] ring-1 ring-black/20 transition-transform duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight';
+        : 'inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#0B0F17]/75 hover:bg-white text-white/70 hover:text-black border border-white/20 text-[9px] font-semibold tracking-tight shadow-[0_2px_8px_rgba(0,0,0,0.6)] transition-all duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight';
       pill.textContent = apt.iata;
 
       // Desktop hover official full airport name tooltip (unabbreviated)
@@ -1873,23 +1938,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       });
       container.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        onUserPanRef.current();
+        // Reset lastFocusedPoiRef so re-clicking the same pin smoothly re-centers in 3D
+        lastFocusedPoiRef.current = null;
         onSelectPoiRef.current(poi);
-        const panoZoom =
-          poi.category === 'Volcano' ||
-          poi.category === 'Mountain' ||
-          poi.category === 'Glacier' ||
-          poi.category === 'Canyon'
-            ? 12.8
-            : 13.6;
-        isProgrammaticMoveRef.current = true;
-        map.flyTo({
-          center: [poi.lon, poi.lat],
-          zoom: Math.max(map.getZoom(), panoZoom),
-          pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 66 : 0,
-          duration: 820,
-          essential: true,
-        });
       });
 
       const marker = new Marker({
@@ -1930,13 +1981,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const isDimmed = Boolean(poiVis?.isDimmed);
       const isHighlightedNight = Boolean(poiVis?.isHighlightedNight);
 
-      const dotBg = isHighlightedNight
-        ? '#FACC15'
-        : poi.side === 'LEFT'
-        ? '#38BDF8'
-        : poi.side === 'RIGHT'
-        ? '#F59E0B'
-        : '#34D399';
+      const dotBg =
+        poi.side === 'LEFT'
+          ? '#38BDF8'
+          : poi.side === 'RIGHT'
+          ? '#FF9F0A'
+          : '#34D399';
 
       container.style.opacity = isSelected
         ? '1'
@@ -1967,7 +2017,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           : isNearby
           ? 'bg-[#0B0F17]/95 text-white border border-white/45'
           : isHighlightedNight
-          ? 'bg-[#18181C]/95 text-[#FACC15] border border-[#FACC15]/40'
+          ? 'bg-[#18181C]/95 text-white border border-white/45'
           : 'bg-[#18181C]/88 text-white border border-white/15'
       }`;
 
@@ -1980,7 +2030,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : isNearby
         ? `0 0 0 5px ${dotBg}44`
         : isHighlightedNight
-        ? '0 0 0 4px rgba(250, 204, 21, 0.28)'
+        ? '0 0 0 4px rgba(255, 255, 255, 0.28)'
         : 'none';
       marker.setOffset([0, 0]);
     }
@@ -2079,15 +2129,21 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     });
   }, [mapReady, activeFlight, tracksById, focusPlaneNonce]);
 
-  // Focus camera smoothly when POI is selected + 30° Cinematic 3D Landmark Orbit!
+  // Focus camera smoothly in full 3D when a POI is clicked + 36° Cinematic 3D Landmark Orbit!
+  const activeFlightId = activeFlight?.id ?? null;
   useEffect(() => {
     const map = mapRef.current;
+    const curFlight = activeFlightRef.current;
     if (orbitRafRef.current !== null) {
       cancelAnimationFrame(orbitRafRef.current);
       orbitRafRef.current = null;
     }
-    if (!map || !mapReady || !activeFlight) {
+    if (!map || !mapReady || !curFlight) {
       lastFocusedPoiRef.current = selectedPoiId;
+      return;
+    }
+    // During active 3D Chase / Window playback, the 3D Camera Suite owns the camera smoothly
+    if (windowViewSide) {
       return;
     }
     if (!selectedPoiId) {
@@ -2098,75 +2154,141 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return;
     }
     lastFocusedPoiRef.current = selectedPoiId;
+
+    // Immediately enable 3D terrain & 3D buildings BEFORE flyTo so landmarks always load in full 3D!
+    const use3D = modeRef.current === '3d' && !terrainUnavailableRef.current;
+    if (use3D) {
+      try {
+        if (!terrainActiveRef.current) {
+          map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 1.8 : 1.5 });
+          terrainActiveRef.current = true;
+        }
+        if (map.getLayer('city-3d-buildings')) {
+          map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+        }
+      } catch {
+        // ignore if style mid-load
+      }
+    }
+
     if (selectedPoiId === '__origin__' || selectedPoiId === '__dest__') {
-      const apt = selectedPoiId === '__origin__' ? activeFlight.origin : activeFlight.destination;
+      const apt = selectedPoiId === '__origin__' ? curFlight.origin : curFlight.destination;
       isProgrammaticMoveRef.current = true;
+      map.stop();
       map.flyTo({
         center: [apt.lon, apt.lat],
         zoom: Math.max(map.getZoom(), 13.5),
-        pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 60 : 0,
-        duration: 780,
+        pitch: use3D ? 62 : 0,
+        duration: 820,
         essential: true,
       });
       return;
     }
-    const poi = activeFlight.pois.find((p) => p.id === selectedPoiId);
+    const poi = curFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 
-    // Lower, crisp Google Earth-style 3D pano zoom so full 3D buildings, peaks & landmarks stand out clearly
-    const panoZoom =
+    // Frame BOTH the flight path / aircraft icon AND the 3D landmark together so the user always has
+    // true window-seat spatial perspective looking from the flight corridor out toward the sight!
+    const activeCoords = tracksByIdRef.current[curFlight.id] ?? [];
+    let targetCenter: [number, number] = [poi.lon, poi.lat];
+    let targetBearing = map.getBearing();
+    let targetZoom =
       poi.category === 'Volcano' ||
       poi.category === 'Mountain' ||
       poi.category === 'Glacier' ||
       poi.category === 'Canyon'
-        ? 12.8
-        : 13.6;
-    const targetZoom = Math.max(map.getZoom(), panoZoom);
-    const targetPitch = modeRef.current === '3d' && !terrainUnavailableRef.current ? 66 : 0;
-    const startBearing = map.getBearing();
+        ? 12.2
+        : 12.8;
+    let targetPitch = use3D ? 62 : 0;
+
+    if (activeCoords.length >= 2) {
+      const anchorPct =
+        Math.abs(progressRef.current - poi.progressPct) <= 6
+          ? progressRef.current
+          : Math.max(0, Math.min(100, poi.progressPct - 1.2));
+      const { pos: planePos } = getPlanePosition(activeCoords, anchorPct);
+      const dLatNm = (poi.lat - planePos[1]) * 60;
+      const dLonNm =
+        shortestAngleDiff(planePos[0], poi.lon) *
+        60 *
+        Math.cos(((poi.lat + planePos[1]) * 0.5 * Math.PI) / 180);
+      const distNm = Math.hypot(dLatNm, dLonNm);
+
+      if (distNm >= 0.4) {
+        const lookBearing = computeBearingDeg(planePos, [poi.lon, poi.lat]);
+        // Angle slightly from behind the aircraft looking forward-out across the flight path toward the POI
+        const sideOffsetDeg = poi.side === 'LEFT' ? -16 : poi.side === 'RIGHT' ? 16 : -10;
+        targetBearing = (lookBearing + sideOffsetDeg + 360) % 360;
+
+        // Weighted midpoint keeps the flight path & plane icon in the lower/foreground frame while centering the 3D landmark
+        const poiWeight = distNm <= 6 ? 0.66 : distNm <= 20 ? 0.58 : 0.54;
+        const midLon = planePos[0] + shortestAngleDiff(planePos[0], poi.lon) * poiWeight;
+        const midLat = planePos[1] + (poi.lat - planePos[1]) * poiWeight;
+        targetCenter = [midLon, midLat];
+
+        // Distance-aware zoom guarantees both the flight corridor + plane and the 3D landmark remain cleanly visible
+        const spanDeg = Math.max(0.03, (distNm * 1.65) / 60);
+        const vpMin = Math.max(320, Math.min(viewportSizeRef.current.w, viewportSizeRef.current.h));
+        const fitZoom = Math.log2((360 * (vpMin / 256)) / (spanDeg * 1.45));
+        const maxCloseZoom =
+          poi.category === 'Skyline' || poi.category === 'Monument' ? 12.6 : 12.2;
+        targetZoom = Math.max(8.2, Math.min(maxCloseZoom, fitZoom));
+        targetPitch = use3D ? (distNm > 25 ? 58 : 63) : 0;
+      }
+    }
 
     isProgrammaticMoveRef.current = true;
-    map.flyTo({
-      center: [poi.lon, poi.lat],
-      zoom: targetZoom,
-      pitch: targetPitch,
-      duration: 820,
-      essential: true,
-    });
+    map.stop();
 
-    // Smooth Google Earth 3D 36° Landmark Orbit (works whether inspecting from Overview OR during playback!)
-    if (modeRef.current === '3d' && !terrainUnavailableRef.current) {
-      const orbitDelay = window.setTimeout(() => {
-        if (lastFocusedPoiRef.current !== selectedPoiId) return;
-        const orbitStart = performance.now();
-        const orbitDurationMs = 8500;
-        const stepOrbit = (now: number) => {
-          const t = Math.min(1, (now - orbitStart) / orbitDurationMs);
-          // Smooth ease-in-out sine curve through 36° around the landmark
-          const eased = 0.5 - 0.5 * Math.cos(t * Math.PI);
-          isProgrammaticMoveRef.current = true;
-          map.jumpTo({
-            center: [poi.lon, poi.lat],
-            bearing: startBearing + eased * 36,
-          });
-          if (t < 1) {
-            orbitRafRef.current = requestAnimationFrame(stepOrbit);
-          } else {
-            orbitRafRef.current = null;
-          }
-        };
-        orbitRafRef.current = requestAnimationFrame(stepOrbit);
-      }, 780);
-
-      return () => {
-        window.clearTimeout(orbitDelay);
-        if (orbitRafRef.current !== null) {
-          cancelAnimationFrame(orbitRafRef.current);
+    let cancelled = false;
+    const startOrbit = () => {
+      if (cancelled || lastFocusedPoiRef.current !== selectedPoiId || !use3D) return;
+      const startBearing = map.getBearing();
+      const orbitStart = performance.now();
+      const orbitDurationMs = 8500;
+      const stepOrbit = (now: number) => {
+        if (cancelled || lastFocusedPoiRef.current !== selectedPoiId) {
+          orbitRafRef.current = null;
+          return;
+        }
+        const t = Math.min(1, (now - orbitStart) / orbitDurationMs);
+        const eased = 0.5 - 0.5 * Math.cos(t * Math.PI);
+        isProgrammaticMoveRef.current = true;
+        map.jumpTo({
+          center: targetCenter,
+          bearing: startBearing + eased * 18,
+        });
+        if (t < 1) {
+          orbitRafRef.current = requestAnimationFrame(stepOrbit);
+        } else {
           orbitRafRef.current = null;
         }
       };
+      orbitRafRef.current = requestAnimationFrame(stepOrbit);
+    };
+
+    if (use3D) {
+      map.once('moveend', startOrbit);
     }
-  }, [mapReady, activeFlight, selectedPoiId, windowViewSide]);
+
+    map.flyTo({
+      center: targetCenter,
+      zoom: targetZoom,
+      bearing: targetBearing,
+      pitch: targetPitch,
+      duration: 850,
+      essential: true,
+    });
+
+    return () => {
+      cancelled = true;
+      map.off('moveend', startOrbit);
+      if (orbitRafRef.current !== null) {
+        cancelAnimationFrame(orbitRafRef.current);
+        orbitRafRef.current = null;
+      }
+    };
+  }, [mapReady, activeFlightId, selectedPoiId, windowViewSide, isSideBySide]);
 
   // InboundAir-style Atmospheric 3D Sky + Horizon Fog + Zoom-Adaptive Terrain Performance
   useEffect(() => {
@@ -2258,16 +2380,25 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const prevWindowModeRef = useRef<Camera3DMode>(null);
   const prevWindowPoiRef = useRef<string | null>(null);
 
-  // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window (yields cleanly during Inspect Landmark mode!)
+  // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !activeFlight || !windowViewSide) {
       prevWindowModeRef.current = windowViewSide;
       return;
     }
-    // Yield camera cleanly to the Google Earth 3D POI orbit whenever user is actively inspecting a landmark
-    if (selectedPoiId && !followPlane) {
-      return;
+    // Cancel any leftover landmark orbit so Eye mode switches respond immediately
+    if (orbitRafRef.current !== null) {
+      cancelAnimationFrame(orbitRafRef.current);
+      orbitRafRef.current = null;
+    }
+    if (modeRef.current === '3d' && !terrainUnavailableRef.current && !terrainActiveRef.current) {
+      try {
+        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 1.8 : 1.5 });
+        terrainActiveRef.current = true;
+      } catch {
+        // ignore
+      }
     }
     const coords = tracksById[activeFlight.id] ?? [];
     if (coords.length < 2) return;
@@ -2341,6 +2472,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     isProgrammaticMoveRef.current = true;
     if (modeOrPoiChanged) {
+      map.stop();
       map.easeTo({
         center: targetCenter,
         zoom: targetZoom,
@@ -2357,7 +2489,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         bearing: lookBearing,
       });
     }
-  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId, followPlane]);
+  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId, isSideBySide]);
 
   // Continuous smooth 60fps follow during playback (skipped whenever 3D Camera Suite owns the camera!)
   useEffect(() => {
@@ -2550,6 +2682,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeLinejoin="round"
         />
       </svg>
+      {/* Screen-locked Grey Discovery Dots aligned 1:1 with exact ground coordinates (0.0px drift!) */}
+      <div
+        ref={exploreOverlayRef}
+        className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-[13]"
+      />
       {/* Screen-locked Airport Code Pills aligned 1:1 with SVG flight endpoints */}
       <div
         ref={airportOverlayRef}

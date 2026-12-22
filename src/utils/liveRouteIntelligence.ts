@@ -16,7 +16,7 @@ import type { AuroraForecast } from './liveTelemetry';
 import { BAD_AERIAL_IMAGE_RX, cleanAerialDisplayTitle } from './aerialCuration';
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php';
-const LIVE_CACHE_PREFIX = 'ws_live_intel_v5_';
+const LIVE_CACHE_PREFIX = 'ws_live_intel_v6_';
 const memoryIntelCache = new Map<string, ScenicPOI[]>();
 
 interface WikiGeoPage {
@@ -40,7 +40,7 @@ const BLOCKLIST_PATTERNS = [
   // Reject street-level statues, war memorials, numbered/local bridges, canal locks, tiny creeks & town parks
   /\b(war memorial|soldiers monument|flag monument|veterans memorial|confederate|memorial park|memorial statue|cenotaph|obelisk|plaque|bust of|statue of)\b/i,
   /\b(bridge \d+|bridge no\.|covered bridge|footbridge|pedestrian bridge|railroad bridge|railway bridge|swing bridge|lift bridge|bascule|trestle|viaduct|overpass|underpass|canal lock|lock \d+)\b/i,
-  /\b(creek|brook|branch|run|ditch|drain|pond|swamp|marsh|bog|slough|tributary|county park|city park|academy park|main street)\b/i,
+  /\b(creek|brook|branch|run|ditch|drain|pond|swamp|marsh|bog|slough|tributary|county park|city park|state park|academy park|main street)\b/i,
 ];
 
 const EXTRACT_REJECT_PATTERNS = [
@@ -381,10 +381,10 @@ export async function discoverLiveCorridorPois(
         if (!cls.macroScale && (altAtAbeam > 15000 || !isTerminalPhase)) {
           continue;
         }
-        // Global night-leg filter: skip unlit dark-terrain Wikipedia discoveries during pitch-dark night crossings
+        // Global night-leg filter: skip unlit dark-terrain Wikipedia discoveries during night crossings
         const crossingTs = getCrossingTimestampMs(flight, abeamPct);
         const sunElevAtCrossing = computeSunElevationDeg(coord.lat, coord.lon, crossingTs);
-        if (sunElevAtCrossing < -6 && !cls.litAtNight) {
+        if (sunElevAtCrossing < -4 && !cls.litAtNight) {
           continue;
         }
         const maxLateralMiles = computeMaxVisibleDistanceMiles(cls.category, altAtAbeam);
@@ -775,7 +775,7 @@ export function optimizeFlightOverviewLive(
     return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
   };
 
-  const sideWord = recommendedSide === 'LEFT' ? 'Left window (A)' : 'Right window (F)';
+  const sideWord = recommendedSide === 'LEFT' ? 'Left window' : 'Right window';
   const topHighlightText =
     winnerHighlights.length > 0
       ? `featuring ${formatList(winnerHighlights.slice(0, 2))}`
@@ -862,22 +862,22 @@ export function optimizeFlightOverviewLive(
 
   const leftSideSummary = hasCuratedLeft
     ? flight.aiOverview.leftSideSummary
-    : composePhaseNarrative('Left windows (A)', leftPhases, leftSunPhrase, flight.origin.city);
+    : composePhaseNarrative('Left windows', leftPhases, leftSunPhrase, flight.origin.city);
 
   const rightSideSummary = hasCuratedRight
     ? flight.aiOverview.rightSideSummary
-    : composePhaseNarrative('Right windows (F)', rightPhases, rightSunPhrase, flight.destination.city);
+    : composePhaseNarrative('Right windows', rightPhases, rightSunPhrase, flight.destination.city);
 
   const sunlightNote = glare.isFullNight
     ? hasLiveAurora
       ? `Night crossing with NOAA Kp ${aurora?.kpIndex.toFixed(1)} — look ${polewardSide.toLowerCase()} for potential aurora glow.`
       : 'Night flight — city skylines, coastal highways, and illuminated harbors stand out best on climb and approach.'
     : hasSolarEvent
-    ? `${glare.solarEventLabel} (${glare.solarEventDetail}) · Shade favors ${glare.shadeSide === 'LEFT' ? 'Left (A)' : 'Right (F)'}.`
+    ? `${glare.solarEventLabel} (${glare.solarEventDetail}) · Shade favors ${glare.shadeSide === 'LEFT' ? 'Left' : 'Right'}.`
     : `Sun sits mostly on the ${glare.leftSunPct > glare.rightSunPct ? 'left' : 'right'} (${Math.max(
         glare.leftSunPct,
         glare.rightSunPct
-      )}%) — ${glare.shadeSide === 'LEFT' ? 'Left (A)' : 'Right (F)'} stays cooler and glare-free.`;
+      )}%) — ${glare.shadeSide === 'LEFT' ? 'Left' : 'Right'} stays cooler and glare-free.`;
 
   return {
     ...flight.aiOverview,

@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { X, Armchair, Sparkles, Check, Compass } from 'lucide-react';
 import type { CabinSeatPosition, FlightRecord, SeatAssignment } from '../types/flight';
-import { getFlightPrimaryTitle, hasRealFlightNumber } from '../utils/flightDisplay';
 
 interface SeatPickerModalProps {
   flight: FlightRecord;
@@ -301,46 +300,22 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
       >
         <div className="sm:hidden w-10 h-1 bg-[#3A3A3C] rounded-full mx-auto mt-3" />
 
-        {/* Airline-Grade Header */}
-        <div className="px-5 pt-4 pb-3 border-b border-white/[0.08] space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-white tracking-tight">Choose Seat</h2>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close seat selector"
-              className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.17] active:scale-95 flex items-center justify-center text-white transition shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
+        {/* Minimal Airline-Grade Header */}
+        <div className="px-5 pt-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-white tracking-tight leading-tight">Choose Seat</h2>
+            <p className="text-[11.5px] text-white/55 mt-0.5 truncate">
+              {flight.origin.iata} → {flight.destination.iata} · {layout.configLabel} · {overWing ? 'Over Wing' : 'Clear View'}
+            </p>
           </div>
-          <div className="rounded-2xl bg-white/[0.05] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`px-2.5 py-1 rounded-xl font-mono-tabular text-xs font-bold shrink-0 ${
-                  selectedSide === 'LEFT'
-                    ? 'bg-[#0A84FF] text-white'
-                    : 'bg-[#FF9F0A] text-black'
-                }`}
-              >
-                {seatCode}
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">
-                  {flight.origin.iata} → {flight.destination.iata}
-                  <span className="text-white/50 font-normal ml-1.5">
-                    · {layout.configLabel}
-                  </span>
-                </div>
-                <div className="text-[11px] text-white/60 truncate">
-                  {seatMeta.label} · {overWing ? 'Over Wing' : 'Clear View'}
-                </div>
-              </div>
-            </div>
-            <span className="text-[10.5px] font-semibold text-white/60 font-mono-tabular shrink-0">
-              {hasRealFlightNumber(flight) ? getFlightPrimaryTitle(flight) : flight.aircraftCode}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close seat selector"
+            className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.17] active:scale-95 flex items-center justify-center text-white transition shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Scrollable Body */}
@@ -352,7 +327,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
               onClick={() => setSelectedLetter(leftWindowLetter)}
               className={`text-left p-3.5 rounded-2xl border transition ${
                 selectedSide === 'LEFT' && seatMeta.isWindow
-                  ? 'bg-white/[0.09] border-[#0A84FF]/60'
+                  ? 'bg-white/[0.09] border-[#38BDF8]/65'
                   : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.07]'
               }`}
             >
@@ -504,7 +479,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
                                   } font-semibold flex items-center justify-center gap-0.5 transition active:scale-95 ${
                                     isSelected
                                       ? meta.side === 'LEFT'
-                                        ? 'bg-[#0A84FF] text-white shadow-sm ring-1 ring-white/30'
+                                        ? 'bg-[#38BDF8] text-black shadow-sm ring-1 ring-white/30'
                                         : 'bg-[#FF9F0A] text-black shadow-sm ring-1 ring-white/30'
                                       : meta.isWindow
                                       ? isExitRow
@@ -541,11 +516,11 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="w-full min-h-[48px] rounded-2xl bg-[#0A84FF] hover:bg-[#3399FF] active:scale-[0.99] text-white font-semibold text-sm flex items-center justify-center gap-2 transition"
+            className="w-full min-h-[46px] rounded-full bg-white hover:bg-white/90 active:scale-[0.99] text-black font-bold text-sm flex items-center justify-center gap-2 transition"
           >
             <Check className="w-4 h-4 stroke-[2.5]" />
             <span>
-              Confirm Seat {seatCode} ({seatMeta.label})
+              Confirm Seat {seatCode} · {seatMeta.label}
             </span>
           </button>
         </div>

@@ -1,5 +1,5 @@
 name: Deploy Window Seat to GitHub Pages
-run-name: Deploy Window Seat #${{ github.run_number }}
+run-name: Deploy Window Seat to GitHub Pages #61
 
 on:
   push:
@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install
+      - name: Type-check TypeScript
+        run: bun run lint
       - name: Build static PWA
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/

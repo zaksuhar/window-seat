@@ -35,7 +35,7 @@ const AIRLINE_BRANDS: Record<string, AirlineBrandMeta> = {
   EK: { letter: 'E', bg: '#D71921', text: '#FFFFFF' }, // Emirates
   QF: { letter: 'Q', bg: '#E40000', text: '#FFFFFF' }, // Qantas
   CX: { letter: 'C', bg: '#006564', text: '#FFFFFF' }, // Cathay Pacific
-  WS: { letter: 'W', bg: '#0A84FF', text: '#FFFFFF' }, // Window Seat Route Preview
+  WS: { letter: 'W', bg: 'rgba(255, 255, 255, 0.14)', text: '#FFFFFF' }, // Window Seat Route Preview
 };
 
 export function getAirlineBrandMeta(
@@ -63,7 +63,7 @@ export const AirlineEmblem: React.FC<AirlineEmblemProps> = ({
   isPreview = false,
 }) => {
   const meta = isPreview
-    ? { letter: 'P', bg: '#FACC15', text: '#09090B' }
+    ? { letter: 'P', bg: 'rgba(255, 255, 255, 0.14)', text: 'rgba(255, 255, 255, 0.9)' }
     : getAirlineBrandMeta(airlineCode, brandColor);
   const { letter, bg, text } = meta;
   const dim =

@@ -124,7 +124,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
             type="button"
             onClick={onOpenAddFlight}
             aria-label="Add flight or check route"
-            className="min-h-[36px] px-3.5 rounded-full bg-white/18 hover:bg-white/26 border border-white/15 active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+            className="lg:hidden min-h-[36px] px-3.5 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 text-xs font-bold flex items-center gap-1.5 transition"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Flight</span>
@@ -182,10 +182,10 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                   <div className="w-14 shrink-0 pt-0.5 text-center">
                     {isPreview ? (
                       <>
-                        <div className="font-display text-[11px] font-extrabold text-[#FACC15] tracking-tight leading-tight">
+                        <div className="font-display text-[11px] font-bold text-white/75 tracking-tight leading-tight">
                           PREVIEW
                         </div>
-                        <div className="text-[10px] font-medium text-[#8E8E93] uppercase tracking-wider mt-1">
+                        <div className="text-[10px] font-medium text-white/45 uppercase tracking-wider mt-1">
                           Route
                         </div>
                       </>

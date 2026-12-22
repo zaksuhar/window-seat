@@ -1,4 +1,5 @@
 import React, { Suspense, useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import type * as GeoJSON from 'geojson';
 import {
   geoOrthographic,
   geoMercator,
@@ -12,9 +13,9 @@ import {
   Minus,
   Navigation,
   Route,
+  Settings,
   Search,
   Bot,
-  Settings,
   Layers,
   Info,
   X,
@@ -1304,42 +1305,6 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          if (isOffline) {
-                            setShowMapMenu(false);
-                            onShowHint?.(
-                              'Offline Dark Map Active',
-                              'Satellite imagery needs Wi-Fi. Turn off Airplane Mode in Settings for 3D Satellite.'
-                            );
-                            return;
-                          }
-                          if (webglFailed) {
-                            setShowMapMenu(false);
-                            onShowHint?.(
-                              'Dark Vector Map Active',
-                              '3D Satellite imagery requires WebGL support in this browser.'
-                            );
-                            return;
-                          }
-                          setSatelliteEnabled((s) => !s);
-                        }}
-                        className="py-1.5 px-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white font-semibold flex items-center justify-center gap-1.5 transition"
-                      >
-                        {showEarthHybrid ? <Moon className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
-                        <span>{showEarthHybrid ? 'Dark' : 'Satellite'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
-                        className="py-1.5 px-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white font-semibold flex items-center justify-center gap-1 transition"
-                      >
-                        <span>{mode === '3d' ? 'Switch 2D' : 'Switch 3D'}</span>
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
                         onClick={() => handleZoomStep('in')}
                         className="py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white flex items-center justify-center gap-1 transition"
                       >
@@ -1357,6 +1322,51 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     </div>
                   </>
                 )}
+
+                {/* Unified Map Style Controls (3D/2D + Satellite/Dark) inside Layers Drawer */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isOffline) {
+                        setShowMapMenu(false);
+                        onShowHint?.(
+                          'Offline Dark Map Active',
+                          'Satellite imagery needs Wi-Fi. Turn off Airplane Mode in Settings for 3D Satellite.'
+                        );
+                        return;
+                      }
+                      if (webglFailed) {
+                        setShowMapMenu(false);
+                        onShowHint?.(
+                          'Dark Vector Map Active',
+                          '3D Satellite imagery requires WebGL support in this browser.'
+                        );
+                        return;
+                      }
+                      setSatelliteEnabled((s) => !s);
+                    }}
+                    className={`py-1.5 px-2 rounded-xl border font-semibold text-[11px] flex items-center justify-center gap-1.5 transition ${
+                      showEarthHybrid
+                        ? 'bg-white/15 border-white/25 text-white'
+                        : 'bg-white/[0.06] border-white/[0.08] text-white/80 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    {showEarthHybrid ? <Globe className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                    <span>{showEarthHybrid ? 'Satellite' : 'Dark Map'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
+                    className={`py-1.5 px-2 rounded-xl border font-semibold text-[11px] flex items-center justify-center gap-1 transition ${
+                      mode === '3d'
+                        ? 'bg-white/15 border-white/25 text-white'
+                        : 'bg-white/[0.06] border-white/[0.08] text-white/80 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    <span>{mode === '3d' ? '3D Globe' : '2D Map'}</span>
+                  </button>
+                </div>
 
                 {/* Live Cloud Cover Filter Toggle (OFF by default — tucked cleanly inside vertical rail menu) */}
                 {onToggleWeatherCloudImpact && (
@@ -1482,43 +1492,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     <PassportIcon className="w-[16px] h-[16px]" />
                   </button>
 
-                  {/* 2. Search (mobile only — desktop already has Check Route in left sidebar header) */}
-                  {!isSideBySide && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMapMenu(false);
-                        onOpenSearch();
-                      }}
-                      aria-label="Search flights"
-                      title="Search Flights"
-                      className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                        activeTab === 'search'
-                          ? 'bg-white/24 text-white ring-1 ring-white/20'
-                          : 'text-white/75 hover:text-white hover:bg-white/10'
-                      }`}
-                    >
-                      <Search className="w-[15px] h-[15px]" />
-                    </button>
-                  )}
-
-                  {/* 3. Window Seat for Agents (mobile only — desktop already has Bot icon in left sidebar header) */}
-                  {!isSideBySide && onOpenAgents && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMapMenu(false);
-                        onOpenAgents();
-                      }}
-                      aria-label="Window Seat for Agents"
-                      title="Window Seat for Agents"
-                      className="w-[38px] h-[34px] rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 active:scale-95 transition"
-                    >
-                      <Bot className="w-[15px] h-[15px]" />
-                    </button>
-                  )}
-
-                  {/* 4. Settings */}
+                  {/* 2. Settings (Search & Agents live cleanly in the unified top bar on both desktop & mobile!) */}
                   <button
                     type="button"
                     onClick={() => {
@@ -1587,78 +1561,20 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                     );
                   })()}
 
-                  {/* 5. Satellite <-> Dark (shows CURRENT active map style) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      if (isOffline) {
-                        onShowHint?.(
-                          'Offline Dark Map Active',
-                          'Satellite imagery needs Wi-Fi. Turn off Airplane Mode in Settings for 3D Satellite.'
-                        );
-                        return;
-                      }
-                      if (webglFailed) {
-                        onShowHint?.(
-                          'Dark Vector Map Active',
-                          '3D Satellite imagery requires WebGL support in this browser.'
-                        );
-                        return;
-                      }
-                      setSatelliteEnabled((s) => !s);
-                    }}
-                    aria-label={showEarthHybrid ? 'Satellite active (tap for dark map)' : 'Dark map active (tap for satellite)'}
-                    title={showEarthHybrid ? 'Satellite Map · Tap for Dark' : 'Dark Map · Tap for Satellite'}
-                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                      showEarthHybrid
-                        ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/75 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <MorphIcon stateKey={showEarthHybrid ? 'sat' : 'dark'}>
-                      {showEarthHybrid ? (
-                        <Globe className="w-[15px] h-[15px]" />
-                      ) : (
-                        <Moon className="w-[15px] h-[15px]" />
-                      )}
-                    </MorphIcon>
-                  </button>
-
-                  {/* 6. 3D <-> 2D (shows CURRENT active projection) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      setMode((m) => (m === '3d' ? '2d' : '3d'));
-                    }}
-                    aria-label={mode === '3d' ? '3D active (tap for 2D)' : '2D active (tap for 3D)'}
-                    title={mode === '3d' ? '3D Globe · Tap for 2D' : '2D Map · Tap for 3D'}
-                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center text-[11px] font-bold transition ${
-                      mode === '3d'
-                        ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/75 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <MorphIcon stateKey={mode}>
-                      <span>{mode === '3d' ? '3D' : '2D'}</span>
-                    </MorphIcon>
-                  </button>
-
-                  {/* 7. Info (Data Providers) */}
+                  {/* 4. Layers (3D/2D · Satellite/Dark · Cloud Filter · Data Providers) */}
                   <button
                     type="button"
                     onClick={() => setShowMapMenu((v) => !v)}
-                    aria-label="Data providers information"
+                    aria-label="Map style, layers and data providers"
                     aria-expanded={showMapMenu}
-                    title="Data Providers"
+                    title="Map Style & Layers"
                     className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
                       showMapMenu
                         ? 'bg-white/24 text-white ring-1 ring-white/20'
                         : 'text-white/75 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Info className="w-[15px] h-[15px]" />
+                    <Layers className="w-[15px] h-[15px]" />
                   </button>
 
                   <div className="w-5 h-px bg-white/15 my-0.5" />
