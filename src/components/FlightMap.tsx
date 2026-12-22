@@ -26,6 +26,7 @@ import {
   WifiOff,
   CloudSun,
 } from 'lucide-react';
+import type { LiveTrackState } from '../utils/liveTrackEngine';
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
 import type { Camera3DMode, ExploreMapPoi } from './EarthHybridMap';
 import type { NearbyAircraft } from '../utils/liveTelemetry';
@@ -103,6 +104,8 @@ interface FlightMapProps {
   weatherCloudImpactEnabled?: boolean;
   onToggleWeatherCloudImpact?: () => void;
   useHighDetailOffline?: boolean;
+  liveTrack?: LiveTrackState | null;
+  onTapMap?: () => void;
 }
 
 interface ScreenPoint {
@@ -149,6 +152,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   weatherCloudImpactEnabled = false,
   onToggleWeatherCloudImpact,
   useHighDetailOffline = false,
+  liveTrack = null,
+  onTapMap,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1178,6 +1183,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               }}
               poiVisibilityById={poiVisibilityById}
               windowViewSide={windowViewSide}
+              liveTrack={liveTrack}
+              onTapMap={onTapMap}
               qualityMode="high"
               nearbyPlanes={[]}
               onSelectNearbyPlane={onSelectNearbyPlane}

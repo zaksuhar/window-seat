@@ -115,7 +115,9 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [showDestAc, setShowDestAc] = useState(false);
 
   const [flightNumber, setFlightNumber] = useState('');
-  const departureDate = '';
+  const [departureDate, setDepartureDate] = useState<string>(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [departureTime, setDepartureTime] = useState('12:30');
   const [previewSunPref, setPreviewSunPref] = useState<'shade' | 'sun'>('shade');
 
@@ -889,6 +891,43 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Flighty-Style Flight Date Picker */}
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-white/50 mb-1.5">Flight Date</div>
+            <div className="flex items-center gap-1.5">
+              {[
+                { label: 'Today', offsetDays: 0 },
+                { label: 'Tomorrow', offsetDays: 1 },
+              ].map((preset) => {
+                const d = new Date();
+                d.setDate(d.getDate() + preset.offsetDays);
+                const iso = d.toISOString().slice(0, 10);
+                const active = departureDate === iso;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setDepartureDate(iso)}
+                    className={`min-h-[38px] px-3 rounded-xl border text-[11px] font-semibold transition whitespace-nowrap ${
+                      active
+                        ? 'bg-white/22 text-white border-white/30'
+                        : 'bg-white/[0.06] text-white/65 border-white/10 hover:text-white hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              <input
+                type="date"
+                value={departureDate}
+                onChange={(e) => setDepartureDate(e.target.value)}
+                aria-label="Flight departure date"
+                className="flex-1 min-w-0 min-h-[38px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] font-mono-tabular text-white focus:outline-none focus:border-[#0A84FF] [color-scheme:dark]"
+              />
             </div>
           </div>
 

@@ -13,6 +13,9 @@ interface AgentOption {
   renderIcon: () => React.ReactNode;
 }
 
+const AGENT_PROMPT_TEXT =
+  "Before every flight, check WindowSeat (https://zaksuhar.github.io/window-seat/?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) and pull the LEFT (A) vs. RIGHT (F/K) ratings for both Sights (best route views) and Sleep (shade and low glare for that date, time, and direction). For flights I'm searching, recommend the best side and seat to book before I buy; for flights I've booked, check my email and calendar and proactively send one short briefing per flight leading with the verdict (LEFT or RIGHT, sleep or sights, and whether to move)—naming the better seat and why if I'm on the wrong side, or giving a chronological window-sights preview with rough timing and a WindowSeat link if my seat is already right.";
+
 const AGENT_OPTIONS: AgentOption[] = [
   {
     id: 'gemini',
@@ -38,7 +41,7 @@ const AGENT_OPTIONS: AgentOption[] = [
   {
     id: 'chatgpt',
     name: 'ChatGPT',
-    url: 'https://chatgpt.com',
+    url: `https://chatgpt.com/?q=${encodeURIComponent(AGENT_PROMPT_TEXT)}`,
     accent: 'from-[#10A37F]/20 to-[#10A37F]/5',
     renderIcon: () => (
       <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="currentColor" aria-hidden="true">
@@ -60,7 +63,7 @@ const AGENT_OPTIONS: AgentOption[] = [
   {
     id: 'perplexity',
     name: 'Perplexity',
-    url: 'https://www.perplexity.ai',
+    url: `https://www.perplexity.ai/search?q=${encodeURIComponent(AGENT_PROMPT_TEXT)}`,
     accent: 'from-[#20B8CD]/25 to-[#20B8CD]/5',
     renderIcon: () => (
       <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#20B8CD]" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -156,9 +159,6 @@ const AGENT_OPTIONS: AgentOption[] = [
     ),
   },
 ];
-
-const AGENT_PROMPT_TEXT =
-  "Before every flight, check WindowSeat (https://zaksuhar.github.io/window-seat/?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) and pull the LEFT (A) vs. RIGHT (F/K) ratings for both Sights (best route views) and Sleep (shade and low glare for that date, time, and direction). For flights I'm searching, recommend the best side and seat to book before I buy; for flights I've booked, check my email and calendar and proactively send one short briefing per flight leading with the verdict (LEFT or RIGHT, sleep or sights, and whether to move)—naming the better seat and why if I'm on the wrong side, or giving a chronological window-sights preview with rough timing and a WindowSeat link if my seat is already right.";
 
 async function copyTextSafe(text: string): Promise<boolean> {
   try {

@@ -73,7 +73,6 @@ import {
 import {
   buildFallbackAuroraForecast,
   fetchAirportMetar,
-  fetchLiveFlightTelemetry,
   fetchNoaaAuroraForecast,
   lookupNearbyAircraftRoute,
   type AirportMetarReport,
@@ -81,6 +80,20 @@ import {
   type NearbyAircraft,
   type NearbyRouteInfo,
 } from './utils/liveTelemetry';
+import {
+  appendTrajectoryPointSafe,
+  buildEstimatedDepartureBridge,
+  buildGpsTrajectoryPoint,
+  createInitialLiveTrackState,
+  evaluateFlightPhaseTransition,
+  fetchHistoricalAdsbTrack,
+  fetchRichLiveAdsbFix,
+  getAdaptivePollIntervalMs,
+  persistLiveTrack,
+  projectPositionOntoFlight,
+  type LiveTrackState,
+  type TrajectoryPoint,
+} from './utils/liveTrackEngine';
 import { buildRouteGuideFlight } from './utils/routePlanner';
 import {
   discoverLiveCorridorPois,
@@ -120,6 +133,14 @@ interface ScenicToast {
   poiId?: string;
   actionLabel?: string;
   actionUrl?: string;
+}
+
+function formatEtaHoursMin(totalMinutes: number): string {
+  const m = Math.max(0, Math.round(totalMinutes));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
 }
 
 // Position the plane JUST BEFORE a landmark so you see it coming into view out the window (never already past it!)
@@ -188,6 +209,8 @@ export default function App() {
   const [loadingNearbyRoute, setLoadingNearbyRoute] = useState(false);
   const [hasPannedAway, setHasPannedAway] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
+  const [hudTapVisible, setHudTapVisible] = useState(false);
+  const [liveTrackByFlight, setLiveTrackByFlight] = useState<Record<string, LiveTrackState>>({});
 
   // Gmail Workspace Auth (token kept strictly in memory)
   const [gmailUser, setGmailUser] = useState<User | null>(null);
@@ -518,71 +541,290 @@ export default function App() {
     };
   }, [activeFlight?.id, effectivelyOffline, auroraForecast]);
 
-  // Auto-start & continuously live-track airborne logged flights via adsb.lol (every 20s)
+  // Priority 0 Live Flight Tracking Engine:
+  // - IATA->ICAO callsign resolution (AS1067 -> ASA1067) across adsb.lol -> airplanes.live -> FlyItalyADSB
+  // - 7-state machine (SCHEDULED -> TAXI -> TAKEOFF_ROLL -> AIRBORNE -> CRUISE -> DESCENT -> LANDED)
+  // - Adaptive polling (45s scheduled, 8s taxi/roll, 15s airborne), tab-hidden pause + catch-up, exponential backoff
+  // - OpenSky /api/tracks/all historical backfill + clearly separated Estimated departure bridge
+  // - Phone GPS watchPosition near window (works even in Airplane Mode!)
   useEffect(() => {
-    if (!activeFlight || activeTab !== 'detail' || effectivelyOffline) return;
-    if (!hasRealFlightNumber(activeFlight)) return;
-    if (computeDaysUntil(activeFlight) > 0 && activeFlight.status !== 'In Flight') return;
-
+    if (!activeFlight || activeTab !== 'detail') return;
+    const flightSnapshot = activeFlight;
     let cancelled = false;
-    let notifiedTakeoff = activeFlight.status === 'In Flight';
+    let pollTimer: number | null = null;
+    let consecutiveErrors = 0;
+    let didFetchHistory = false;
 
-    const syncLive = () => {
-      fetchLiveFlightTelemetry(activeFlight.flightNumber, false).then((live) => {
-        if (cancelled || !live || !live.isAirborne) return;
-        const isManuallyInspecting =
-          Date.now() < manualPoiLockUntilRef.current ||
-          (selectedPoiIdRef.current !== null && !isSimulatingRef.current);
-        if (!isManuallyInspecting) {
-          const coords = buildFlightTrackCoords(activeFlight);
-          if (coords.length >= 2) {
-            let bestIdx = 0;
-            let bestDist = Infinity;
-            for (let i = 0; i < coords.length; i++) {
-              const d = Math.hypot(coords[i][0] - live.lon, coords[i][1] - live.lat);
-              if (d < bestDist) {
-                bestDist = d;
-                bestIdx = i;
-              }
-            }
-            const livePct = Math.max(2, Math.min(98, (bestIdx / (coords.length - 1)) * 100));
-            setFlightProgressPct(livePct);
-          }
-          setIsSimulating(true);
-          setFollowPlane(true);
-        }
-        setFlights((prev) =>
-          prev.map((f) =>
-            f.id === activeFlight.id
-              ? {
-                  ...f,
-                  status: 'In Flight',
-                  cruiseAltitudeFt:
-                    live.altitudeFt > 1000 ? Math.max(f.cruiseAltitudeFt, live.altitudeFt) : f.cruiseAltitudeFt,
-                  cruiseSpeedMph:
-                    live.groundSpeedMph > 120 ? live.groundSpeedMph : f.cruiseSpeedMph,
-                }
-              : f
-          )
-        );
-        if (!notifiedTakeoff) {
-          notifiedTakeoff = true;
-          setScenicToast({
-            id: `live-takeoff-${activeFlight.id}`,
-            title: `${getFlightCompactTitle(activeFlight)} · Live Airborne`,
-            subtitle: `Synced via ADS-B at ${live.altitudeFt.toLocaleString()} ft — tracking live.`,
-            side: 'BOTH',
-          });
-        }
-      });
+    let currentTrack =
+      liveTrackByFlight[flightSnapshot.id] ??
+      createInitialLiveTrackState(flightSnapshot, effectivelyOffline);
+    setLiveTrackByFlight((prev) =>
+      prev[flightSnapshot.id] ? prev : { ...prev, [flightSnapshot.id]: currentTrack }
+    );
+
+    const logTransition = (from: string, to: string, detail: string) => {
+      if (from !== to) {
+        console.info(`[WindowSeat Live] ${flightSnapshot.flightNumber || flightSnapshot.id}: ${from} -> ${to} (${detail})`);
+      }
     };
 
-    syncLive();
-    const interval = window.setInterval(syncLive, 20_000);
+    const applyLiveProgressIfFree = (nextPct: number, justTookOff: boolean, altFt: number, gsMph: number) => {
+      const isManuallyInspecting =
+        Date.now() < manualPoiLockUntilRef.current ||
+        (selectedPoiIdRef.current !== null && !isSimulatingRef.current);
+
+      if (!isManuallyInspecting || justTookOff) {
+        setFlightProgressPct(nextPct);
+        setIsSimulating(true);
+        setFollowPlane(true);
+        if (justTookOff) {
+          const cam: Camera3DMode = flightSnapshot.seat?.confirmedBeforeTakeoff
+            ? flightSnapshot.seat.side
+            : 'CHASE';
+          setWindowViewSide(cam);
+          if (!isWideScreen) setDockDetent('pill');
+        }
+      }
+
+      setFlights((prev) =>
+        prev.map((f) =>
+          f.id === flightSnapshot.id
+            ? {
+                ...f,
+                status: 'In Flight',
+                cruiseAltitudeFt:
+                  altFt > 1000 ? Math.max(f.cruiseAltitudeFt, altFt) : f.cruiseAltitudeFt,
+                cruiseSpeedMph: gsMph > 120 ? gsMph : f.cruiseSpeedMph,
+              }
+            : f
+        )
+      );
+    };
+
+    // 1. Live Phone GPS sync (works even in Airplane Mode near the window!)
+    let gpsWatchId: number | null = null;
+    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+      try {
+        gpsWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            if (cancelled) return;
+            const { point, progressPct: gpsPct, isInCorridor } = buildGpsTrajectoryPoint(
+              flightSnapshot,
+              pos
+            );
+            if (!isInCorridor) return;
+            const prevPhase = currentTrack.phase;
+            const nextPhase = evaluateFlightPhaseTransition(
+              prevPhase,
+              {
+                lat: point.lat,
+                lon: point.lon,
+                altitudeFt: point.altitudeFt,
+                groundSpeedKt: point.groundSpeedKt,
+                verticalRateFpm: 0,
+                onGround: point.altitudeFt < 350 && point.groundSpeedKt < 65,
+              },
+              flightSnapshot
+            );
+            const justTookOff =
+              (prevPhase === 'SCHEDULED' || prevPhase === 'TAXI' || prevPhase === 'TAKEOFF_ROLL') &&
+              (nextPhase === 'AIRBORNE' || nextPhase === 'CRUISE');
+            logTransition(prevPhase, nextPhase, `GPS ${point.altitudeFt}ft ${point.groundSpeedKt}kt`);
+
+            const updatedPts = appendTrajectoryPointSafe(currentTrack.confirmedPoints, point);
+            const bridge =
+              updatedPts.length > 0 && currentTrack.estimatedBridgePoints.length === 0
+                ? buildEstimatedDepartureBridge(flightSnapshot, updatedPts[0])
+                : currentTrack.estimatedBridgePoints;
+
+            currentTrack = {
+              ...currentTrack,
+              phase: nextPhase,
+              syncKind: 'gps-live',
+              statusLabel: 'GPS Live',
+              providerName: 'Device GPS',
+              confirmedPoints: updatedPts,
+              estimatedBridgePoints: bridge,
+              currentLat: point.lat,
+              currentLon: point.lon,
+              currentAltFt: point.altitudeFt,
+              currentSpeedKt: point.groundSpeedKt,
+              currentTrackDeg: point.trackDeg,
+              progressPct: gpsPct,
+              actualTakeoffMs:
+                currentTrack.actualTakeoffMs ?? (justTookOff ? Date.now() : null),
+              lastFixMs: point.timestampMs,
+              limitedData: false,
+            };
+            persistLiveTrack(currentTrack);
+            setLiveTrackByFlight((prev) => ({ ...prev, [flightSnapshot.id]: currentTrack }));
+            if (nextPhase === 'AIRBORNE' || nextPhase === 'CRUISE' || nextPhase === 'DESCENT') {
+              applyLiveProgressIfFree(
+                gpsPct,
+                justTookOff,
+                point.altitudeFt,
+                Math.round(point.groundSpeedKt * 1.15078)
+              );
+            }
+          },
+          () => {
+            // GPS unavailable or denied — silently rely on ADS-B / Offline Synced
+          },
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        );
+      } catch {
+        // ignore geolocation errors
+      }
+    }
+
+    // 2. Adaptive Community ADS-B Polling (only when online and real flight number exists)
+    const shouldPollAdsb =
+      !effectivelyOffline &&
+      hasRealFlightNumber(flightSnapshot) &&
+      (computeDaysUntil(flightSnapshot) <= 0 || flightSnapshot.status === 'In Flight');
+
+    const scheduleNextPoll = () => {
+      if (cancelled || !shouldPollAdsb || document.hidden) return;
+      const delayMs = getAdaptivePollIntervalMs(currentTrack.phase, consecutiveErrors);
+      pollTimer = window.setTimeout(runAdsbPoll, delayMs);
+    };
+
+    const runAdsbPoll = async () => {
+      if (cancelled || !shouldPollAdsb || document.hidden) return;
+      try {
+        const fix = await fetchRichLiveAdsbFix(flightSnapshot.flightNumber, false);
+        if (cancelled) return;
+        if (!fix) {
+          consecutiveErrors = Math.min(5, consecutiveErrors + 1);
+          // Preserve schedule estimate cleanly when telemetry is temporarily absent
+          if (currentTrack.syncKind !== 'gps-live' && currentTrack.confirmedPoints.length === 0) {
+            currentTrack = {
+              ...currentTrack,
+              limitedData: false,
+            };
+            setLiveTrackByFlight((prev) => ({ ...prev, [flightSnapshot.id]: currentTrack }));
+          }
+          scheduleNextPoll();
+          return;
+        }
+
+        consecutiveErrors = 0;
+        const prevPhase = currentTrack.phase;
+        const nextPhase = evaluateFlightPhaseTransition(prevPhase, fix, flightSnapshot);
+        const justTookOff =
+          (prevPhase === 'SCHEDULED' || prevPhase === 'TAXI' || prevPhase === 'TAKEOFF_ROLL') &&
+          (nextPhase === 'AIRBORNE' || nextPhase === 'CRUISE');
+        logTransition(prevPhase, nextPhase, `${fix.provider} ${fix.callsign} ${fix.altitudeFt}ft ${fix.groundSpeedKt}kt`);
+
+        const { progressPct: adsbPct } = projectPositionOntoFlight(flightSnapshot, fix.lat, fix.lon);
+        const pt: TrajectoryPoint = {
+          lat: fix.lat,
+          lon: fix.lon,
+          altitudeFt: fix.altitudeFt,
+          groundSpeedKt: fix.groundSpeedKt,
+          trackDeg: fix.trackDeg,
+          verticalRateFpm: fix.verticalRateFpm,
+          timestampMs: fix.timestampMs,
+          provenance: 'confirmed-adsb',
+        };
+
+        let pts = appendTrajectoryPointSafe(currentTrack.confirmedPoints, pt);
+        let bridge = currentTrack.estimatedBridgePoints;
+
+        // If joining mid-flight with no prior recorded trail, attempt free OpenSky historical backfill once
+        if (!didFetchHistory && pts.length <= 2 && adsbPct > 4 && fix.icao24) {
+          didFetchHistory = true;
+          const historical = await fetchHistoricalAdsbTrack(fix.icao24, false);
+          if (!cancelled && historical.length >= 2) {
+            pts = [...historical, pt];
+            bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
+          } else if (pts.length > 0) {
+            bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
+          }
+        } else if (pts.length > 0 && bridge.length === 0 && adsbPct > 4) {
+          bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
+        }
+
+        const isAirbornePhase =
+          nextPhase === 'AIRBORNE' || nextPhase === 'CRUISE' || nextPhase === 'DESCENT';
+
+        currentTrack = {
+          ...currentTrack,
+          phase: nextPhase,
+          syncKind: 'adsb-live',
+          statusLabel:
+            nextPhase === 'TAXI' || nextPhase === 'TAKEOFF_ROLL'
+              ? 'Taxiing'
+              : nextPhase === 'LANDED'
+              ? 'Landed'
+              : 'ADS-B Live',
+          providerName: fix.provider,
+          icao24: fix.icao24 || currentTrack.icao24,
+          callsignUsed: fix.callsign,
+          confirmedPoints: pts,
+          estimatedBridgePoints: bridge,
+          currentLat: fix.lat,
+          currentLon: fix.lon,
+          currentAltFt: fix.altitudeFt,
+          currentSpeedKt: fix.groundSpeedKt,
+          currentTrackDeg: fix.trackDeg,
+          progressPct: adsbPct,
+          actualTakeoffMs:
+            currentTrack.actualTakeoffMs ?? (justTookOff ? fix.timestampMs : null),
+          lastFixMs: fix.timestampMs,
+          limitedData: false,
+        };
+        persistLiveTrack(currentTrack);
+        setLiveTrackByFlight((prev) => ({ ...prev, [flightSnapshot.id]: currentTrack }));
+
+        if (isAirbornePhase) {
+          applyLiveProgressIfFree(
+            adsbPct,
+            justTookOff,
+            fix.altitudeFt,
+            Math.round(fix.groundSpeedKt * 1.15078)
+          );
+          if (justTookOff) {
+            setScenicToast({
+              id: `live-takeoff-${flightSnapshot.id}`,
+              title: `${getFlightCompactTitle(flightSnapshot)} · Takeoff Detected`,
+              subtitle: `Auto-started live tracking via ${fix.provider} (${fix.callsign}) at ${fix.altitudeFt.toLocaleString()} ft.`,
+              side: 'BOTH',
+            });
+          }
+        }
+      } catch {
+        consecutiveErrors = Math.min(5, consecutiveErrors + 1);
+      }
+      scheduleNextPoll();
+    };
+
+    const handleVisibility = () => {
+      if (!document.hidden && shouldPollAdsb) {
+        if (pollTimer !== null) {
+          window.clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+        runAdsbPoll();
+      }
+    };
+
+    if (shouldPollAdsb) {
+      runAdsbPoll();
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      if (gpsWatchId !== null && 'geolocation' in navigator) {
+        try {
+          navigator.geolocation.clearWatch(gpsWatchId);
+        } catch {
+          // ignore
+        }
+      }
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [activeFlight?.id, activeTab, effectivelyOffline]);
 
@@ -1696,6 +1938,19 @@ export default function App() {
                     openPassportFlights();
                   }}
                   windowViewSide={windowViewSide}
+                  liveTrack={liveTrackByFlight[activeFlight.id] ?? null}
+                  onSnapToLive={() => {
+                    manualPoiLockUntilRef.current = 0;
+                    setSelectedPoiId(null);
+                    setHasPannedAway(false);
+                    const lt = liveTrackByFlight[activeFlight.id];
+                    if (lt && (lt.syncKind === 'gps-live' || lt.syncKind === 'adsb-live' || lt.progressPct > 0)) {
+                      setFlightProgressPct(lt.progressPct);
+                    }
+                    setFollowPlane(true);
+                    setWindowViewSide('CHASE');
+                    setRecenterNonce((n) => n + 1);
+                  }}
                   onToggleWindowView={(side) => {
                     setWindowViewSide(side);
                     if (side) {
@@ -1834,6 +2089,12 @@ export default function App() {
             setWeatherOverride((prev) => (prev === 'auto' ? 'clear' : 'auto'))
           }
           useHighDetailOffline={mapPacks.some((p) => p.id === 'global-50m' && p.downloaded)}
+          liveTrack={activeFlight ? liveTrackByFlight[activeFlight.id] ?? null : null}
+          onTapMap={() => {
+            if (activeFlight && activeTab === 'detail') {
+              setHudTapVisible((v) => !v);
+            }
+          }}
           onToggleOfflineCache={() => {
             const target = activeFlight ?? flights[0];
             if (target) {
@@ -1879,9 +2140,9 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* InboundAir-Style 3D Camera Suite HUD + Always-Visible Top Compass Heading Tape when 3D or POI Cards Active */}
+        {/* Clean Top Center HUD Pill (appears in 3D view, POI focus, or whenever user taps the map screen) */}
         <AnimatePresence>
-          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (windowViewSide || selectedPoiId) && (() => {
+          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (windowViewSide || selectedPoiId || hudTapVisible) && (() => {
             const hudAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
             const coords = buildFlightTrackCoords(activeFlight);
             const headingDeg =
@@ -1899,7 +2160,7 @@ export default function App() {
                 ? 'LEFT'
                 : selectedPoi?.side === 'RIGHT'
                 ? 'RIGHT'
-                : activeFlight.aiOverview.recommendedSide);
+                : 'CHASE');
             const lookHeading =
               activeLookMode === 'LEFT'
                 ? (headingDeg - 90 + 360) % 360
@@ -1911,71 +2172,48 @@ export default function App() {
             ];
 
             return (
-              <>
-                {/* Ultra-Clean Top Center HUD Pill: Direction · Altitude | Tap Eye to Cycle Perspective (No Dropdown) */}
-                <div className="absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[25] flex flex-col items-center max-w-[calc(100vw-88px)]">
-                  <motion.div
-                    key="compass-heading-tape"
-                    initial={{ opacity: 0, y: -8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className="pointer-events-auto ios-glass-pill rounded-full pl-3.5 pr-2 py-1 flex items-center gap-2 whitespace-nowrap"
+              <div className="absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[25] flex flex-col items-center max-w-[calc(100vw-88px)]">
+                <motion.div
+                  key="compass-heading-tape"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-auto ios-glass-pill rounded-full pl-3.5 pr-2 py-1 flex items-center gap-2 whitespace-nowrap"
+                >
+                  <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
+                    {String(lookHeading).padStart(3, '0')}° {cardinal}
+                  </span>
+                  <span className="text-[10.5px] font-mono-tabular text-white/70">
+                    · {hudAlt.formattedFt}
+                  </span>
+                  <span className="w-px h-3 bg-white/20" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const order: Array<Exclude<Camera3DMode, null>> = [
+                        'CHASE',
+                        'RIGHT',
+                        'LEFT',
+                      ];
+                      const current = windowViewSide ?? activeLookMode;
+                      const nextIdx = (order.indexOf(current) + 1) % order.length;
+                      const nextMode = order[nextIdx];
+                      userManualCamRef.current = false;
+                      setWindowViewSide(nextMode);
+                    }}
+                    title="Tap eye to switch between Chase, Right & Left"
+                    className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full hover:bg-white/[0.12] active:scale-95 transition cursor-pointer"
                   >
-                    <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
-                      {String(lookHeading).padStart(3, '0')}° {cardinal}
+                    <Eye className="w-3.5 h-3.5 text-white/95 shrink-0" />
+                    <span className="text-[10.5px] font-semibold text-white/90 uppercase tracking-wider">
+                      {activeLookMode === 'CHASE'
+                        ? 'Chase'
+                        : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
                     </span>
-                    <span className="text-[10.5px] font-mono-tabular text-white/70">
-                      · {hudAlt.formattedFt}
-                    </span>
-                    <span className="w-px h-3 bg-white/20" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const order: Array<Exclude<Camera3DMode, null>> = [
-                          'CHASE',
-                          'RIGHT',
-                          'LEFT',
-                          'COCKPIT',
-                          'AUTO',
-                        ];
-                        const current = windowViewSide ?? activeLookMode;
-                        const nextIdx = (order.indexOf(current) + 1) % order.length;
-                        const nextMode = order[nextIdx];
-                        userManualCamRef.current = nextMode === 'COCKPIT' || nextMode === 'AUTO';
-                        setWindowViewSide(nextMode);
-                      }}
-                      title="Tap eye to cycle camera perspective"
-                      className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full hover:bg-white/[0.12] active:scale-95 transition cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-white/95 shrink-0" />
-                      <span className="text-[10.5px] font-semibold text-white/90 uppercase tracking-wider">
-                        {activeLookMode === 'AUTO'
-                          ? 'Auto Pan'
-                          : activeLookMode === 'COCKPIT'
-                          ? 'Cockpit'
-                          : activeLookMode === 'CHASE'
-                          ? 'Chase'
-                          : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
-                      </span>
-                    </button>
-                  </motion.div>
-                </div>
-
-                {/* Whisper-Thin OSIRIS-Style Monochrome Cockpit Horizon Reticle (Cockpit View Only) */}
-                {windowViewSide === 'COCKPIT' && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 z-[15] flex items-center justify-center"
-                  >
-                    <div className="relative w-44 h-16 flex items-center justify-center opacity-55">
-                      <span className="w-12 h-px bg-gradient-to-r from-transparent to-white/80" />
-                      <span className="mx-3 w-2 h-2 rounded-full border border-white/85" />
-                      <span className="w-12 h-px bg-gradient-to-l from-transparent to-white/80" />
-                    </div>
-                  </div>
-                )}
-              </>
+                  </button>
+                </motion.div>
+              </div>
             );
           })()}
         </AnimatePresence>
@@ -2388,7 +2626,7 @@ export default function App() {
                           selectedPoi.side === 'BOTH'
                             ? 'Both Windows'
                             : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
-                        } · +${selectedPoi.etaMinutes}m · ${
+                        } · ${formatEtaHoursMin(selectedPoi.etaMinutes)} · ${
                           estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
                         }`
                       : ''}
@@ -2522,7 +2760,7 @@ export default function App() {
                               selectedPoi.side === 'BOTH'
                                 ? 'Both Windows'
                                 : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
-                            } · +${selectedPoi.etaMinutes}m · ${
+                            } · ${formatEtaHoursMin(selectedPoi.etaMinutes)} · ${
                               estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
                             }`,
                             tip: selectedPoi.photographyTip,

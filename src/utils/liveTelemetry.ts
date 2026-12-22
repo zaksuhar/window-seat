@@ -1,3 +1,5 @@
+import { buildCallsignCandidates } from './liveTrackEngine';
+
 /**
  * Free, keyless real-time web data adapters:
  * - adsb.lol community ADS-B feed for live aircraft position / altitude / airborne detection
@@ -45,10 +47,6 @@ const AURORA_CACHE_KEY = 'ws_noaa_aurora_v1';
 const AURORA_TTL_MS = 30 * 60 * 1000;
 let memoryAuroraCache: AuroraForecast | null = null;
 
-function normalizeFlightCallsign(flightNumber: string): string {
-  return flightNumber.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-}
-
 const ADSB_PROVIDERS = [
   { name: 'adsb.lol' as const, baseUrl: 'https://api.adsb.lol/v2' },
   { name: 'airplanes.live' as const, baseUrl: 'https://api.airplanes.live/v2' },
@@ -57,68 +55,71 @@ const ADSB_PROVIDERS = [
 
 /**
  * Queries 3 free, keyless community ADS-B providers (adsb.lol -> airplanes.live -> FlyItalyADSB)
- * for a flight's live ADS-B state. Falls back cleanly to null when offline or not currently airborne.
+ * for a flight's live ADS-B state using ICAO callsign resolution (e.g. AS1067 -> ASA1067).
+ * Falls back cleanly to null when offline or not currently airborne.
  */
 export async function fetchLiveFlightTelemetry(
   flightNumber: string,
   isOffline = false
 ): Promise<LiveTelemetrySnapshot | null> {
   if (isOffline) return null;
-  const callsign = normalizeFlightCallsign(flightNumber);
-  if (!callsign || callsign.length < 3) return null;
+  const candidates = buildCallsignCandidates(flightNumber);
+  if (candidates.length === 0) return null;
 
-  for (const provider of ADSB_PROVIDERS) {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 3500);
-    try {
-      const res = await fetch(
-        `${provider.baseUrl}/callsign/${encodeURIComponent(callsign)}`,
-        { signal: controller.signal }
-      );
-      if (!res.ok) continue;
-      const data = (await res.json()) as {
-        ac?: Array<{
-          flight?: string;
-          lat?: number;
-          lon?: number;
-          alt_baro?: number | 'ground';
-          alt_geom?: number;
-          gs?: number;
-          track?: number;
-        }>;
-      };
+  for (const callsign of candidates) {
+    for (const provider of ADSB_PROVIDERS) {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 3500);
+      try {
+        const res = await fetch(
+          `${provider.baseUrl}/callsign/${encodeURIComponent(callsign)}`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          ac?: Array<{
+            flight?: string;
+            lat?: number;
+            lon?: number;
+            alt_baro?: number | 'ground';
+            alt_geom?: number;
+            gs?: number;
+            track?: number;
+          }>;
+        };
 
-      const ac = data.ac?.find(
-        (item) => typeof item.lat === 'number' && typeof item.lon === 'number'
-      );
-      if (!ac || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') {
-        continue;
+        const ac = data.ac?.find(
+          (item) => typeof item.lat === 'number' && typeof item.lon === 'number'
+        );
+        if (!ac || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') {
+          continue;
+        }
+
+        const rawAlt =
+          typeof ac.alt_baro === 'number'
+            ? ac.alt_baro
+            : typeof ac.alt_geom === 'number'
+            ? ac.alt_geom
+            : 0;
+        const isAirborne = ac.alt_baro !== 'ground' && rawAlt > 200;
+        const groundSpeedMph = typeof ac.gs === 'number' ? Math.round(ac.gs * 1.15078) : 0;
+
+        return {
+          callsign: (ac.flight || callsign).trim(),
+          lat: ac.lat,
+          lon: ac.lon,
+          altitudeFt: Math.max(0, Math.round(rawAlt)),
+          groundSpeedMph,
+          trackDeg: typeof ac.track === 'number' ? ac.track : 0,
+          isAirborne,
+          source: provider.name,
+          fetchedAt: Date.now(),
+        };
+      } catch {
+        // try next ADS-B provider
+      } finally {
+        window.clearTimeout(timeout);
       }
-
-      const rawAlt =
-        typeof ac.alt_baro === 'number'
-          ? ac.alt_baro
-          : typeof ac.alt_geom === 'number'
-          ? ac.alt_geom
-          : 0;
-      const isAirborne = ac.alt_baro !== 'ground' && rawAlt > 200;
-      const groundSpeedMph = typeof ac.gs === 'number' ? Math.round(ac.gs * 1.15078) : 0;
-
-      return {
-        callsign: (ac.flight || callsign).trim(),
-        lat: ac.lat,
-        lon: ac.lon,
-        altitudeFt: Math.max(0, Math.round(rawAlt)),
-        groundSpeedMph,
-        trackDeg: typeof ac.track === 'number' ? ac.track : 0,
-        isAirborne,
-        source: provider.name,
-        fetchedAt: Date.now(),
-      };
-    } catch {
-      // try next ADS-B provider
-    } finally {
-      window.clearTimeout(timeout);
     }
   }
   return null;

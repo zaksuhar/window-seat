@@ -1,11 +1,26 @@
 export type WindowSide = 'LEFT' | 'RIGHT' | 'BOTH';
 
+export type CabinSeatPosition =
+  | 'left-window'
+  | 'left-middle'
+  | 'left-aisle'
+  | 'center-left-aisle'
+  | 'center-middle'
+  | 'center-right-aisle'
+  | 'right-aisle'
+  | 'right-middle'
+  | 'right-window'
+  | 'window'
+  | 'middle'
+  | 'aisle';
+
 export interface SeatAssignment {
   code: string;
   side: 'LEFT' | 'RIGHT';
   row: number;
   letter: string;
-  seatPosition?: 'window' | 'middle' | 'aisle';
+  seatPosition?: CabinSeatPosition;
+  seatPositionLabel?: string;
   confirmedBeforeTakeoff: boolean;
 }
 

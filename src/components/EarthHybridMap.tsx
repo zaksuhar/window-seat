@@ -14,8 +14,10 @@ import {
   buildFlightTrackCoords,
   computeBearingDeg,
   getPlanePosition,
+  sampleSplineAt,
   shortestAngleDiff,
 } from '../utils/flightTrack';
+import type { LiveTrackState } from '../utils/liveTrackEngine';
 import { getMapCallsign } from '../utils/flightDisplay';
 import { buildNightTerminatorGeoJSON } from '../utils/solarTerminator';
 import { getAirlineBrandMeta } from './AirlineEmblem';
@@ -40,7 +42,7 @@ try {
   // ignore in non-browser contexts
 }
 
-export type Camera3DMode = 'LEFT' | 'RIGHT' | 'COCKPIT' | 'CHASE' | 'AUTO' | null;
+export type Camera3DMode = 'LEFT' | 'RIGHT' | 'CHASE' | null;
 
 export interface ExploreMapPoi {
   id: string;
@@ -77,6 +79,8 @@ export interface EarthHybridMapProps {
   nearbyPlanes?: NearbyAircraft[];
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
   userLocationRequest?: { lat: number; lon: number; nonce: number } | null;
+  liveTrack?: LiveTrackState | null;
+  onTapMap?: () => void;
 }
 
 const EMPTY_FC: GeoJSON.FeatureCollection = {
@@ -541,6 +545,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   windowViewSide = null,
   qualityMode = 'auto',
   userLocationRequest = null,
+  liveTrack = null,
+  onTapMap,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const airportOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -549,6 +555,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const viewportSizeRef = useRef<{ w: number; h: number }>({ w: 1200, h: 800 });
   const windowViewSideRef = useRef<Camera3DMode>(windowViewSide);
   windowViewSideRef.current = windowViewSide;
+  const liveTrackRef = useRef<LiveTrackState | null>(liveTrack);
+  liveTrackRef.current = liveTrack;
+  const onTapMapRef = useRef(onTapMap);
+  onTapMapRef.current = onTapMap;
   const airportDomItemsRef = useRef<Array<{ apt: AirportInfo; el: HTMLButtonElement; isPrimary: boolean }>>([]);
   const mapRef = useRef<MapLibreMap | null>(null);
   const svgInactiveGlowRef = useRef<SVGPathElement | null>(null);
@@ -556,6 +566,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const svgGroundShadowRef = useRef<SVGPathElement | null>(null);
   const svgPlaneDropRef = useRef<SVGLineElement | null>(null);
   const svgPlaneShadowDotRef = useRef<SVGCircleElement | null>(null);
+  const svgEstimatedLineRef = useRef<SVGPathElement | null>(null);
   const svgAheadCasingRef = useRef<SVGPathElement | null>(null);
   const svgAheadLineRef = useRef<SVGPathElement | null>(null);
   const svgFlownGlowRef = useRef<SVGPathElement | null>(null);
@@ -751,6 +762,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         svgGroundShadowRef.current?.setAttribute('d', '');
         svgPlaneDropRef.current?.setAttribute('opacity', '0');
         svgPlaneShadowDotRef.current?.setAttribute('opacity', '0');
+        svgEstimatedLineRef.current?.setAttribute('d', '');
         svgAheadCasingRef.current?.setAttribute('d', '');
         svgAheadLineRef.current?.setAttribute('d', '');
         svgFlownGlowRef.current?.setAttribute('d', '');
@@ -764,9 +776,28 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const activeCoords = allTracks[curActive.id] ?? [];
       if (activeCoords.length < 2) return;
       const pct = progressRef.current;
-      const { pos: pCoord, nextPos: pNextCoord, floorIdx } = getPlanePosition(activeCoords, pct);
-      const flownCoords: Array<[number, number]> =
-        pct > 0 ? [...activeCoords.slice(0, floorIdx + 1), pCoord] : [];
+      const { pos: pCoord, floorIdx } = getPlanePosition(activeCoords, pct);
+      const exactIdx = (Math.max(0, Math.min(100, pct)) / 100) * (activeCoords.length - 1);
+      // Centered local tangent along the rendered SVG curve keeps the plane nose 0.0deg dead-straight on the line!
+      const tangentPrevIdx = Math.max(0, exactIdx - 0.35);
+      const tangentNextIdx = Math.min(activeCoords.length - 1, exactIdx + 0.35);
+      const tangentPrevCoord = sampleSplineAt(activeCoords, tangentPrevIdx);
+      const tangentNextCoord = sampleSplineAt(activeCoords, tangentNextIdx);
+
+      const curLive =
+        liveTrackRef.current && liveTrackRef.current.flightId === curActive.id
+          ? liveTrackRef.current
+          : null;
+      const hasConfirmedLive = Boolean(curLive && curLive.confirmedPoints.length >= 2);
+
+      const flownCoords: Array<[number, number]> = hasConfirmedLive
+        ? curLive!.confirmedPoints.map((pt) => [pt.lon, pt.lat] as [number, number])
+        : pct > 0
+        ? [...activeCoords.slice(0, floorIdx + 1), pCoord]
+        : [];
+      const estimatedBridgeCoords: Array<[number, number]> = hasConfirmedLive
+        ? curLive!.estimatedBridgePoints
+        : [];
       const aheadCoords: Array<[number, number]> = [pCoord, ...activeCoords.slice(floorIdx + 1)];
 
       // Elevated 3D Altitude Ribbon + Ground Shadow:
@@ -787,6 +818,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const totalSteps = Math.max(1, activeCoords.length - 1);
       const flownLift = (i: number, len: number) => {
+        if (hasConfirmedLive) {
+          const pt = curLive!.confirmedPoints[Math.min(i, curLive!.confirmedPoints.length - 1)];
+          const cruise = Math.max(10000, curActive.cruiseAltitudeFt || 35000);
+          return maxLiftPx <= 0.5 ? 0 : Math.min(1, (pt?.altitudeFt ?? 0) / cruise) * maxLiftPx;
+        }
         const routePct = i === len - 1 ? pct : (i / totalSteps) * 100;
         return liftAtPct(routePct);
       };
@@ -796,18 +832,18 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       };
 
       const planeLiftPx = liftAtPct(pct);
-      const nextLiftPx = liftAtPct(Math.min(100, pct + 1));
+      const prevLiftPx = liftAtPct((tangentPrevIdx / totalSteps) * 100);
+      const nextLiftPx = liftAtPct((tangentNextIdx / totalSteps) * 100);
 
       // Laser-lock the plane directly onto the EXACT same screen-space (ptA.x, ptA.y - planeLiftPx) coordinate
       // as the elevated flight path ribbon — 0.0px drift across mountains, globe tilts, and playback!
       const ptA = map.project(pCoord);
-      const ptB = map.project(pNextCoord);
+      const ptPrev = map.project(tangentPrevCoord);
+      const ptNext = map.project(tangentNextCoord);
       const planeOnFront =
         !is3DGlobe || isPointVisibleOnGlobe(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat);
       if (planeWrapperRef.current) {
-        const hideForCockpit = windowViewSideRef.current === 'COCKPIT';
         if (
-          hideForCockpit ||
           !planeOnFront ||
           !Number.isFinite(ptA.x) ||
           !Number.isFinite(ptA.y)
@@ -821,8 +857,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
       }
       if (planeSvgRef.current) {
-        const sdx = ptB.x - ptA.x;
-        const sdy = (ptB.y - nextLiftPx) - (ptA.y - planeLiftPx);
+        const sdx = ptNext.x - ptPrev.x;
+        const sdy = (ptNext.y - nextLiftPx) - (ptPrev.y - prevLiftPx);
         if (Math.hypot(sdx, sdy) > 0.15) {
           const screenAngleDeg = (Math.atan2(sdy, sdx) * 180) / Math.PI + 90;
           planeSvgRef.current.style.transform = `rotate(${screenAngleDeg.toFixed(1)}deg)`;
@@ -852,6 +888,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const aheadD = projectToD(map, aheadCoords, is3DGlobe, aheadLift);
       const flownD = projectToD(map, flownCoords, is3DGlobe, flownLift);
+      const estimatedD =
+        estimatedBridgeCoords.length >= 2
+          ? projectToD(map, estimatedBridgeCoords, is3DGlobe)
+          : '';
+      svgEstimatedLineRef.current?.setAttribute('d', estimatedD);
 
       if (svgAltGradRef.current && activeCoords.length >= 2) {
         const startPt = map.project(activeCoords[0]);
@@ -1321,6 +1362,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     map.on('pitchstart', handleUserInteractStart);
     map.on('wheel', handleUserInteractStart);
     map.on('moveend', handleMoveEnd);
+    const handleMapClick = () => {
+      onTapMapRef.current?.();
+    };
+    map.on('click', handleMapClick);
     map.on('rotate', handleRotate);
     map.on('error', handleError);
     canvas.addEventListener('webglcontextlost', handleContextLost);
@@ -1345,6 +1390,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       map.off('pitchstart', handleUserInteractStart);
       map.off('wheel', handleUserInteractStart);
       map.off('moveend', handleMoveEnd);
+      map.off('click', handleMapClick);
       map.off('rotate', handleRotate);
       map.off('error', handleError);
       airportDomItemsRef.current = [];
@@ -2124,7 +2170,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const prevWindowModeRef = useRef<Camera3DMode>(null);
   const prevWindowPoiRef = useRef<string | null>(null);
 
-  // True 5-Mode 3D Camera Suite: Left Window, Right Window, Cockpit, Chase & Auto Cinematic Pan
+  // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window (Cockpit removed for reliability)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !activeFlight || !windowViewSide) {
@@ -2135,41 +2181,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (coords.length < 2) return;
     const { pos, nextPos } = getPlanePosition(coords, flightProgressPct);
     const heading = computeBearingDeg(pos, nextPos);
-    const hdgRad = (heading * Math.PI) / 180;
 
-    // Helper to offset camera center slightly along/across heading for true Cockpit & Chase angles
     const offsetPoint = (distDeg: number, bearingDeg: number): [number, number] => {
       const r = (bearingDeg * Math.PI) / 180;
       const dLat = Math.cos(r) * distDeg;
       const dLon = (Math.sin(r) * distDeg) / Math.max(0.25, Math.cos((pos[1] * Math.PI) / 180));
       return [pos[0] + dLon, pos[1] + dLat];
     };
-
-    if (windowViewSide === 'AUTO') {
-      prevWindowModeRef.current = 'AUTO';
-      // Smoothly pan & cycle across Chase -> Left Window -> Cockpit -> Right Window -> 360° Orbit
-      let rafId = 0;
-      const startTime = performance.now();
-
-      const animateAuto = (now: number) => {
-        const elapsedSec = (now - startTime) / 1000;
-        const bearing = (heading + elapsedSec * 14) % 360;
-        const zoomWave = 11.4 + Math.sin(elapsedSec * 0.4) * 0.6;
-        const pitchWave = 60 + Math.cos(elapsedSec * 0.3) * 6;
-        isProgrammaticMoveRef.current = true;
-        map.jumpTo({
-          center: pos,
-          zoom: zoomWave,
-          pitch: pitchWave,
-          bearing,
-        });
-        rafId = requestAnimationFrame(animateAuto);
-      };
-      rafId = requestAnimationFrame(animateAuto);
-      return () => {
-        cancelAnimationFrame(rafId);
-      };
-    }
 
     // When looking out Left or Right window, aim closely at the active/nearest POI's 3D terrain on that side!
     const sidePoi =
@@ -2193,14 +2211,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : (heading + 90) % 360;
 
     const lookBearing =
-      windowViewSide === 'COCKPIT' || windowViewSide === 'CHASE'
+      windowViewSide === 'CHASE'
         ? heading
         : sidePoi
         ? computeBearingDeg(pos, [sidePoi.lon, sidePoi.lat])
         : sideBearing;
 
     const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
-    // Keep the aircraft ALWAYS cleanly in view for Chase, Left, and Right views (Cockpit looks forward out the windshield)
     const rawSideTarget: [number, number] = sidePoi
       ? [sidePoi.lon, sidePoi.lat]
       : offsetPoint(0.085, sideBearing);
@@ -2210,34 +2227,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     ];
 
     const targetCenter: [number, number] =
-      windowViewSide === 'COCKPIT'
-        ? offsetPoint(0.11, heading) // look far ahead out the front cockpit windshield toward the horizon
-        : windowViewSide === 'CHASE'
-        ? offsetPoint(0.025, heading) // InboundAir-style 3D tail-chase keeping the plane framed cleanly in view
-        : blendedWindowCenter; // keeps the plane AND the 3D landmark/coastline out your window both visible!
+      windowViewSide === 'CHASE'
+        ? offsetPoint(0.025, heading)
+        : blendedWindowCenter;
 
-    // Globe-native high-oblique 3D camera geometry
-    const targetPitch =
-      windowViewSide === 'COCKPIT'
-        ? 76
-        : windowViewSide === 'CHASE'
-        ? 64
-        : 68;
+    const targetPitch = windowViewSide === 'CHASE' ? 62 : 66;
     const targetZoom =
-      windowViewSide === 'COCKPIT'
+      windowViewSide === 'CHASE'
         ? isTerminalPhase
-          ? 12.6
-          : 11.8
-        : windowViewSide === 'CHASE'
-        ? isTerminalPhase
-          ? 12.2
-          : 11.4
+          ? 12.0
+          : 11.2
         : sidePoi
         ? 11.6
         : 11.2;
-
-    // Suppress unused variable warning for hdgRad
-    void hdgRad;
 
     const modeOrPoiChanged =
       prevWindowModeRef.current !== windowViewSide ||
@@ -2354,13 +2356,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             x2="100"
             y2="0"
           >
-            <stop offset="0%" stopColor="#FACC15" />
-            <stop offset="12%" stopColor="#4ADE80" />
-            <stop offset="26%" stopColor="#22D3EE" />
-            <stop offset="50%" stopColor="#6366F1" />
-            <stop offset="74%" stopColor="#22D3EE" />
-            <stop offset="88%" stopColor="#4ADE80" />
-            <stop offset="100%" stopColor="#FACC15" />
+            <stop offset="0%" stopColor="#30D158" />
+            <stop offset="16%" stopColor="#30D158" />
+            <stop offset="30%" stopColor="#38BDF8" />
+            <stop offset="50%" stopColor="#E2F1FF" />
+            <stop offset="70%" stopColor="#38BDF8" />
+            <stop offset="84%" stopColor="#30D158" />
+            <stop offset="100%" stopColor="#30D158" />
           </linearGradient>
         </defs>
         {/* Home / Passport dotted light-grey/white upcoming flight arcs (zero-cost wide halo, no SVG blur filter!) */}
@@ -2406,6 +2408,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           stroke="rgba(255, 255, 255, 0.35)"
           strokeWidth="0.8"
           opacity="0"
+        />
+        {/* Estimated departure/gap segment (clearly distinct dashed amber — never disguised as confirmed ADS-B!) */}
+        <path
+          ref={svgEstimatedLineRef}
+          fill="none"
+          stroke="#F59E0B"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray="3 5"
+          opacity="0.72"
         />
         {/* Active flight dotted white/light-grey planned ahead path */}
         <path
