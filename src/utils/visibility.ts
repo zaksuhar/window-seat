@@ -26,6 +26,8 @@ export interface RouteWeatherReport {
   origin: WeatherSnapshot;
   midpoint: WeatherSnapshot;
   destination: WeatherSnapshot;
+  /** Optional 5-point great-circle corridor weather segments (0%, 25%, 50%, 75%, 100%) */
+  segments?: WeatherSnapshot[];
   fetchedAt: number;
 }
 
@@ -255,6 +257,49 @@ export function computeRouteSunGlare(
 }
 
 /**
+ * Resolves a local wall-clock ISO string (without offset) in an IANA timezone to exact UTC ms
+ * using Intl.DateTimeFormat (handles DST accurately worldwide!). Falls back to longitude offset if needed.
+ */
+function parseLocalIsoInTimezone(rawIso: string, timeZone: string | undefined, fallbackLon: number): number {
+  const m = rawIso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (m && timeZone && timeZone !== 'UTC') {
+    const [, yStr, moStr, dStr, hStr, miStr, sStr] = m;
+    const guessUtc = Date.UTC(
+      Number(yStr),
+      Number(moStr) - 1,
+      Number(dStr),
+      Number(hStr),
+      Number(miStr),
+      Number(sStr || '0')
+    );
+    try {
+      const fmt = new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      });
+      const parts = fmt.formatToParts(new Date(guessUtc));
+      const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
+      const tzH = get('hour') === 24 ? 0 : get('hour');
+      const tzAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), tzH, get('minute'), get('second'));
+      const offsetMs = tzAsUtc - guessUtc;
+      const resolved = guessUtc - offsetMs;
+      if (Number.isFinite(resolved)) return resolved;
+    } catch {
+      // Fallback to longitude estimate below
+    }
+  }
+  const parsedUtc = Date.parse(rawIso ? `${rawIso}Z` : '');
+  const lonOffsetMs = (fallbackLon / 15) * 3_600_000;
+  return Number.isFinite(parsedUtc) ? parsedUtc - lonOffsetMs : Date.now();
+}
+
+/**
  * Estimates the UTC millisecond timestamp at a given progress percentage along the flight.
  */
 export function getCrossingTimestampMs(flight: FlightRecord, progressPct: number): number {
@@ -265,10 +310,7 @@ export function getCrossingTimestampMs(flight: FlightRecord, progressPct: number
   if (hasExplicitOffset) {
     baseMs = Date.parse(raw);
   } else {
-    // Interpret wall-clock timestamp at origin longitude so local flights work in any browser TZ
-    const parsedUtc = Date.parse(raw ? `${raw}Z` : '');
-    const lonOffsetMs = (flight.origin.lon / 15) * 3_600_000;
-    baseMs = Number.isFinite(parsedUtc) ? parsedUtc - lonOffsetMs : Date.now();
+    baseMs = parseLocalIsoInTimezone(raw, flight.origin.timezone, flight.origin.lon);
   }
 
   if (!Number.isFinite(baseMs)) {
@@ -418,18 +460,54 @@ interface OpenMeteoPointPayload {
     precipitation?: number;
     rain?: number;
   };
+  hourly?: {
+    time?: string[];
+    cloud_cover?: number[];
+    cloud_cover_low?: number[];
+    cloud_cover_mid?: number[];
+    cloud_cover_high?: number[];
+    visibility?: number[];
+    precipitation?: number[];
+  };
   daily?: {
     precipitation_sum?: number[];
   };
 }
 
-function parseOpenMeteoSnapshot(item: OpenMeteoPointPayload | undefined): WeatherSnapshot {
-  const cloud = Number(item?.current?.cloud_cover ?? 25);
-  const low = Number(item?.current?.cloud_cover_low ?? Math.round(cloud * 0.45));
-  const mid = Number(item?.current?.cloud_cover_mid ?? Math.round(cloud * 0.35));
-  const high = Number(item?.current?.cloud_cover_high ?? Math.round(cloud * 0.25));
-  const vis = Number(item?.current?.visibility ?? 18000);
-  const currentPrecip = Number(item?.current?.rain ?? item?.current?.precipitation ?? 0);
+function parseOpenMeteoSnapshot(
+  item: OpenMeteoPointPayload | undefined,
+  targetUtcMs?: number
+): WeatherSnapshot {
+  let cloud = Number(item?.current?.cloud_cover ?? 25);
+  let low = Number(item?.current?.cloud_cover_low ?? Math.round(cloud * 0.45));
+  let mid = Number(item?.current?.cloud_cover_mid ?? Math.round(cloud * 0.35));
+  let high = Number(item?.current?.cloud_cover_high ?? Math.round(cloud * 0.25));
+  let vis = Number(item?.current?.visibility ?? 18000);
+  let currentPrecip = Number(item?.current?.rain ?? item?.current?.precipitation ?? 0);
+
+  // If hourly forecast covers the exact flight crossing hour (within 6 days), use the crossing-hour layer!
+  if (targetUtcMs && item?.hourly?.time && item.hourly.time.length > 0) {
+    let bestIdx = -1;
+    let bestDiff = Infinity;
+    for (let i = 0; i < item.hourly.time.length; i++) {
+      const tMs = Date.parse(`${item.hourly.time[i]}Z`);
+      if (!Number.isFinite(tMs)) continue;
+      const diff = Math.abs(tMs - targetUtcMs);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0 && bestDiff <= 2.5 * 3_600_000) {
+      cloud = Number(item.hourly.cloud_cover?.[bestIdx] ?? cloud);
+      low = Number(item.hourly.cloud_cover_low?.[bestIdx] ?? low);
+      mid = Number(item.hourly.cloud_cover_mid?.[bestIdx] ?? mid);
+      high = Number(item.hourly.cloud_cover_high?.[bestIdx] ?? high);
+      vis = Number(item.hourly.visibility?.[bestIdx] ?? vis);
+      currentPrecip = Number(item.hourly.precipitation?.[bestIdx] ?? currentPrecip);
+    }
+  }
+
   const dailyPrecip = Number(item?.daily?.precipitation_sum?.[0] ?? 0);
 
   let cloudDeckNote = 'Clear air column';
@@ -462,7 +540,8 @@ export async function fetchRouteWeather(
   flight: FlightRecord,
   isOffline: boolean
 ): Promise<RouteWeatherReport> {
-  const routeKey = `${flight.origin.iata}-${flight.destination.iata}`;
+  const depDay = (flight.departureTimeISO || '').slice(0, 10) || 'now';
+  const routeKey = `${flight.origin.iata}-${flight.destination.iata}-${depDay}`;
   const mem = memoryWeatherCache.get(routeKey);
   if (mem && Date.now() - mem.fetchedAt <= WEATHER_TTL_MS) {
     return mem;
@@ -478,16 +557,27 @@ export async function fetchRouteWeather(
     return buildOfflineFallbackWeather(flight);
   }
 
-  const midLat = (flight.origin.lat + flight.destination.lat) / 2;
-  const midLon = (flight.origin.lon + flight.destination.lon) / 2;
-  const lats = [flight.origin.lat.toFixed(3), midLat.toFixed(3), flight.destination.lat.toFixed(3)].join(',');
-  const lons = [flight.origin.lon.toFixed(3), midLon.toFixed(3), flight.destination.lon.toFixed(3)].join(',');
+  // Sample 5 points along the true spherical great-circle flight track (0%, 25%, 50%, 75%, 100%)
+  const coords = buildFlightTrackCoords(flight);
+  const samplePcts = [0, 25, 50, 75, 100];
+  const sampleCoords = samplePcts.map((pct) => getPlanePosition(coords, pct).pos);
+  const lats = sampleCoords.map((p) => p[1].toFixed(3)).join(',');
+  const lons = sampleCoords.map((p) => p[0].toFixed(3)).join(',');
+
+  // Check if flight departure is within 6 days so we can request exact hourly cloud layers
+  const depMs = getCrossingTimestampMs(flight, 0);
+  const daysOut = Math.abs(depMs - Date.now()) / 86_400_000;
+  const forecastDays = daysOut <= 6 ? Math.max(2, Math.min(7, Math.ceil(daysOut) + 2)) : 1;
 
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 4500);
+  const timer = window.setTimeout(() => controller.abort(), 5000);
 
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,precipitation,rain&daily=precipitation_sum&forecast_days=1&timezone=auto`;
+    const hourlyParam =
+      daysOut <= 6
+        ? '&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,precipitation'
+        : '';
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,precipitation,rain${hourlyParam}&daily=precipitation_sum&forecast_days=${forecastDays}&timezone=UTC`;
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) {
       return buildOfflineFallbackWeather(flight);
@@ -495,10 +585,15 @@ export async function fetchRouteWeather(
     const json = (await res.json()) as OpenMeteoPointPayload[] | OpenMeteoPointPayload;
     const list = Array.isArray(json) ? json : [json];
 
+    const segments = samplePcts.map((pct, i) =>
+      parseOpenMeteoSnapshot(list[i] ?? list[0], getCrossingTimestampMs(flight, pct))
+    );
+
     const report: RouteWeatherReport = {
-      origin: parseOpenMeteoSnapshot(list[0]),
-      midpoint: parseOpenMeteoSnapshot(list[1] ?? list[0]),
-      destination: parseOpenMeteoSnapshot(list[2] ?? list[0]),
+      origin: segments[0],
+      midpoint: segments[2] ?? segments[0],
+      destination: segments[4] ?? segments[segments.length - 1] ?? segments[0],
+      segments,
       fetchedAt: Date.now(),
     };
     memoryWeatherCache.set(routeKey, report);
@@ -526,6 +621,10 @@ export function getEffectiveSegmentWeather(
     return { cloudCoverPct: 78, visibilityMeters: 6200, recentRainMm: 8.5, source: 'preview' };
   }
 
+  if (report.segments && report.segments.length >= 5) {
+    const idx = Math.max(0, Math.min(4, Math.round(progressPct / 25)));
+    return report.segments[idx];
+  }
   if (progressPct < 25) return report.origin;
   if (progressPct > 75) return report.destination;
   return report.midpoint;
@@ -800,6 +899,33 @@ export function evaluatePoiVisibility(
   }
 
   if (heavyClouds) {
+    // Cloud-deck altitude vs. terrain height: tall volcanoes & alpine peaks poke cleanly above low marine stratus!
+    const isLowDeckOnly =
+      (segWeather.cloudLowPct ?? 0) >= 60 &&
+      (segWeather.cloudMidPct ?? 0) < 35 &&
+      (segWeather.cloudHighPct ?? 0) < 40;
+    const isHighPeak =
+      poi.category === 'Volcano' ||
+      poi.category === 'Mountain' ||
+      poi.category === 'Glacier' ||
+      (poi.elevationFt ?? 0) >= 6500;
+    if (isLowDeckOnly && isHighPeak) {
+      return {
+        lighting: condition,
+        lightingLabel: label,
+        sunElevationDeg,
+        isLitAtNight: litAtNight,
+        isAurora: false,
+        isWaterfall: waterfall,
+        status: 'fair',
+        isDimmed: false,
+        isHighlightedNight: false,
+        badgeLabel: 'Peaks above clouds',
+        note: 'High terrain pokes above the low stratus deck for dramatic cloud-sea views.',
+        cloudCoverPct: segWeather.cloudCoverPct,
+      };
+    }
+
     const isApproach = poi.progressPct > 75 || poi.progressPct < 20;
     return {
       lighting: condition,

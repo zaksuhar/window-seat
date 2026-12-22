@@ -141,6 +141,14 @@ function buildHybridStyle(
         tileSize: 256,
         maxzoom: 16,
       },
+      'nasa-night-lights': {
+        type: 'raster',
+        tiles: [
+          'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png',
+        ],
+        tileSize: 256,
+        maxzoom: 8,
+      },
       'satellite-raster': {
         type: 'raster',
         tiles: [
@@ -198,6 +206,19 @@ function buildHybridStyle(
           'raster-opacity': 1,
           'raster-contrast': 0.18,
           'raster-brightness-max': 0.72,
+          'raster-saturation': 0.25,
+        },
+      },
+      {
+        id: 'nasa-night-lights-layer',
+        type: 'raster',
+        source: 'nasa-night-lights',
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+        },
+        paint: {
+          'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.52, 6, 0.44, 10, 0.22, 12, 0],
+          'raster-contrast': 0.22,
           'raster-saturation': 0.25,
         },
       },
@@ -1446,6 +1467,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (map.getLayer('dark-basemap-layer')) {
         map.setLayoutProperty('dark-basemap-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
       }
+      if (map.getLayer('nasa-night-lights-layer')) {
+        map.setLayoutProperty('nasa-night-lights-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
+      }
       if (map.getLayer('dark-labels-layer')) {
         map.setLayoutProperty('dark-labels-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
       }
@@ -1629,8 +1653,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
 
     if (planeSvgRef.current) {
-      // Hide the 2D aircraft marker in Cockpit mode so you look straight out the windshield cleanly
-      planeSvgRef.current.style.opacity = windowViewSide === 'COCKPIT' ? '0' : '1';
+      planeSvgRef.current.style.opacity = '1';
     }
     if (planeSunDotRef.current) {
       planeSunDotRef.current.setAttribute('opacity', '0');

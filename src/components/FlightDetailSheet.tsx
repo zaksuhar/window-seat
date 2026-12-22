@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   ArrowRight,
   ArrowDownRight,
-  ArrowLeftRight,
   Share2,
   Armchair,
   Play,
@@ -778,6 +777,32 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               })()}
             </button>
           </div>
+
+          {/* Compact Top Verdict Reasons & Runway Estimate Strip (Zero extra card clutter) */}
+          {((flight.aiOverview.topReasons && flight.aiOverview.topReasons.length > 0) ||
+            flight.aiOverview.limitedData) && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+              {flight.aiOverview.topReasons?.slice(0, 3).map((r) => (
+                <span
+                  key={`${r.side}-${r.label}`}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.09] text-white/80 whitespace-nowrap"
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      r.side === 'LEFT' ? 'bg-[#38BDF8]' : 'bg-[#FF9F0A]'
+                    }`}
+                  />
+                  <span className="font-medium text-white/90">{r.label}</span>
+                  <span className="text-white/45 font-mono-tabular">{r.timeLabel}</span>
+                </span>
+              ))}
+              {flight.aiOverview.limitedData && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9F0A]/12 border border-[#FF9F0A]/25 text-[#FDE68A] whitespace-nowrap">
+                  Limited live data
+                </span>
+              )}
+            </div>
+          )}
         </section>
 
         {/* 3. Unified Route & Flight Playback Card (Origin <> Dest + Play + 3D Camera + Phase/Vis/Lighting) */}

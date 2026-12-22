@@ -1,6 +1,9 @@
 import type { FlightRecord, RouteOverview, ScenicPOI, WindowSide } from '../types/flight';
+import { SCENIC_WEIGHTS } from '../config/scenicWeights';
 import { estimateFlightAltitude } from './altitude';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './flightTrack';
+import type { ContinuousTerrainRelief, WindApproachPrediction } from './aerialPhysics';
+import type { CorridorGeodataResult } from './geoDataLoader';
 import { computeMaxVisibleDistanceMiles, haversineMiles } from './routePlanner';
 import {
   computeRouteSunGlare,
@@ -446,23 +449,39 @@ export function mergeLivePois(existingPois: ScenicPOI[], livePois: ScenicPOI[]):
   return merged.sort((a, b) => a.progressPct - b.progressPct);
 }
 
+export interface LiveOptimizationContext {
+  geodata?: CorridorGeodataResult | null;
+  relief?: ContinuousTerrainRelief | null;
+  windApproach?: WindApproachPrediction | null;
+  limitedData?: boolean;
+}
+
+function formatShortEta(min: number): string {
+  const m = Math.max(1, Math.round(min));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
+}
+
 /**
  * Re-scores Left vs. Right window seats LIVE using actual corridor POIs,
- * live Open-Meteo cloud cover & rainfall, solar glare geometry, and NOAA Aurora Kp.
+ * static free geodata (Natural Earth + GeoNames + Wikidata fame), continuous DEM relief,
+ * wind-based runway approach geometry, live Open-Meteo cloud cover, solar glare, and NOAA Aurora Kp.
  */
 export function optimizeFlightOverviewLive(
   flight: FlightRecord,
   pois: ScenicPOI[],
   weather: RouteWeatherReport,
-  aurora: AuroraForecast | null
+  aurora: AuroraForecast | null,
+  ctx?: LiveOptimizationContext
 ): RouteOverview {
   const glare = computeRouteSunGlare(flight);
+  const W = SCENIC_WEIGHTS;
 
-  // Calibrated 2.8–9.8 Scenic Rating Engine:
-  // Separates brief climb/approach glimpses from sustained mid-flight cruise scenery,
-  // penalizes open-ocean / empty-cruise sides, and factors distance, live clouds & glare.
-  let leftPoints = 3.2;
-  let rightPoints = 3.2;
+  // Calibrated Scenic Rating Engine powered by centralized SCENIC_WEIGHTS:
+  let leftPoints = W.baseline;
+  let rightPoints = W.baseline;
 
   let leftCruiseCount = 0;
   let rightCruiseCount = 0;
@@ -471,6 +490,7 @@ export function optimizeFlightOverviewLive(
 
   const leftHighlights: string[] = [];
   const rightHighlights: string[] = [];
+  const scoredReasons: Array<{ label: string; timeLabel: string; side: 'LEFT' | 'RIGHT'; score: number }> = [];
   let topPoi: { poi: ScenicPOI; weight: number } | null = null;
 
   for (const poi of pois) {
@@ -489,10 +509,10 @@ export function optimizeFlightOverviewLive(
 
     const visMultiplier =
       vis.status === 'prime'
-        ? 1.05
+        ? W.cloudVisibility.prime
         : vis.status === 'fair'
-        ? 0.78
-        : 0.4;
+        ? W.cloudVisibility.fair
+        : W.cloudVisibility.dimmed;
 
     const rawEffective = categoryWeight * proximityMultiplier * visMultiplier;
 
@@ -502,22 +522,34 @@ export function optimizeFlightOverviewLive(
 
     if (poi.side === 'LEFT') {
       if (isTerminal) {
-        const add = Math.min(0.82, rawEffective * 0.68);
-        leftTerminalBonus = Math.min(1.55, leftTerminalBonus + add);
+        const add = Math.min(W.terminalPoiCap, rawEffective * 0.68);
+        leftTerminalBonus = Math.min(W.terminalTotalCap, leftTerminalBonus + add);
       } else {
         leftCruiseCount += 1;
         leftPoints += rawEffective;
       }
       if (leftHighlights.length < 3) leftHighlights.push(poi.name);
+      scoredReasons.push({
+        label: poi.name.split(/\s*[&–—,]\s*/)[0].trim(),
+        timeLabel: formatShortEta(poi.etaMinutes),
+        side: 'LEFT',
+        score: rawEffective + (isTerminal ? 0.15 : 0.35),
+      });
     } else if (poi.side === 'RIGHT') {
       if (isTerminal) {
-        const add = Math.min(0.82, rawEffective * 0.68);
-        rightTerminalBonus = Math.min(1.55, rightTerminalBonus + add);
+        const add = Math.min(W.terminalPoiCap, rawEffective * 0.68);
+        rightTerminalBonus = Math.min(W.terminalTotalCap, rightTerminalBonus + add);
       } else {
         rightCruiseCount += 1;
         rightPoints += rawEffective;
       }
       if (rightHighlights.length < 3) rightHighlights.push(poi.name);
+      scoredReasons.push({
+        label: poi.name.split(/\s*[&–—,]\s*/)[0].trim(),
+        timeLabel: formatShortEta(poi.etaMinutes),
+        side: 'RIGHT',
+        score: rawEffective + (isTerminal ? 0.15 : 0.35),
+      });
     } else {
       // 'BOTH' sights (e.g. open channel crossing) add a modest shared lift
       const shared = isTerminal ? 0.35 : rawEffective * 0.35;
@@ -533,22 +565,67 @@ export function optimizeFlightOverviewLive(
   leftPoints += leftTerminalBonus;
   rightPoints += rightTerminalBonus;
 
-  // Open-ocean / empty-cruise realism penalty:
-  // If one side only sees brief takeoff/landing over open water while the other side
-  // tracks a full mountain/island chain, reflect that gap honestly!
-  if (leftCruiseCount === 0) leftPoints -= 0.65;
-  if (rightCruiseCount === 0) rightPoints -= 0.65;
-  if (leftCruiseCount <= 1 && rightCruiseCount >= 3) leftPoints -= 0.55;
-  if (rightCruiseCount <= 1 && leftCruiseCount >= 3) rightPoints -= 0.55;
+  // Continuous Free Static Geodata (Natural Earth coastlines/lakes/glaciers + GeoNames daytime skylines / nighttime city lights)
+  if (ctx?.geodata) {
+    const g = ctx.geodata;
+    leftPoints += Math.min(W.coastWaterMax * 0.7, g.leftCoastScore * 0.65);
+    rightPoints += Math.min(W.coastWaterMax * 0.7, g.rightCoastScore * 0.65);
+
+    if (glare.isFullNight) {
+      leftPoints += Math.min(W.cityLightsNightMax * 0.75, g.leftCityNightScore * 0.72);
+      rightPoints += Math.min(W.cityLightsNightMax * 0.75, g.rightCityNightScore * 0.72);
+    } else {
+      leftPoints += Math.min(W.citySkylineDayMax * 0.65, g.leftCityDayScore * 0.6);
+      rightPoints += Math.min(W.citySkylineDayMax * 0.65, g.rightCityDayScore * 0.6);
+    }
+  }
+
+  // Continuous Open-Meteo DEM Terrain Relief & Coastal Contrast (works even with zero named landmarks!)
+  if (ctx?.relief && !glare.isFullNight) {
+    const r = ctx.relief;
+    leftPoints += Math.min(W.terrainReliefMax * 0.65, r.leftReliefScore * 0.5);
+    rightPoints += Math.min(W.terrainReliefMax * 0.65, r.rightReliefScore * 0.5);
+  }
+
+  // Wind-driven runway departure/arrival view bonus (OurAirports + NOAA METAR)
+  if (ctx?.windApproach) {
+    const runwayAdd = ctx.windApproach.confidence === 'High' ? 0.45 : 0.28;
+    if (ctx.windApproach.preferredArrivalSide === 'LEFT') leftPoints += runwayAdd;
+    else rightPoints += runwayAdd;
+    scoredReasons.push({
+      label: ctx.windApproach.runwayLabel.split('(')[0].trim(),
+      timeLabel: 'Arrival',
+      side: ctx.windApproach.preferredArrivalSide,
+      score: 1.05,
+    });
+  }
+
+  // Open-ocean / empty-cruise realism penalty (W.emptyCruisePenalty & W.relativeCruiseGapPenalty are negative):
+  if (leftCruiseCount === 0) leftPoints += W.emptyCruisePenalty;
+  if (rightCruiseCount === 0) rightPoints += W.emptyCruisePenalty;
+  if (leftCruiseCount <= 1 && rightCruiseCount >= 3) leftPoints += W.relativeCruiseGapPenalty;
+  if (rightCruiseCount <= 1 && leftCruiseCount >= 3) rightPoints += W.relativeCruiseGapPenalty;
 
   // Sun glare comfort & front-lit vivid photography physics
   if (!glare.isFullNight) {
     if (glare.leftSunPct >= 65 && glare.rightSunPct <= 40) {
-      leftPoints -= 0.5;
-      rightPoints += 0.4;
+      leftPoints += W.glarePenalty;
+      rightPoints += W.frontLitShadeBonus;
+      scoredReasons.push({
+        label: `Front-lit shade (${glare.rightSunPct}% sun)`,
+        timeLabel: 'Cruise',
+        side: 'RIGHT',
+        score: 0.92,
+      });
     } else if (glare.rightSunPct >= 65 && glare.leftSunPct <= 40) {
-      rightPoints -= 0.5;
-      leftPoints += 0.4;
+      rightPoints += W.glarePenalty;
+      leftPoints += W.frontLitShadeBonus;
+      scoredReasons.push({
+        label: `Front-lit shade (${glare.leftSunPct}% sun)`,
+        timeLabel: 'Cruise',
+        side: 'LEFT',
+        score: 0.92,
+      });
     }
   }
 
@@ -557,8 +634,14 @@ export function optimizeFlightOverviewLive(
     !glare.isFullNight &&
     /sunrise|sunset|golden/i.test(glare.solarEventLabel);
   if (hasSolarEvent) {
-    if (glare.sunSide === 'LEFT') leftPoints += 0.6;
-    else rightPoints += 0.6;
+    if (glare.sunSide === 'LEFT') leftPoints += W.goldenHourBonus;
+    else rightPoints += W.goldenHourBonus;
+    scoredReasons.push({
+      label: glare.solarEventLabel.replace(/\s*·\s*\+/, ' · '),
+      timeLabel: 'Solar',
+      side: glare.sunSide,
+      score: 1.12,
+    });
   }
 
   // High-latitude night aurora bonus (poleward window side)
@@ -578,8 +661,14 @@ export function optimizeFlightOverviewLive(
 
   const hasLiveAurora = Boolean(aurora && aurora.kpIndex >= 3.5 && maxLat >= 46 && glare.isFullNight);
   if (hasLiveAurora) {
-    if (polewardSide === 'LEFT') leftPoints += 1.0;
-    else rightPoints += 1.0;
+    if (polewardSide === 'LEFT') leftPoints += W.auroraBonus;
+    else rightPoints += W.auroraBonus;
+    scoredReasons.push({
+      label: `Aurora belt (Kp ${aurora?.kpIndex.toFixed(1)})`,
+      timeLabel: 'Night',
+      side: polewardSide,
+      score: 1.35,
+    });
   }
 
   const clampRating = (v: number) => Number(Math.max(2.8, Math.min(9.8, v)).toFixed(1));
@@ -593,6 +682,12 @@ export function optimizeFlightOverviewLive(
   }
 
   const recommendedSide: 'LEFT' | 'RIGHT' = leftRating >= rightRating ? 'LEFT' : 'RIGHT';
+  const topReasons = scoredReasons
+    .filter((r) => r.side === recommendedSide)
+    .sort((a, b) => b.score - a.score)
+    .filter((r, idx, arr) => arr.findIndex((x) => x.label === r.label) === idx)
+    .slice(0, 3)
+    .map(({ label, timeLabel, side }) => ({ label, timeLabel, side }));
   const winnerHighlights = recommendedSide === 'LEFT' ? leftHighlights : rightHighlights;
   const avgCloud = Math.round(
     (weather.origin.cloudCoverPct + weather.midpoint.cloudCoverPct + weather.destination.cloudCoverPct) / 3
@@ -737,5 +832,9 @@ export function optimizeFlightOverviewLive(
     sunlightNote,
     bestMomentTitle: topPoi?.poi.name ?? flight.aiOverview.bestMomentTitle,
     generatedAt: new Date().toISOString(),
+    topReasons: topReasons.length > 0 ? topReasons : flight.aiOverview.topReasons,
+    runwayNote: ctx?.windApproach?.runwayLabel ?? flight.aiOverview.runwayNote,
+    runwayConfidence: ctx?.windApproach?.confidence ?? flight.aiOverview.runwayConfidence,
+    limitedData: ctx?.limitedData ?? flight.aiOverview.limitedData,
   };
 }

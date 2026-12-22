@@ -15,7 +15,11 @@ import {
   Globe,
   Plane,
 } from 'lucide-react';
-import { formatFullAirportName, getAirportNearbyHighlights } from './data/airports';
+import {
+  formatFullAirportName,
+  getAirportNearbyHighlights,
+  hydrateGlobalAirports,
+} from './data/airports';
 import { estimateFlightAltitude } from './utils/altitude';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
@@ -101,10 +105,12 @@ import {
   optimizeFlightOverviewLive,
 } from './utils/liveRouteIntelligence';
 import {
+  computeContinuousTerrainRelief,
   findTerrainOccludedPoiIds,
-  predictWindDrivenApproach,
+  predictWindDrivenApproachGlobal,
   type WindApproachPrediction,
 } from './utils/aerialPhysics';
+import { loadGlobalAirports, queryCorridorGeodata } from './utils/geoDataLoader';
 import { WindowSeatLogo } from './components/WindowSeatLogo';
 import type { Camera3DMode, ExploreMapPoi } from './components/EarthHybridMap';
 import { QuickCheckModal } from './components/QuickCheckModal';
@@ -351,6 +357,12 @@ export default function App() {
     })();
     loadMapPacks().then(setMapPacks);
     loadNotificationSettings().then(setNotifSettings);
+    // Lazily hydrate ~5,300+ OurAirports commercial airports after first paint for global search
+    const hydrateTimer = window.setTimeout(() => {
+      loadGlobalAirports()
+        .then((airportMap) => hydrateGlobalAirports(Array.from(airportMap.values())))
+        .catch(() => undefined);
+    }, 900);
 
     let unsubscribeAuth: (() => void) | undefined;
     let authCancelled = false;
@@ -399,6 +411,7 @@ export default function App() {
     return () => {
       authCancelled = true;
       window.clearTimeout(authTimer);
+      window.clearTimeout(hydrateTimer);
       unsubscribeAuth?.();
       mq.removeEventListener('change', handleMq);
       window.clearInterval(expiryInterval);
@@ -466,18 +479,22 @@ export default function App() {
         16093,
         effectivelyOffline
       ),
-    ]).then(async ([report, liveWikiPois, destMetar]) => {
+      queryCorridorGeodata(flightSnapshot).catch(() => null),
+      computeContinuousTerrainRelief(flightSnapshot, effectivelyOffline).catch(() => null),
+    ]).then(async ([report, liveWikiPois, destMetar, corridorGeo, terrainRelief]) => {
       if (cancelled) return;
       setRouteWeatherByFlight((prev) => ({
         ...prev,
         [flightSnapshot.id]: report,
       }));
 
-      const windPred = predictWindDrivenApproach(
-        flightSnapshot.destination.iata,
+      const windPred = await predictWindDrivenApproachGlobal(
+        flightSnapshot,
         destMetar.windDirDeg,
-        destMetar.windSpeedKt
-      );
+        destMetar.windSpeedKt,
+        effectivelyOffline ? 'offline' : destMetar.source
+      ).catch(() => null);
+      if (cancelled) return;
       setWindApproachByFlight((prev) => ({
         ...prev,
         [flightSnapshot.id]: windPred,
@@ -488,7 +505,9 @@ export default function App() {
       }
       liveOptimizedFlightsRef.current.add(flightSnapshot.id);
 
-      let mergedPois = mergeLivePois(flightSnapshot.pois, liveWikiPois);
+      // Merge high-fame global Wikidata/curated landmarks & stadiums + Wikipedia discoveries
+      const geodataPois = corridorGeo?.landmarks ?? [];
+      let mergedPois = mergeLivePois(flightSnapshot.pois, [...geodataPois, ...liveWikiPois]);
 
       // True Terrain-Ridge Line-of-Sight Raycasting (Open-Meteo Elevation API)
       const occludedIds = await findTerrainOccludedPoiIds(
@@ -516,11 +535,21 @@ export default function App() {
         );
       }
 
+      const limitedData =
+        report.origin.source === 'offline-fallback' ||
+        (effectivelyOffline && destMetar.source === 'open-meteo-fallback');
+
       const liveOverview = optimizeFlightOverviewLive(
         flightSnapshot,
         mergedPois,
         report,
-        auroraForecast
+        auroraForecast,
+        {
+          geodata: corridorGeo,
+          relief: terrainRelief,
+          windApproach: windPred,
+          limitedData,
+        }
       );
 
       setFlights((prev) =>

@@ -43,6 +43,7 @@ import { isWebGLSupported } from '../utils/webgl';
 import type { PoiVisibilityEvaluation } from '../utils/visibility';
 import { PassportIcon } from './PassportIcon';
 import { MorphIcon } from './MorphIcon';
+import { loadGeodataManifest, type GeodataManifest } from '../utils/geoDataLoader';
 
 const LazyEarthHybridMap = React.lazy(() => import('./EarthHybridMap'));
 
@@ -220,6 +221,14 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   }, [isOffline, satelliteEnabled]);
 
   const [landGeo, setLandGeo] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [geodataManifest, setGeodataManifest] = useState<GeodataManifest | null>(null);
+  useEffect(() => {
+    if (showMapMenu && !geodataManifest) {
+      loadGeodataManifest().then((m) => {
+        if (m) setGeodataManifest(m);
+      });
+    }
+  }, [showMapMenu, geodataManifest]);
   const [zoomFactor, setZoomFactor] = useState<number>(1);
   const [rotation, setRotation] = useState<[number, number, number]>([115, -35, 0]);
   const [center2D, setCenter2D] = useState<[number, number]>([-105, 42]);
@@ -1379,19 +1388,50 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   </button>
                 )}
 
-                {/* Always-visible clean Data Providers list */}
+                {/* Always-visible clean Data Providers & Open Licenses Attribution */}
                 <div className="pt-2 border-t border-white/10">
-                  <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-white/75 mb-1.5">
-                    <Info className="w-3.5 h-3.5" />
-                    <span>Data Providers</span>
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-semibold text-white/80 mb-1.5">
+                    <span className="flex items-center gap-1.5">
+                      <Info className="w-3.5 h-3.5" />
+                      <span>Data Providers &amp; Licenses</span>
+                    </span>
+                    {geodataManifest?.generatedAt && (
+                      <span className="text-[9px] font-mono-tabular text-white/40">
+                        v{geodataManifest.version} · {geodataManifest.generatedAt.slice(0, 10)}
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[10.5px] leading-relaxed text-white/65 space-y-1">
-                    <div><span className="text-white/90 font-medium">Map:</span> Esri World Imagery &amp; Dark Gray</div>
-                    <div><span className="text-white/90 font-medium">3D Terrain:</span> AWS Terrarium DEM</div>
-                    <div><span className="text-white/90 font-medium">Vectors:</span> OpenFreeMap Planet</div>
-                    <div><span className="text-white/90 font-medium">Weather:</span> Open-Meteo · NOAA METAR</div>
-                    <div><span className="text-white/90 font-medium">Landmarks:</span> Wikipedia &amp; Wikimedia</div>
-                    <div><span className="text-white/90 font-medium">Live Flight:</span> adsb.lol · Airplanes.live</div>
+                  <div className="text-[10px] leading-relaxed text-white/65 space-y-1 max-h-[210px] overflow-y-auto pr-0.5">
+                    <div>
+                      <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Esri World Imagery</a> · Satellite &amp; Dark Canvas
+                    </div>
+                    <div>
+                      <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">AWS Terrain Tiles</a> · Terrarium 3D DEM
+                    </div>
+                    <div>
+                      <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">OSM</a> (ODbL)
+                    </div>
+                    <div>
+                      <a href="https://earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NASA GIBS</a> · VIIRS Black Marble Night Lights
+                    </div>
+                    <div>
+                      <a href="https://ourairports.com/data/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OurAirports</a> · Runways &amp; Hubs (Public Domain)
+                    </div>
+                    <div>
+                      <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">GeoNames</a> · Global Cities (CC BY 4.0)
+                    </div>
+                    <div>
+                      <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Natural Earth</a> · Coasts, Lakes &amp; Glaciers (Public Domain)
+                    </div>
+                    <div>
+                      <a href="https://www.wikidata.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Wikidata (CC0)</a> &amp; <a href="https://en.wikipedia.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Wikipedia</a> (CC BY-SA 4.0)
+                    </div>
+                    <div>
+                      <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Open-Meteo</a> &amp; <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NOAA</a> · Clouds, DEM &amp; METAR/Aurora
+                    </div>
+                    <div>
+                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · FlyItalyADSB · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
+                    </div>
                   </div>
                 </div>
               </div>

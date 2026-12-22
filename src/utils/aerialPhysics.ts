@@ -1,6 +1,7 @@
 import type { FlightRecord, ScenicPOI, WindowSide } from '../types/flight';
 import { estimateFlightAltitude } from './altitude';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './flightTrack';
+import { predictGlobalRunwayView } from './geoDataLoader';
 import { haversineMiles } from './routePlanner';
 import {
   computeSunAzimuthDeg,
@@ -14,6 +15,17 @@ export interface WindApproachPrediction {
   preferredArrivalSide: 'LEFT' | 'RIGHT';
   approachNote: string;
   didFlipFromDefault: boolean;
+  confidence?: 'High' | 'Medium' | 'Estimate';
+}
+
+export interface ContinuousTerrainRelief {
+  leftReliefScore: number;
+  rightReliefScore: number;
+  maxLeftElevFt: number;
+  maxRightElevFt: number;
+  leftCoastalContrast: boolean;
+  rightCoastalContrast: boolean;
+  sampleCount: number;
 }
 
 export interface PoiViewingGeometry {
@@ -112,10 +124,200 @@ export function predictWindDrivenApproach(
         ? 'South winds route arrivals past Downtown Seattle & Space Needle on the Left.'
         : 'North winds bring Mount Rainier & Puget Sound islands into view on the Right.',
       didFlipFromDefault: !isSouthFlow,
+      confidence: 'High',
     };
   }
 
   return null;
+}
+
+/**
+ * Global OurAirports-backed runway & first-turn predictor for ANY airport worldwide.
+ * Uses our 6 curated terminal rules first (High confidence), then falls back to OurAirports
+ * runway headings aligned with live wind (Medium/Estimate confidence).
+ */
+export async function predictWindDrivenApproachGlobal(
+  flight: FlightRecord,
+  windDirDeg: number | null,
+  windSpeedKt: number | null,
+  windSource: 'noaa-metar' | 'open-meteo-fallback' | 'offline' = 'open-meteo-fallback'
+): Promise<WindApproachPrediction | null> {
+  const curated = predictWindDrivenApproach(
+    flight.destination.iata,
+    windDirDeg,
+    windSpeedKt
+  );
+  if (curated) {
+    return { ...curated, confidence: curated.confidence ?? 'High' };
+  }
+
+  const coords = buildFlightTrackCoords(flight);
+  const inboundBearing =
+    coords.length >= 2
+      ? computeBearingDeg(coords[Math.max(0, coords.length - 8)], coords[coords.length - 1])
+      : computeBearingDeg(
+          [flight.origin.lon, flight.origin.lat],
+          [flight.destination.lon, flight.destination.lat]
+        );
+
+  const globalPred = await predictGlobalRunwayView(
+    flight.destination.iata,
+    inboundBearing,
+    windDirDeg,
+    windSpeedKt,
+    windSource
+  );
+  if (!globalPred) return null;
+
+  const spd = windSpeedKt !== null ? `${Math.round(windSpeedKt)} kt` : 'light';
+  const windSummary =
+    windDirDeg !== null && Number.isFinite(windDirDeg)
+      ? `${String(Math.round(((windDirDeg % 360) + 360) % 360)).padStart(3, '0')}° at ${spd}`
+      : 'Calm / longest runway';
+
+  return {
+    runwayLabel: `${globalPred.runwayIdent} (${globalPred.confidence})`,
+    windSummary,
+    preferredArrivalSide: globalPred.preferredSide,
+    approachNote: globalPred.summary,
+    didFlipFromDefault: false,
+    confidence: globalPred.confidence,
+  };
+}
+
+const RELIEF_CACHE_PREFIX = 'ws_terrain_relief_v1_';
+const memoryReliefCache = new Map<string, ContinuousTerrainRelief>();
+
+function offsetLatLonNm(
+  lat: number,
+  lon: number,
+  bearingDeg: number,
+  distNm: number
+): [number, number] {
+  const rad = (bearingDeg * Math.PI) / 180;
+  const dLat = (distNm / 60) * Math.cos(rad);
+  const cosLat = Math.max(0.18, Math.cos((lat * Math.PI) / 180));
+  const dLon = (distNm / (60 * cosLat)) * Math.sin(rad);
+  return [
+    Math.max(-85, Math.min(85, lat + dLat)),
+    ((lon + dLon + 540) % 360) - 180,
+  ];
+}
+
+/**
+ * Continuous DEM-based Left vs. Right Terrain Relief & Coastal Contrast Scoring (Free Open-Meteo Elevation API).
+ * Samples 6 corridor positions x 2 sides (~16 nm off-wing) in ONE single batched request so even routes with
+ * zero named landmarks accurately favor mountainous ridges, coastal escarpments, and alpine relief over flat plains/ocean.
+ */
+export async function computeContinuousTerrainRelief(
+  flight: FlightRecord,
+  isOffline: boolean
+): Promise<ContinuousTerrainRelief | null> {
+  if (isOffline) return null;
+  const key = `${flight.origin.iata}-${flight.destination.iata}`;
+  const mem = memoryReliefCache.get(key);
+  if (mem) return mem;
+
+  try {
+    const raw = sessionStorage.getItem(`${RELIEF_CACHE_PREFIX}${key}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ContinuousTerrainRelief;
+      if (parsed && typeof parsed.leftReliefScore === 'number') {
+        memoryReliefCache.set(key, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  const coords = buildFlightTrackCoords(flight);
+  if (coords.length < 2) return null;
+
+  const samplePcts = [12, 26, 42, 58, 74, 88];
+  const offWingNm = flight.distanceMiles < 220 ? 11 : 18;
+  const lats: number[] = [];
+  const lons: number[] = [];
+
+  for (const pct of samplePcts) {
+    const { pos, nextPos } = getPlanePosition(coords, pct);
+    const hdg = computeBearingDeg(pos, nextPos);
+    const leftPt = offsetLatLonNm(pos[1], pos[0], (hdg + 270) % 360, offWingNm);
+    const rightPt = offsetLatLonNm(pos[1], pos[0], (hdg + 90) % 360, offWingNm);
+    lats.push(
+      Number(pos[1].toFixed(3)),
+      Number(leftPt[0].toFixed(3)),
+      Number(rightPt[0].toFixed(3))
+    );
+    lons.push(
+      Number(pos[0].toFixed(3)),
+      Number(leftPt[1].toFixed(3)),
+      Number(rightPt[1].toFixed(3))
+    );
+  }
+
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 4500);
+  try {
+    const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats.join(',')}&longitude=${lons.join(',')}`;
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { elevation?: number[] };
+    const elevs = data.elevation;
+    if (!Array.isArray(elevs) || elevs.length < samplePcts.length * 3) return null;
+
+    let leftSum = 0;
+    let rightSum = 0;
+    let maxLeftM = 0;
+    let maxRightM = 0;
+    let leftCoastalContrast = false;
+    let rightCoastalContrast = false;
+
+    for (let i = 0; i < samplePcts.length; i++) {
+      const eCenter = Math.max(0, elevs[i * 3] ?? 0);
+      const eLeft = Math.max(0, elevs[i * 3 + 1] ?? 0);
+      const eRight = Math.max(0, elevs[i * 3 + 2] ?? 0);
+
+      if (eLeft > maxLeftM) maxLeftM = eLeft;
+      if (eRight > maxRightM) maxRightM = eRight;
+
+      const leftProm = Math.abs(eLeft - eCenter);
+      const rightProm = Math.abs(eRight - eCenter);
+
+      // Coastal cliff / volcanic island contrast: track over ocean (<= 15m) beside rising landmass (>= 180m)
+      if (eCenter <= 15 && eLeft >= 180) leftCoastalContrast = true;
+      if (eCenter <= 15 && eRight >= 180) rightCoastalContrast = true;
+
+      leftSum += Math.min(1.5, eLeft / 1200 + leftProm / 900);
+      rightSum += Math.min(1.5, eRight / 1200 + rightProm / 900);
+    }
+
+    const result: ContinuousTerrainRelief = {
+      leftReliefScore: Number(
+        Math.min(1.6, leftSum / samplePcts.length + (leftCoastalContrast ? 0.35 : 0)).toFixed(2)
+      ),
+      rightReliefScore: Number(
+        Math.min(1.6, rightSum / samplePcts.length + (rightCoastalContrast ? 0.35 : 0)).toFixed(2)
+      ),
+      maxLeftElevFt: Math.round(maxLeftM * 3.28084),
+      maxRightElevFt: Math.round(maxRightM * 3.28084),
+      leftCoastalContrast,
+      rightCoastalContrast,
+      sampleCount: samplePcts.length,
+    };
+
+    memoryReliefCache.set(key, result);
+    try {
+      sessionStorage.setItem(`${RELIEF_CACHE_PREFIX}${key}`, JSON.stringify(result));
+    } catch {
+      // ignore storage quota
+    }
+    return result;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 /**

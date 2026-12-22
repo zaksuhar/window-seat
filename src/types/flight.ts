@@ -101,6 +101,10 @@ export interface RouteOverview {
   sunlightNote: string;
   bestMomentTitle: string;
   generatedAt: string;
+  topReasons?: Array<{ label: string; timeLabel: string; side: 'LEFT' | 'RIGHT' }>;
+  runwayNote?: string;
+  runwayConfidence?: 'High' | 'Medium' | 'Estimate';
+  limitedData?: boolean;
 }
 
 export interface FlightWaypoint {

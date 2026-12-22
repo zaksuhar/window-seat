@@ -99,21 +99,65 @@ export function getAirportNearbyHighlights(airport: AirportInfo): string {
   );
 }
 
+let extendedAirports: AirportInfo[] = [];
+const coreIataSet = new Set(AIRPORTS.map((a) => a.iata.toUpperCase()));
+
+/**
+ * Hydrates the search & lookup catalog with lazy-loaded OurAirports commercial airports (~3,000+ worldwide)
+ * without overwriting curated core hub metadata.
+ */
+export function hydrateGlobalAirports(
+  records: Array<{
+    iata: string;
+    icao: string;
+    name: string;
+    city: string;
+    country: string;
+    lat: number;
+    lon: number;
+    timezone?: string;
+  }>
+): void {
+  const next: AirportInfo[] = [];
+  const seen = new Set(coreIataSet);
+  for (const r of records) {
+    const code = r.iata.toUpperCase();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    next.push({
+      iata: code,
+      icao: r.icao || code,
+      name: formatFullAirportName(r.name),
+      city: r.city || code,
+      country: r.country || '',
+      lat: r.lat,
+      lon: r.lon,
+      timezone: r.timezone || 'UTC',
+    });
+  }
+  extendedAirports = next;
+}
+
+function getAllAirports(): AirportInfo[] {
+  return extendedAirports.length > 0 ? [...AIRPORTS, ...extendedAirports] : AIRPORTS;
+}
+
 export function findAirport(query: string): AirportInfo | undefined {
   const q = query.trim().toLowerCase();
   if (!q) return undefined;
+  const catalog = getAllAirports();
   // Prefer exact IATA or ICAO match first
-  const exact = AIRPORTS.find(
+  const exact = catalog.find(
     (a) => a.iata.toLowerCase() === q || a.icao.toLowerCase() === q
   );
   if (exact) return exact;
   // Support "LGA · New York" or "New York (LGA)" autocomplete strings
   const codeMatch = q.match(/\b([a-z]{3})\b/);
   if (codeMatch) {
-    const byCode = AIRPORTS.find((a) => a.iata.toLowerCase() === codeMatch[1]);
+    const byCode = catalog.find((a) => a.iata.toLowerCase() === codeMatch[1]);
     if (byCode) return byCode;
   }
-  return AIRPORTS.find(
+  return catalog.find(
     (a) =>
       a.city.toLowerCase().includes(q) ||
       a.name.toLowerCase().includes(q)
@@ -123,7 +167,9 @@ export function findAirport(query: string): AirportInfo | undefined {
 export function searchAirports(query: string, limit = 6): AirportInfo[] {
   const q = query.trim().toLowerCase();
   if (!q) return AIRPORTS.slice(0, limit);
-  const scored = AIRPORTS.map((a) => {
+  const catalog = getAllAirports();
+  const scored: Array<{ airport: AirportInfo; score: number }> = [];
+  for (const a of catalog) {
     const iata = a.iata.toLowerCase();
     const city = a.city.toLowerCase();
     const name = a.name.toLowerCase();
@@ -134,9 +180,12 @@ export function searchAirports(query: string, limit = 6): AirportInfo[] {
     else if (city.startsWith(q)) score = 60;
     else if (name.startsWith(q)) score = 40;
     else if (city.includes(q) || name.includes(q) || iata.includes(q)) score = 20;
-    return { airport: a, score };
-  })
-    .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score || a.airport.iata.localeCompare(b.airport.iata));
+    if (score > 0) {
+      // Slight tie-break boost for curated core hubs
+      if (coreIataSet.has(a.iata.toUpperCase())) score += 5;
+      scored.push({ airport: a, score });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || a.airport.iata.localeCompare(b.airport.iata));
   return scored.slice(0, limit).map((entry) => entry.airport);
 }
