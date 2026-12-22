@@ -1812,7 +1812,7 @@ export default function App() {
                 transform: `translate3d(0, ${Math.max(0, 86 - activeMobileVh)}dvh, 0)`,
               }
         }
-        className={`order-2 lg:order-1 lg:w-[490px] xl:w-[520px] lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col z-30 shrink-0 overflow-hidden will-change-transform ${
+        className={`order-2 lg:order-1 lg:w-[508px] xl:w-[540px] lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col z-30 shrink-0 overflow-hidden will-change-transform ${
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
@@ -2295,7 +2295,7 @@ export default function App() {
           })()}
         </AnimatePresence>
 
-        {/* Mobile Unified Top Bar (Mirrors Desktop Header: Logo · Search · Agents — Exact 46px height aligned with right rail) */}
+        {/* Mobile Top Search Bar (No logo icon, exact 46px height matching the adjacent chevron rail button, shifted down for notch safety) */}
         <AnimatePresence>
           {!isWideScreen &&
             !isFullMobileSheet &&
@@ -2314,25 +2314,17 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.16 }}
-                className="lg:hidden absolute top-[calc(14px+env(safe-area-inset-top))] left-3 right-[68px] z-[23]"
+                className="lg:hidden absolute top-[calc(22px+env(safe-area-inset-top))] left-3.5 right-[70px] z-[23]"
               >
-                <div className="w-full h-[46px] pl-2 pr-1.5 rounded-full ios-glass-pill flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickCheck(true)}
-                    aria-label="Window Seat quick guide"
-                    className="w-8 h-8 rounded-full hover:bg-white/10 active:scale-95 flex items-center justify-center text-white shrink-0 transition"
-                  >
-                    <WindowSeatLogo className="w-5 h-5 text-white" />
-                  </button>
+                <div className="w-full h-[46px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
                   <button
                     type="button"
                     onClick={openSearch}
                     aria-label="Search flights or routes"
-                    className="flex-1 min-w-0 h-full px-1 flex items-center gap-2 text-left active:opacity-80 transition"
+                    className="flex-1 min-w-0 h-full flex items-center gap-2 text-left active:opacity-80 transition"
                   >
-                    <Search className="w-3.5 h-3.5 text-white/55 shrink-0" />
-                    <span className="text-[13px] font-medium text-white/70 truncate">
+                    <Search className="w-4 h-4 text-white/60 shrink-0" />
+                    <span className="text-[13px] font-medium text-white/75 truncate">
                       Search flight # or route…
                     </span>
                   </button>
@@ -2348,6 +2340,43 @@ export default function App() {
                 </div>
               </motion.div>
             )}
+        </AnimatePresence>
+
+        {/* Omnipresent Desktop Search Bar (aligned right beside the top of the right-hand vertical map rail) */}
+        <AnimatePresence>
+          {isWideScreen && activeTab !== 'search' && (
+            <motion.div
+              key="desktop-omnipresent-search-bar"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+              className="hidden lg:block absolute top-4 right-[68px] w-[256px] z-[23]"
+            >
+              <div className="w-full h-[46px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openSearch}
+                  aria-label="Search flights or routes"
+                  className="flex-1 min-w-0 h-full flex items-center gap-2 text-left hover:opacity-90 active:opacity-80 transition cursor-pointer"
+                >
+                  <Search className="w-3.5 h-3.5 text-white/60 shrink-0" />
+                  <span className="text-[12.5px] font-medium text-white/75 truncate">
+                    Search flight # or route…
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAgentsModal(true)}
+                  aria-label="Window Seat for Agents"
+                  title="Window Seat for Agents"
+                  className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 flex items-center justify-center text-white/85 shrink-0 transition cursor-pointer"
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </motion.div>
+          )}
         </AnimatePresence>
 
         {/* Single Unified 4-State Connectivity Pill (Live · Wi-Fi · Cellular · Offline) + FlightyWiFi Offline Banner */}
@@ -2411,10 +2440,10 @@ export default function App() {
                 transition={{ duration: 0.18 }}
                 className={`absolute left-1/2 -translate-x-1/2 z-[24] flex flex-col items-center gap-2 ${
                   mobileSearchBarVisible
-                    ? 'top-[calc(68px+env(safe-area-inset-top))]'
+                    ? 'top-[calc(76px+env(safe-area-inset-top))]'
                     : hasCompassHud
-                    ? 'top-[calc(52px+env(safe-area-inset-top))]'
-                    : 'top-[calc(14px+env(safe-area-inset-top))]'
+                    ? 'top-[calc(54px+env(safe-area-inset-top))]'
+                    : 'top-[calc(20px+env(safe-area-inset-top))] lg:top-4'
                 }`}
               >
                 <button

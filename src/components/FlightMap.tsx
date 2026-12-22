@@ -1221,7 +1221,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
           isMobileExpanded || (!isSideBySide && hasOpenMapCard) || railCollapsed;
 
         return (
-          <div className="absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
+          <div className="absolute right-3.5 top-[calc(22px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
             {/* Popover: Full Settings on Mobile Expanded, or Map Layers (Nearby Live Planes + Data Providers) otherwise */}
             {showMapMenu && (
               <div className="w-56 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2.5">

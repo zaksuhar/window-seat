@@ -284,11 +284,43 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const leftRating = Number(flight.aiOverview.leftRating ?? 8.0);
   const rightRating = Number(flight.aiOverview.rightRating ?? 7.5);
   const sunGlare = useMemo(() => computeRouteSunGlare(flight, 'auto'), [flight]);
-  const recommendedSide = sunGlare.isFullNight
-    ? flight.aiOverview.recommendedSide
-    : sunPreference === 'sun'
-    ? sunGlare.sunSide
-    : sunGlare.shadeSide;
+  const recommendedSide: 'LEFT' | 'RIGHT' =
+    sunPreference === 'sun' && !sunGlare.isFullNight
+      ? sunGlare.sunSide
+      : leftRating === rightRating
+      ? flight.aiOverview.recommendedSide
+      : leftRating > rightRating
+      ? 'LEFT'
+      : 'RIGHT';
+
+  // Highlight POI landmark names directly inside Left/Right summary text using Left blue / Right orange
+  // (gives mobile cards the same landmark color clarity as desktop's colored bullets without adding bullets)
+  const renderHighlightedSideSummary = (summary: string, side: 'LEFT' | 'RIGHT'): React.ReactNode => {
+    const sidePois = flight.pois.filter((p) => p.side === side || p.side === 'BOTH');
+    const terms = new Set<string>();
+    for (const p of sidePois) {
+      const full = p.name.trim();
+      const short = shortBulletName(full).trim();
+      if (full.length >= 4) terms.add(full);
+      if (short.length >= 4) terms.add(short);
+    }
+    const sorted = Array.from(terms).sort((a, b) => b.length - a.length);
+    if (sorted.length === 0) return summary;
+    const escaped = sorted.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const rx = new RegExp(`(${escaped.join('|')})`, 'gi');
+    const parts = summary.split(rx);
+    const colorCls =
+      side === 'LEFT' ? 'text-[#38BDF8] font-medium' : 'text-[#FF9F0A] font-medium';
+    return parts.map((part, idx) =>
+      idx % 2 === 1 ? (
+        <span key={idx} className={colorCls}>
+          {part}
+        </span>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    );
+  };
 
   // Highlight user's confirmed seat side if set; otherwise highlight only the recommended side
   const highlightedSide = seatConfirmed && userSide ? userSide : recommendedSide;
@@ -635,7 +667,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </span>
               </div>
               <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
-                {flight.aiOverview.leftSideSummary}
+                {renderHighlightedSideSummary(flight.aiOverview.leftSideSummary, 'LEFT')}
               </p>
               {(() => {
                 const leftSights = flight.pois
@@ -704,7 +736,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </span>
               </div>
               <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
-                {flight.aiOverview.rightSideSummary}
+                {renderHighlightedSideSummary(flight.aiOverview.rightSideSummary, 'RIGHT')}
               </p>
               {(() => {
                 const rightSights = flight.pois

@@ -1,5 +1,5 @@
 name: Deploy Window Seat to GitHub Pages
-run-name: Deploy Window Seat to GitHub Pages #61
+run-name: Deploy Window Seat to GitHub Pages
 
 on:
   push:

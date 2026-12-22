@@ -931,6 +931,92 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             )}
           </div>
 
+          {/* Instant Window Seat Preview — Top Verdict Card Right Under Search Bar with Highlighted Color Rating Pills */}
+          {instantPreview && (
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full text-left rounded-2xl bg-white/[0.07] hover:bg-white/[0.11] border border-white/20 p-3.5 space-y-2 transition active:scale-[0.99] cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#30D158]">
+                    Best Window Pick · Tap to Open
+                  </div>
+                  <div className="text-sm font-bold text-white">
+                    {instantPreview.bestSide === 'LEFT' ? 'Left Window' : 'Right Window'}
+                  </div>
+                </div>
+                <span className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center shrink-0">
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/75">
+                {(() => {
+                  const lScore = Number(instantPreview.flight.aiOverview.leftRating ?? 7.5);
+                  const rScore = Number(instantPreview.flight.aiOverview.rightRating ?? 7.5);
+                  const isLeftWin = instantPreview.bestSide === 'LEFT';
+                  const pillCls = (s: number, side: 'LEFT' | 'RIGHT', isWin: boolean) => {
+                    if (s >= 8.0) return 'bg-[#30D158] text-[#051B0B]';
+                    if (isWin) {
+                      return side === 'LEFT'
+                        ? 'bg-[#38BDF8] text-[#041421]'
+                        : 'bg-[#FF9F0A] text-[#1A1200]';
+                    }
+                    return side === 'LEFT'
+                      ? 'bg-[#38BDF8]/18 text-[#7DD3FC] border border-[#38BDF8]/30'
+                      : 'bg-[#FF9F0A]/18 text-[#FCD34D] border border-[#FF9F0A]/30';
+                  };
+                  return (
+                    <>
+                      <span className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold ${pillCls(lScore, 'LEFT', isLeftWin)}`}>
+                        ← L {lScore.toFixed(1)}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold ${pillCls(rScore, 'RIGHT', !isLeftWin)}`}>
+                        R {rScore.toFixed(1)} →
+                      </span>
+                    </>
+                  );
+                })()}
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.08] font-mono-tabular">
+                  {instantPreview.glare.isFullNight
+                    ? 'Night · 0% glare'
+                    : `Sun L ${instantPreview.glare.leftSunPct}% · R ${instantPreview.glare.rightSunPct}%`}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">
+                  {instantPreview.flight.pois.length} sights
+                </span>
+              </div>
+              <p className="text-[11.5px] text-white/75 leading-snug">
+                {(() => {
+                  const reason = instantPreview.flight.aiOverview.recommendationReason;
+                  const winSide = instantPreview.bestSide;
+                  const names = instantPreview.flight.pois
+                    .filter((p) => p.side === winSide || p.side === 'BOTH')
+                    .map((p) => p.name.trim())
+                    .filter((n) => n.length >= 4)
+                    .sort((a, b) => b.length - a.length);
+                  if (names.length === 0) return reason;
+                  const rx = new RegExp(
+                    `(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+                    'gi'
+                  );
+                  const cls = winSide === 'LEFT' ? 'text-[#38BDF8] font-medium' : 'text-[#FF9F0A] font-medium';
+                  return reason.split(rx).map((part, i) =>
+                    i % 2 === 1 ? (
+                      <span key={i} className={cls}>
+                        {part}
+                      </span>
+                    ) : (
+                      <React.Fragment key={i}>{part}</React.Fragment>
+                    )
+                  );
+                })()}
+              </p>
+            </button>
+          )}
+
           <div className="flex items-stretch gap-2 min-w-0">
             {/* From Input + Autocomplete */}
             <div className="flex-1 min-w-0 relative">
@@ -1105,65 +1191,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               })}
             </div>
           </div>
-
-          {/* Instant Window Seat Preview (Clickable Direct CTA when route is filled) */}
-          {instantPreview && (
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full text-left rounded-2xl bg-white/[0.07] hover:bg-white/[0.11] border border-white/20 p-3.5 space-y-2 transition active:scale-[0.99] cursor-pointer"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#30D158]">
-                    Best Window Pick · Tap to Open
-                  </div>
-                  <div className="text-sm font-bold text-white">
-                    {instantPreview.bestSide === 'LEFT'
-                      ? 'Left Window'
-                      : 'Right Window'}
-                  </div>
-                </div>
-                <span className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center shrink-0">
-                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/75">
-                {(() => {
-                  const lScore = Number(instantPreview.flight.aiOverview.leftRating ?? 7.5);
-                  const rScore = Number(instantPreview.flight.aiOverview.rightRating ?? 7.5);
-                  const pillCls = (s: number) =>
-                    s >= 8.0
-                      ? 'bg-[#30D158] text-[#051B0B]'
-                      : s >= 6.0
-                      ? 'bg-[#FF9F0A] text-[#1A1400]'
-                      : 'bg-white/15 text-white/75';
-                  return (
-                    <>
-                      <span className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold ${pillCls(lScore)}`}>
-                        ← L {lScore.toFixed(1)}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-full font-mono-tabular font-bold ${pillCls(rScore)}`}>
-                        R {rScore.toFixed(1)} →
-                      </span>
-                    </>
-                  );
-                })()}
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.08] font-mono-tabular">
-                  {instantPreview.glare.isFullNight
-                    ? 'Night · 0% glare'
-                    : `Sun L ${instantPreview.glare.leftSunPct}% · R ${instantPreview.glare.rightSunPct}%`}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">
-                  {instantPreview.flight.pois.length} sights
-                </span>
-              </div>
-              <p className="text-[11.5px] text-white/75 leading-snug">
-                {instantPreview.flight.aiOverview.recommendationReason}
-              </p>
-            </button>
-          )}
 
           {/* Popular Routes Quick Picks */}
           <div className="min-w-0">
