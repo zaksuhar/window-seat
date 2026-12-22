@@ -221,6 +221,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   }, [isOffline, satelliteEnabled]);
 
   const [landGeo, setLandGeo] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [radarEnabled, setRadarEnabled] = useState<boolean>(false);
   const [geodataManifest, setGeodataManifest] = useState<GeodataManifest | null>(null);
   useEffect(() => {
     if (showMapMenu && !geodataManifest) {
@@ -1194,6 +1195,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               windowViewSide={windowViewSide}
               liveTrack={liveTrack}
               onTapMap={onTapMap}
+              radarEnabled={radarEnabled}
               qualityMode="high"
               nearbyPlanes={[]}
               onSelectNearbyPlane={onSelectNearbyPlane}
@@ -1388,6 +1390,33 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   </button>
                 )}
 
+                {/* Optional Free RainViewer Live Weather Radar Overlay (OFF by default) */}
+                {useMapLibreGlobe && !isOffline && (
+                  <button
+                    type="button"
+                    onClick={() => setRadarEnabled((v) => !v)}
+                    className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 transition ${
+                      radarEnabled
+                        ? 'bg-[#38BDF8]/18 border-[#38BDF8]/40 text-white'
+                        : 'bg-white/[0.05] border-white/[0.08] text-white/80 hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 font-semibold text-[11px]">
+                      <CloudSun className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                      <span>Weather Radar</span>
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider ${
+                        radarEnabled
+                          ? 'bg-[#38BDF8]/30 text-[#BAE6FD]'
+                          : 'bg-white/10 text-white/55'
+                      }`}
+                    >
+                      {radarEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                )}
+
                 {/* Always-visible clean Data Providers & Open Licenses Attribution */}
                 <div className="pt-2 border-t border-white/10">
                   <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-semibold text-white/80 mb-1.5">
@@ -1430,7 +1459,10 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                       <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Open-Meteo</a> &amp; <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NOAA</a> · Clouds, DEM &amp; METAR/Aurora
                     </div>
                     <div>
-                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · FlyItalyADSB · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
+                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · <a href="https://adsb.fi/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.fi</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
+                    </div>
+                    <div>
+                      <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">RainViewer</a> · Live Global Weather Radar
                     </div>
                   </div>
                 </div>
@@ -1734,6 +1766,26 @@ export const FlightMap: React.FC<FlightMapProps> = ({
           </div>
         );
       })()}
+      {/* Minimal RainViewer Radar Legend (only rendered when Radar is toggled ON) */}
+      {radarEnabled && useMapLibreGlobe && !isOffline && (
+        <div
+          className="pointer-events-none absolute top-3 left-3 z-20 ios-glass-pill rounded-full px-2.5 py-1 flex items-center gap-2 text-[10px] font-medium text-white/85"
+          style={{ marginTop: 'env(safe-area-inset-top, 0px)' }}
+        >
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
+            Rain
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
+            Heavy
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#38BDF8]" />
+            Snow
+          </span>
+        </div>
+      )}
     </div>
   );
 };

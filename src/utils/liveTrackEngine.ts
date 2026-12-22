@@ -188,13 +188,14 @@ export interface RichAdsbFix {
   trackDeg: number;
   verticalRateFpm: number;
   onGround: boolean;
-  provider: 'adsb.lol' | 'airplanes.live' | 'flyitalyadsb' | 'opensky';
+  provider: 'adsb.lol' | 'airplanes.live' | 'adsb.fi' | 'flyitalyadsb' | 'opensky';
   timestampMs: number;
 }
 
 const ADSB_PROVIDERS = [
   { name: 'adsb.lol' as const, baseUrl: 'https://api.adsb.lol/v2' },
   { name: 'airplanes.live' as const, baseUrl: 'https://api.airplanes.live/v2' },
+  { name: 'adsb.fi' as const, baseUrl: 'https://opendata.adsb.fi/api/v2' },
   { name: 'flyitalyadsb' as const, baseUrl: 'https://api.flyitalyadsb.com/v2' },
 ];
 

@@ -237,7 +237,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   flightNumber: res.flightNumber,
                   origin: res.origin,
                   destination: res.destination,
-                  sourceLabel: 'Live Flight (adsb.lol)',
+                  sourceLabel: res.sourceLabel || 'Live Route (adsbdb)',
                 }
               : null
           );

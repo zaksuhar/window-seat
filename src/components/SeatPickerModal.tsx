@@ -34,7 +34,22 @@ function getCabinLayout(flight: FlightRecord): CabinLayout {
   const code = `${flight.aircraftCode || ''} ${flight.aircraftType || ''}`.toUpperCase();
   const airline = (flight.airlineCode || '').toUpperCase();
 
-  if (/A33|330|767|B76/.test(code)) {
+  if (/767|B76/.test(code)) {
+    return {
+      configLabel: '2-3-2 Widebody',
+      totalRows: 42,
+      firstClassEnd: 8,
+      wingStart: 16,
+      wingEnd: 27,
+      sections: [
+        ['A', 'B'],
+        ['C', 'D', 'E'],
+        ['F', 'G'],
+      ],
+      firstSections: [['A'], ['B', 'C'], ['D']],
+    };
+  }
+  if (/A33|330/.test(code)) {
     const isDeltaA330 = airline === 'DL' || /A33/.test(code);
     return {
       configLabel: isDeltaA330 ? '2-4-2 Widebody' : '2-3-2 Widebody',

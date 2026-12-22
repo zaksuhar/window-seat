@@ -2247,6 +2247,79 @@ export default function App() {
           })()}
         </AnimatePresence>
 
+        {/* Top-Center In-Flight Status Pill: Green Offline GPS | Live Ground Taxi (MPH · 0 FT) | Offline Info */}
+        <AnimatePresence>
+          {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (() => {
+            const trk = liveTrackByFlight[activeFlight.id] ?? null;
+            const isGps = trk?.syncKind === 'gps-live';
+            const isTaxiing = trk?.phase === 'TAXI' || trk?.phase === 'TAKEOFF_ROLL';
+            const showOfflinePill = effectivelyOffline && !isGps;
+            if (!isGps && !isTaxiing && !showOfflinePill) return null;
+
+            const hasCompassHud =
+              Boolean(windowViewSide) || isSimulating || Boolean(selectedPoiId) || hudTapVisible;
+            const taxiMph = Math.round((trk?.currentSpeedKt ?? 0) * 1.15078);
+
+            return (
+              <motion.div
+                key={isGps ? 'gps-pill' : isTaxiing ? 'taxi-pill' : 'offline-pill'}
+                initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                transition={{ duration: 0.18 }}
+                className={`absolute left-1/2 -translate-x-1/2 z-[24] ${
+                  hasCompassHud
+                    ? 'top-[calc(52px+env(safe-area-inset-top))]'
+                    : 'top-[calc(14px+env(safe-area-inset-top))]'
+                }`}
+              >
+                {isGps ? (
+                  <button
+                    type="button"
+                    onClick={handleSnapToLive}
+                    title="Live Airplane-Mode GPS lock — tap to snap to current plane position"
+                    className="pointer-events-auto px-3 py-1 rounded-full bg-[#30D158] text-black text-[11px] font-bold shadow-lg flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <Plane className="w-3 h-3" />
+                    <span>GPS</span>
+                    {trk && Math.abs(flightProgressPct - trk.progressPct) > 2 && (
+                      <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/15 text-[10px]">
+                        Now
+                      </span>
+                    )}
+                  </button>
+                ) : isTaxiing ? (
+                  <button
+                    type="button"
+                    onClick={handleSnapToLive}
+                    title="Aircraft taxiing on ground — auto-starts live tracking at liftoff"
+                    className="pointer-events-auto ios-glass-pill px-3 py-1 rounded-full text-[11px] font-mono-tabular font-semibold text-white flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A] animate-pulse" />
+                    <span>Taxiing · {taxiMph} mph · 0 ft</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setScenicToast({
+                        id: `offline-info-${Date.now()}`,
+                        title: 'Offline Mode Active',
+                        subtitle:
+                          'Estimated from last fix. Move your phone near the window for live Airplane-Mode GPS.',
+                      })
+                    }
+                    className="pointer-events-auto ios-glass-pill px-3 py-1 rounded-full text-[11px] font-semibold text-white/85 hover:text-white flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF9F0A]" />
+                    <span>Offline</span>
+                  </button>
+                )}
+              </motion.div>
+            );
+          })()}
+        </AnimatePresence>
+
         {/* Minimal Grey Discovery Dot Card (Title + 1-Sentence Overview as User Pans Around) */}
         <AnimatePresence>
           {selectedExplorePoi && !isFullMobileSheet && !windowViewSide && (

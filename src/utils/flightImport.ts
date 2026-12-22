@@ -383,13 +383,16 @@ export function parseCalendarIcs(icsText: string): ParsedFlightImport[] {
 }
 
 /**
- * Keyless live flight number lookup via adsb.lol routeset API for the Smart Search bar
- * (e.g. typing "AS 1067", "UA 837", "DL 650" resolves the real airport pair live!).
+ * Keyless live flight number route & airline lookup via adsbdb (primary, planelive.com stack)
+ * with adsb.lol routeset fallback for the Smart Search bar.
+ * Resolves any real commercial flight # (e.g. "DL 650", "AS 1067", "UA 837") automatically!
  */
 export async function lookupLiveFlightCallsign(rawQuery: string): Promise<{
   flightNumber: string;
   origin: AirportInfo;
   destination: AirportInfo;
+  airlineName?: string;
+  sourceLabel?: string;
 } | null> {
   const m = rawQuery.trim().toUpperCase().match(/^([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})$/);
   if (!m) return null;
@@ -398,6 +401,83 @@ export async function lookupLiveFlightCallsign(rawQuery: string): Promise<{
   const icaoPrefix = AIRLINE_ICAO_PREFIX[iataPrefix] ?? iataPrefix;
   const callsign = `${icaoPrefix}${num}`;
 
+  const toAirportFromAdsbdb = (a?: {
+    iata_code?: string;
+    icao_code?: string;
+    name?: string;
+    municipality?: string;
+    country_iso_name?: string;
+    latitude?: number;
+    longitude?: number;
+  }): AirportInfo | undefined => {
+    if (!a?.iata_code) return undefined;
+    const known = findAirport(a.iata_code);
+    if (known) return known;
+    if (typeof a.latitude !== 'number' || typeof a.longitude !== 'number') return undefined;
+    return {
+      iata: a.iata_code.toUpperCase(),
+      icao: (a.icao_code || a.iata_code).toUpperCase(),
+      name: a.name || a.iata_code.toUpperCase(),
+      city: a.municipality || a.name || a.iata_code.toUpperCase(),
+      country: a.country_iso_name || '',
+      lat: a.latitude,
+      lon: a.longitude,
+      timezone: 'UTC',
+    };
+  };
+
+  // 1. Primary: free keyless adsbdb callsign route & airline lookup
+  try {
+    const ctrl = new AbortController();
+    const t = window.setTimeout(() => ctrl.abort(), 3500);
+    const res = await fetch(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(callsign)}`, {
+      signal: ctrl.signal,
+    });
+    window.clearTimeout(t);
+    if (res.ok) {
+      const json = (await res.json()) as {
+        response?: {
+          flightroute?: {
+            airline?: { name?: string };
+            origin?: {
+              iata_code?: string;
+              icao_code?: string;
+              name?: string;
+              municipality?: string;
+              country_iso_name?: string;
+              latitude?: number;
+              longitude?: number;
+            };
+            destination?: {
+              iata_code?: string;
+              icao_code?: string;
+              name?: string;
+              municipality?: string;
+              country_iso_name?: string;
+              latitude?: number;
+              longitude?: number;
+            };
+          };
+        };
+      };
+      const fr = json.response?.flightroute;
+      const origin = toAirportFromAdsbdb(fr?.origin);
+      const destination = toAirportFromAdsbdb(fr?.destination);
+      if (origin && destination && origin.iata !== destination.iata) {
+        return {
+          flightNumber: `${iataPrefix} ${num}`,
+          origin,
+          destination,
+          airlineName: fr?.airline?.name,
+          sourceLabel: 'Live Route (adsbdb)',
+        };
+      }
+    }
+  } catch {
+    // Fall through to adsb.lol routeset
+  }
+
+  // 2. Fallback: adsb.lol routeset API
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 3500);
@@ -423,6 +503,7 @@ export async function lookupLiveFlightCallsign(rawQuery: string): Promise<{
       flightNumber: `${iataPrefix} ${num}`,
       origin,
       destination,
+      sourceLabel: 'Live Route (adsb.lol)',
     };
   } catch {
     return null;

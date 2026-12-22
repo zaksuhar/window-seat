@@ -46,6 +46,7 @@ import {
 import { getPoiGoogleSearchUrl } from '../utils/poiSearch';
 import {
   computeRouteSunGlare,
+  getCrossingTimestampMs,
   summarizeFlightWeather,
   type PoiVisibilityEvaluation,
   type RouteWeatherReport,
@@ -912,6 +913,21 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               />
             </div>
 
+            {/* Compact "Now" Snap Button (Raylie-style): appears whenever scrubbed away from live GPS/ADS-B */}
+            {liveTrack &&
+              (liveTrack.syncKind === 'gps-live' || liveTrack.syncKind === 'adsb-live') &&
+              Math.abs(flightProgressPct - liveTrack.progressPct) > 2 &&
+              onSnapToLive && (
+                <button
+                  type="button"
+                  onClick={onSnapToLive}
+                  title="Jump back to live aircraft position"
+                  className="h-8 px-2.5 rounded-full bg-[#30D158]/20 hover:bg-[#30D158]/30 border border-[#30D158]/45 text-[#86EFAC] text-[11px] font-bold active:scale-95 transition shrink-0 whitespace-nowrap"
+                >
+                  Now
+                </button>
+              )}
+
             {/* Clean 3-Mode Camera Toggle: Chase (Follow) · Right · Left */}
             {onToggleWindowView && (
               <button
@@ -1129,13 +1145,28 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
             {/* Inline Chronological Timeline: Scenic POIs + Compact Raylie-Style Celestial Moments (Sunrise/Sunset/Moonrise/Moonset) */}
             {(() => {
+              const formatClockLocal = (utcMs: number): string => {
+                try {
+                  return new Intl.DateTimeFormat('en-US', {
+                    timeZone: flight.destination.timezone || flight.origin.timezone || undefined,
+                    hour: 'numeric',
+                    minute: '2-digit',
+                    hour12: true,
+                  }).format(new Date(utcMs));
+                } catch {
+                  const d = new Date(utcMs);
+                  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                }
+              };
+
               const timelineItems: Array<
-                | { kind: 'poi'; progressPct: number; poi: ScenicPOI }
-                | { kind: 'celestial'; progressPct: number; moment: (typeof celestial.moments)[number] }
+                | { kind: 'poi'; progressPct: number; etaMinutes: number; poi: ScenicPOI }
+                | { kind: 'celestial'; progressPct: number; etaMinutes: number; moment: (typeof celestial.moments)[number] }
               > = [
                 ...filteredPois.map((poi) => ({
                   kind: 'poi' as const,
                   progressPct: poi.progressPct,
+                  etaMinutes: poi.etaMinutes,
                   poi,
                 })),
                 ...celestial.moments
@@ -1147,59 +1178,72 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   .map((moment) => ({
                     kind: 'celestial' as const,
                     progressPct: moment.progressPct,
+                    etaMinutes: moment.etaMinutes,
                     moment,
                   })),
               ].sort((a, b) => a.progressPct - b.progressPct);
 
-              return timelineItems.map((entry) => {
+              const renderedItems = timelineItems.map((entry, idx) => {
+                const prevEta = idx > 0 ? timelineItems[idx - 1].etaMinutes : 0;
+                const gapMin = Math.max(0, Math.round(entry.etaMinutes - prevEta));
+                const showCompactGap = timelineCompact && idx > 0 && gapMin >= 4;
+
                 if (entry.kind === 'celestial') {
                   const m = entry.moment;
                   const sideTag =
-                    m.side === 'LEFT' ? '← Left' : m.side === 'RIGHT' ? 'Right →' : 'Ahead';
+                    m.side === 'LEFT' ? '◀ Left' : m.side === 'RIGHT' ? 'Right ▶' : 'Ahead';
                   return (
-                    <div
-                      key={m.id}
-                      onClick={() => onChangeProgress(m.progressPct)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onChangeProgress(m.progressPct);
-                        }
-                      }}
-                      className={`relative rounded-[14px] px-3 py-2 flex items-center justify-between gap-2 transition cursor-pointer ${
-                        m.isHorizonHighlight
-                          ? 'bg-[#FF9F0A]/[0.09] border border-[#FF9F0A]/30 hover:bg-[#FF9F0A]/[0.14]'
-                          : 'bg-white/[0.035] border border-white/[0.07] hover:bg-white/[0.07]'
-                      }`}
-                    >
-                      <span
-                        className={`absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
-                          m.kind === 'sunrise' || m.kind === 'sunset'
-                            ? 'bg-[#FF9F0A]'
-                            : 'bg-[#A5B4FC]'
+                    <React.Fragment key={m.id}>
+                      {showCompactGap && (
+                        <div className="pl-1 py-0.5 text-[10px] font-mono-tabular text-white/40">
+                          {formatDurationHM(gapMin)}
+                        </div>
+                      )}
+                      <div
+                        onClick={() => onChangeProgress(m.progressPct)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onChangeProgress(m.progressPct);
+                          }
+                        }}
+                        className={`relative rounded-[14px] px-3 py-2 flex items-center justify-between gap-2 transition cursor-pointer ${
+                          m.isHorizonHighlight
+                            ? 'bg-[#FF9F0A]/[0.09] border border-[#FF9F0A]/30 hover:bg-[#FF9F0A]/[0.14]'
+                            : 'bg-white/[0.035] border border-white/[0.07] hover:bg-white/[0.07]'
                         }`}
-                      />
-                      <div className="flex items-center gap-2 min-w-0">
-                        {m.kind === 'sunrise' ? (
-                          <Sunrise className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
-                        ) : m.kind === 'sunset' ? (
-                          <Sunset className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
-                        ) : (
-                          <Moon className="w-3.5 h-3.5 text-[#A5B4FC] shrink-0" />
-                        )}
-                        <span className="text-xs font-semibold text-white truncate">
-                          {m.label}
-                        </span>
-                        <span className="text-[10.5px] font-medium text-white/55 whitespace-nowrap">
-                          · {sideTag}
+                      >
+                        <span
+                          className={`absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
+                            m.kind === 'sunrise' || m.kind === 'sunset'
+                              ? 'bg-[#FF9F0A]'
+                              : 'bg-[#A5B4FC]'
+                          }`}
+                        />
+                        <div className="flex items-center gap-2 min-w-0">
+                          {m.kind === 'sunrise' ? (
+                            <Sunrise className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+                          ) : m.kind === 'sunset' ? (
+                            <Sunset className="w-3.5 h-3.5 text-[#FF9F0A] shrink-0" />
+                          ) : (
+                            <Moon className="w-3.5 h-3.5 text-[#A5B4FC] shrink-0" />
+                          )}
+                          <span className="text-xs font-semibold text-white truncate">
+                            {m.label}
+                          </span>
+                          <span className="text-[10.5px] font-medium text-white/55 whitespace-nowrap">
+                            · {sideTag}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
+                          {timelineCompact
+                            ? formatClockLocal(getCrossingTimestampMs(flight, m.progressPct))
+                            : formatDurationHM(m.etaMinutes)}
                         </span>
                       </div>
-                      <span className="text-[11px] font-mono-tabular text-white/60 shrink-0">
-                        {formatDurationHM(m.etaMinutes)}
-                      </span>
-                    </div>
+                    </React.Fragment>
                   );
                 }
 
@@ -1232,6 +1276,12 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               const thumbSrc = getPoiThumbnailUrl(poi);
               const vis = poiVisibilityById[poi.id];
               const isDimmedCard = Boolean(vis?.isDimmed) || !isMySide;
+              const compactDisplayName =
+                vis?.lighting === 'night' &&
+                poi.category === 'Skyline' &&
+                !/lights/i.test(poi.name)
+                  ? `Lights of ${poi.name.split(/\s*[&–—,]\s*/)[0].trim()}`
+                  : poi.name;
 
               const dotColor =
                 poi.side === 'LEFT'
@@ -1241,53 +1291,70 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   : 'bg-[#30D158]';
 
               if (timelineCompact) {
+                const clockStr = formatClockLocal(getCrossingTimestampMs(flight, poi.progressPct));
                 return (
-                  <div
-                    key={poi.id}
-                    onClick={() => onSelectPoi(poi)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectPoi(poi);
-                      }
-                    }}
-                    className={`relative rounded-[14px] px-3 py-2 flex items-center justify-between gap-2 transition cursor-pointer ios-glass-card ${
-                      isInProgress
-                        ? '!border-[#30D158]/50 !bg-[#30D158]/[0.09]'
-                        : isSelected
-                        ? '!bg-white/[0.14] !border-white/30'
-                        : isPassed
-                        ? 'opacity-55 hover:opacity-90'
-                        : 'hover:bg-white/[0.09]'
-                    }`}
-                  >
-                    <span
-                      className={`absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
-                        isPassed ? 'bg-white/30' : dotColor
-                      }`}
-                    />
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-[11px] font-mono-tabular text-white/55 w-11 shrink-0">
-                        {timingLabel}
-                      </span>
-                      <span className="text-xs font-semibold text-white truncate">
-                        {poi.name}
-                      </span>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                        poi.side === 'LEFT'
-                          ? 'bg-[#38BDF8]/16 text-[#38BDF8]'
-                          : poi.side === 'RIGHT'
-                          ? 'bg-[#FF9F0A]/16 text-[#FF9F0A]'
-                          : 'bg-[#30D158]/16 text-[#30D158]'
+                  <React.Fragment key={poi.id}>
+                    {showCompactGap && (
+                      <div className="pl-1 py-0.5 text-[10px] font-mono-tabular text-white/40">
+                        {formatDurationHM(gapMin)}
+                      </div>
+                    )}
+                    <div
+                      onClick={() => onSelectPoi(poi)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectPoi(poi);
+                        }
+                      }}
+                      className={`relative rounded-[14px] px-3 py-2 flex items-center justify-between gap-2 transition cursor-pointer ios-glass-card ${
+                        isInProgress
+                          ? '!border-[#30D158]/50 !bg-[#30D158]/[0.09]'
+                          : isSelected
+                          ? '!bg-white/[0.14] !border-white/30'
+                          : isPassed
+                          ? 'opacity-55 hover:opacity-90'
+                          : 'hover:bg-white/[0.09]'
                       }`}
                     >
-                      {poi.side === 'BOTH' ? 'Both' : poi.side === 'LEFT' ? 'Left' : 'Right'}
-                    </span>
-                  </div>
+                      <span
+                        className={`absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
+                          isPassed ? 'bg-white/30' : dotColor
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[12.5px] font-semibold text-white leading-snug">
+                          {compactDisplayName}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
+                          <span
+                            className={
+                              poi.side === 'LEFT'
+                                ? 'text-[#38BDF8]'
+                                : poi.side === 'RIGHT'
+                                ? 'text-[#FF9F0A]'
+                                : 'text-[#30D158]'
+                            }
+                          >
+                            {poi.side === 'LEFT'
+                              ? '◀ Left'
+                              : poi.side === 'RIGHT'
+                              ? 'Right ▶'
+                              : '◀ Both ▶'}
+                          </span>
+                          <span className="text-white/35 font-normal normal-case">·</span>
+                          <span className="text-white/50 font-mono-tabular font-normal normal-case">
+                            {timingLabel}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono-tabular font-medium text-white/75 shrink-0 whitespace-nowrap">
+                        {clockStr}
+                      </span>
+                    </div>
+                  </React.Fragment>
                 );
               }
 
@@ -1455,6 +1522,34 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </div>
               );
             });
+
+              if (!timelineCompact) return renderedItems;
+
+              return (
+                <>
+                  {/* Compact Forecast Takeoff Anchor */}
+                  <div className="relative rounded-full px-3 py-1.5 bg-white/[0.06] border border-white/[0.09] flex items-center justify-between text-[11px]">
+                    <span className="absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white/80 ring-4 ring-[#161619]" />
+                    <span className="font-semibold text-white/85 flex items-center gap-1.5">
+                      <Plane className="w-3 h-3 text-white/70" />
+                      Takeoff · {flight.origin.iata}
+                    </span>
+                    <span className="font-mono-tabular text-white/60">{flight.departureLocalLabel}</span>
+                  </div>
+
+                  {renderedItems}
+
+                  {/* Compact Forecast Landing Anchor */}
+                  <div className="relative rounded-full px-3 py-1.5 bg-white/[0.06] border border-white/[0.09] flex items-center justify-between text-[11px]">
+                    <span className="absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#30D158] ring-4 ring-[#161619]" />
+                    <span className="font-semibold text-white/85 flex items-center gap-1.5">
+                      <Plane className="w-3 h-3 text-[#30D158] rotate-45" />
+                      Landing · {flight.destination.iata}
+                    </span>
+                    <span className="font-mono-tabular text-white/60">{flight.arrivalLocalLabel}</span>
+                  </div>
+                </>
+              );
             })()}
           </div>
         </section>

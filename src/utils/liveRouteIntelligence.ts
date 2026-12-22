@@ -7,7 +7,9 @@ import type { CorridorGeodataResult } from './geoDataLoader';
 import { computeMaxVisibleDistanceMiles, haversineMiles } from './routePlanner';
 import {
   computeRouteSunGlare,
+  computeSunElevationDeg,
   evaluatePoiVisibility,
+  getCrossingTimestampMs,
   type RouteWeatherReport,
 } from './visibility';
 import type { AuroraForecast } from './liveTelemetry';
@@ -125,11 +127,21 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
     };
   }
   if (/\b(canyon|gorge|mesa|butte|badlands|ravine|chasm)\b/i.test(intro)) {
+    // Reject minor local rafting/kayaking river stretches (e.g. "9.8-mile stretch of...") at cruise altitude
+    const isMajorCanyon =
+      /\b(grand canyon|bryce|zion|antelope|waimea|columbia river gorge|copper canyon|fish river|canyonlands|black canyon|glenwood|royal gorge|badlands|monument valley|national park|national monument)\b/i.test(
+        `${title} ${intro}`
+      );
+    const isMinorRiverStretch =
+      /\b(stretch of|kayak|rafting|whitewater|access|put-in|boating|fishing|trailhead|mile-long|mile long)\b/i.test(
+        intro
+      );
+    if (isMinorRiverStretch && !isMajorCanyon) return null;
     return {
       category: 'Canyon',
-      score: 9.4,
+      score: isMajorCanyon ? 9.6 : 8.8,
       litAtNight: false,
-      macroScale: true,
+      macroScale: isMajorCanyon,
       tip: 'Angled morning or late-afternoon sun carves deep dramatic shadows along the canyon walls.',
     };
   }
@@ -363,10 +375,16 @@ export async function discoverLiveCorridorPois(
         seenTitles.add(normTitle);
         const { side, distMiles, abeamPct } = computeWindowSideForPoint(coords, pct, coord.lat, coord.lon);
         // Physics-based altitude & scale filter:
-        // Micro-scale landmarks (monuments, stadiums, local bridges, small coves) are NEVER visible at cruise (> 15,000 ft)!
+        // Micro-scale landmarks (monuments, stadiums, local bridges, small canyons) are NEVER visible at cruise (> 15,000 ft)!
         const altAtAbeam = estimateFlightAltitude(flight, abeamPct).altitudeFt;
         const isTerminalPhase = abeamPct <= 18 || abeamPct >= 82;
         if (!cls.macroScale && (altAtAbeam > 15000 || !isTerminalPhase)) {
+          continue;
+        }
+        // Global night-leg filter: skip unlit dark-terrain Wikipedia discoveries during pitch-dark night crossings
+        const crossingTs = getCrossingTimestampMs(flight, abeamPct);
+        const sunElevAtCrossing = computeSunElevationDeg(coord.lat, coord.lon, crossingTs);
+        if (sunElevAtCrossing < -6 && !cls.litAtNight) {
           continue;
         }
         const maxLateralMiles = computeMaxVisibleDistanceMiles(cls.category, altAtAbeam);

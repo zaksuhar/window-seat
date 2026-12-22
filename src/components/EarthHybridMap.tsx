@@ -81,6 +81,7 @@ export interface EarthHybridMapProps {
   userLocationRequest?: { lat: number; lon: number; nonce: number } | null;
   liveTrack?: LiveTrackState | null;
   onTapMap?: () => void;
+  radarEnabled?: boolean;
 }
 
 const EMPTY_FC: GeoJSON.FeatureCollection = {
@@ -568,6 +569,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   userLocationRequest = null,
   liveTrack = null,
   onTapMap,
+  radarEnabled = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const airportOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -649,7 +651,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       lon: number,
       lat: number,
       centerLon: number,
-      centerLat: number
+      centerLat: number,
+      curZoom: number
     ): boolean => {
       const phi1 = centerLat * DEG;
       const phi2 = lat * DEG;
@@ -657,7 +660,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const cosC =
         Math.sin(phi1) * Math.sin(phi2) +
         Math.cos(phi1) * Math.cos(phi2) * Math.cos(dLam);
-      return cosC > -0.05;
+      const maxDeg =
+        curZoom <= 2.8
+          ? 84
+          : Math.min(82, 240 / Math.pow(2, Math.max(0, curZoom - 1)) + 14);
+      return cosC > Math.cos(maxDeg * DEG);
     };
 
     const projectToD = (
@@ -670,6 +677,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const container = map.getContainer();
       const maxJumpPx = Math.max(container.clientWidth, container.clientHeight, 600) * 1.6;
       const center = map.getCenter();
+      const curZoom = map.getZoom();
       let d = '';
       let penDown = false;
       let prevX = 0;
@@ -677,7 +685,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       for (let i = 0; i < coords.length; i++) {
         const [lon, lat] = coords[i];
-        if (checkGlobeFront && !isPointVisibleOnGlobe(lon, lat, center.lng, center.lat)) {
+        if (checkGlobeFront && !isPointVisibleOnGlobe(lon, lat, center.lng, center.lat, curZoom)) {
           penDown = false;
           continue;
         }
@@ -720,8 +728,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           el.style.display = 'none';
           continue;
         }
-        // Strict zoom-aware spherical angular radius prevents far-side / Date-Line airports (HND/NRT/ICN)
-        // from projecting over Hawaii or other regions when tilted in 3D globe mode!
+        // Strict zoom-aware spherical angular radius prevents far-side airports (e.g. HNL over JFK)
+        // from projecting onto the front of the tilted 3D globe!
         if (is3DGlobe) {
           const phi1 = mapCenter.lat * DEG;
           const phi2 = apt.lat * DEG;
@@ -730,8 +738,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             Math.sin(phi1) * Math.sin(phi2) +
             Math.cos(phi1) * Math.cos(phi2) * Math.cos(dLam);
           const maxAngleDeg = isPrimary
-            ? 85
-            : Math.min(72, 260 / Math.pow(2, Math.max(0, curZoom - 1)) + 10);
+            ? curZoom <= 2.8
+              ? 84
+              : Math.min(82, 240 / Math.pow(2, Math.max(0, curZoom - 1)) + 16)
+            : Math.min(72, 240 / Math.pow(2, Math.max(0, curZoom - 1)) + 10);
           if (cosC < Math.cos(maxAngleDeg * DEG)) {
             el.style.display = 'none';
             continue;
@@ -755,6 +765,50 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
         el.style.display = '';
         el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      }
+
+      // 3D Globe Backface Culling + Screen-Space Label Collision Avoidance for POI Pins
+      if (poiMarkersRef.current.size > 0) {
+        const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+        const entries = Array.from(poiMarkersRef.current.values()).sort(
+          (a, b) => Number(b.container.dataset.baseZ || '5') - Number(a.container.dataset.baseZ || '5')
+        );
+        for (const rec of entries) {
+          const { poi, container, label } = rec;
+          if (is3DGlobe && !isPointVisibleOnGlobe(poi.lon, poi.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
+            container.style.visibility = 'hidden';
+            continue;
+          }
+          container.style.visibility = 'visible';
+          if (label.dataset.wantLabel !== '1') {
+            label.style.visibility = '';
+            continue;
+          }
+          const pt = map.project([poi.lon, poi.lat]);
+          if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
+            label.style.visibility = 'hidden';
+            continue;
+          }
+          const estW = Math.min(185, Math.max(76, poi.name.length * 6.2 + 16));
+          const box = {
+            x1: pt.x - estW / 2 - 4,
+            y1: pt.y - 34,
+            x2: pt.x + estW / 2 + 4,
+            y2: pt.y - 8,
+          };
+          const isSelectedPin = Number(container.dataset.baseZ || '5') >= 20;
+          const collides =
+            !isSelectedPin &&
+            placedBoxes.some(
+              (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+            );
+          if (collides) {
+            label.style.visibility = 'hidden';
+          } else {
+            label.style.visibility = 'visible';
+            placedBoxes.push(box);
+          }
+        }
       }
 
       // On Passport / Home globe (no flight selected), draw glowing dotted lines for ALL flights.
@@ -1522,6 +1576,83 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
   }, [mode, satelliteEnabled, mapReady, terrainUnavailable]);
 
+  // Optional Free RainViewer Live Weather Radar Overlay (OFF by default, 4s timeout, cached 10 min)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    let cancelled = false;
+
+    if (!radarEnabled) {
+      try {
+        if (map.getLayer('rainviewer-radar-layer')) {
+          map.setLayoutProperty('rainviewer-radar-layer', 'visibility', 'none');
+        }
+      } catch {
+        // ignore if style reloading
+      }
+      return;
+    }
+
+    (async () => {
+      try {
+        const w = window as unknown as {
+          __wsRainViewerCache?: { tileUrl: string; fetchedAt: number };
+        };
+        let tileUrl = w.__wsRainViewerCache?.tileUrl;
+        if (!tileUrl || Date.now() - (w.__wsRainViewerCache?.fetchedAt ?? 0) > 10 * 60_000) {
+          const ctrl = new AbortController();
+          const timer = window.setTimeout(() => ctrl.abort(), 4000);
+          const res = await fetch('https://api.rainviewer.com/public/weather-maps.json', {
+            signal: ctrl.signal,
+          });
+          window.clearTimeout(timer);
+          if (!res.ok || cancelled) return;
+          const json = (await res.json()) as {
+            host?: string;
+            radar?: { past?: Array<{ path?: string }> };
+          };
+          const past = json.radar?.past;
+          const latest = past && past.length > 0 ? past[past.length - 1]?.path : null;
+          if (!json.host || !latest) return;
+          tileUrl = `${json.host}${latest}/256/{z}/{x}/{y}/6/1_1.png`;
+          w.__wsRainViewerCache = { tileUrl, fetchedAt: Date.now() };
+        }
+        if (cancelled || !tileUrl) return;
+        if (!map.getSource('rainviewer-radar')) {
+          map.addSource('rainviewer-radar', {
+            type: 'raster',
+            tiles: [tileUrl],
+            tileSize: 256,
+            maxzoom: 12,
+          });
+        }
+        if (!map.getLayer('rainviewer-radar-layer')) {
+          const beforeId = map.getLayer('vector-parks-labels') ? 'vector-parks-labels' : undefined;
+          map.addLayer(
+            {
+              id: 'rainviewer-radar-layer',
+              type: 'raster',
+              source: 'rainviewer-radar',
+              paint: {
+                'raster-opacity': 0.62,
+                'raster-fade-duration': 200,
+              },
+            },
+            beforeId
+          );
+        } else {
+          map.setLayoutProperty('rainviewer-radar-layer', 'visibility', 'visible');
+        }
+      } catch {
+        // Gracefully ignore radar fetch failures
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [radarEnabled, mapReady, styleRevision]);
+
   // Redraw SVG routes whenever flights or activeFlight changes (hidden WebGL route sources skip expensive setData)
   useEffect(() => {
     const map = mapRef.current;
@@ -1906,6 +2037,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       container.style.zIndex = baseZ;
 
       const showLabel = isSelected || isNearby || isZoomedForLabels;
+      label.dataset.wantLabel = showLabel ? '1' : '0';
       label.className = `absolute bottom-[calc(100%-2px)] left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shadow-md transition-opacity duration-150 ${
         showLabel ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none sm:group-hover:opacity-100'
       } ${
@@ -1931,7 +2063,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : 'none';
       marker.setOffset([0, 0]);
     }
-  }, [activeFlight, selectedPoiId, nearbyPoiKey, poiVisibilityById, isZoomedForLabels]);
+    redrawSvgRoutes();
+  }, [activeFlight, selectedPoiId, nearbyPoiKey, poiVisibilityById, isZoomedForLabels, redrawSvgRoutes]);
 
   // Fit route on initial load or when switching active flight
   useEffect(() => {
