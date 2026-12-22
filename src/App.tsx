@@ -2026,7 +2026,7 @@ export default function App() {
                     const isLive = isGps || (!isPreview && trk?.syncKind === 'adsb-live' && !isStale);
                     if (isLive) {
                       if (trk?.phase === 'TAXI' || trk?.phase === 'TAKEOFF_ROLL') {
-                        const mph = Math.round((trk.groundSpeedKt || 0) * 1.15078);
+                        const mph = Math.round((trk.currentSpeedKt || 0) * 1.15078);
                         return mph > 2 ? `Taxiing · ${mph} mph` : 'Taxiing · 0 ft';
                       }
                       if (trk?.phase === 'LANDED') return 'Landed';
