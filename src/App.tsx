@@ -278,6 +278,10 @@ export default function App() {
   selectedPoiIdRef.current = selectedPoiId;
   const isSimulatingRef = useRef<boolean>(false);
   isSimulatingRef.current = isSimulating;
+  const isManualPlayRef = useRef<boolean>(false);
+  const windowViewSideRef = useRef<Camera3DMode>(windowViewSide);
+  windowViewSideRef.current = windowViewSide;
+  const activeFlightRef = useRef<FlightRecord | null>(null);
   const sheetDragRef = useRef<{
     active: boolean;
     startY: number;
@@ -440,6 +444,7 @@ export default function App() {
 
   const activeFlight =
     viewedPastFlight ?? flights.find((f) => f.id === activeFlightId) ?? pickUpcomingFlight(flights);
+  activeFlightRef.current = activeFlight;
 
   const allMapFlights = useMemo(() => {
     const map = new Map<string, FlightRecord>();
@@ -567,6 +572,7 @@ export default function App() {
         (selectedPoiIdRef.current !== null && !isSimulatingRef.current);
 
       if (!isManuallyInspecting || justTookOff) {
+        isManualPlayRef.current = false;
         setFlightProgressPct(nextPct);
         setIsSimulating(true);
         setFollowPlane(true);
@@ -925,8 +931,10 @@ export default function App() {
     await dispatchScenicPushNotification(flight, poi, leadMinutes);
   };
 
+  const activeFlightIdForLoop = activeFlight?.id ?? null;
+
   useEffect(() => {
-    if (!isSimulating || !activeFlight) return;
+    if (!isSimulating || !activeFlightIdForLoop) return;
     let rafId = 0;
     let lastTime = performance.now();
     let accDt = 0;
@@ -939,25 +947,34 @@ export default function App() {
       if (accDt >= 0.016) {
         const elapsed = accDt;
         accDt = 0;
-        // Live airborne flights advance at true 1x real-world groundspeed; manual previews glide smoothly and slow down in 3D/zoomed-in views
-        const isLiveAirborne = activeFlight.status === 'In Flight';
+        const curFlight = activeFlightRef.current;
+        if (!curFlight) {
+          rafId = requestAnimationFrame(step);
+          return;
+        }
+        // When user explicitly clicks Play, always fly at lively visible preview speed (~1.8%/sec) so the plane
+        // & flight trail immediately animate; only pace at 1x real-time when auto-driven by live telemetry!
+        const isLiveAutoPace =
+          curFlight.status === 'In Flight' && !isManualPlayRef.current;
         const realTimePctPerSec =
-          100 / Math.max(600, (activeFlight.durationMinutes || 60) * 60);
+          100 / Math.max(600, (curFlight.durationMinutes || 60) * 60);
         const previewSpeedPctPerSec =
-          Math.min(1.6, APP_CONFIG.defaults.basePlaybackPctPerSec * 0.72) *
-          Math.max(0.65, zoomSpeedFactorRef.current) *
-          (windowViewSide ? 0.75 : 1);
-        const speedPctPerSec = isLiveAirborne ? realTimePctPerSec : previewSpeedPctPerSec;
-        let reachedEnd = false;
+          Math.max(1.4, Math.min(2.2, APP_CONFIG.defaults.basePlaybackPctPerSec * 0.72)) *
+          Math.max(0.75, zoomSpeedFactorRef.current) *
+          (windowViewSideRef.current ? 0.85 : 1);
+        const speedPctPerSec = isLiveAutoPace ? realTimePctPerSec : previewSpeedPctPerSec;
+        const deltaPct = speedPctPerSec * elapsed;
+        let hitEnd = false;
         setFlightProgressPct((prev) => {
-          const next = prev + speedPctPerSec * elapsed;
+          const next = prev + deltaPct;
           if (next >= 100) {
-            reachedEnd = true;
+            hitEnd = true;
             return 100;
           }
           return next;
         });
-        if (reachedEnd) {
+        if (hitEnd) {
+          isManualPlayRef.current = false;
           setIsSimulating(false);
           return;
         }
@@ -967,7 +984,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [isSimulating, activeFlight]);
+  }, [isSimulating, activeFlightIdForLoop]);
 
   useEffect(() => {
     if (!isSimulating || !activeFlight || !notifSettings.enabled) return;
@@ -1129,41 +1146,50 @@ export default function App() {
   }, [activeFlight?.id]);
 
   const handleToggleSimulate = () => {
-    setIsSimulating((prev) => {
-      const next = !prev;
-      if (next && activeFlight) {
-        // Clear any manual step lock so playback immediately auto-pops & pans to landmarks
-        manualPoiLockUntilRef.current = 0;
-        userManualCamRef.current = false;
-        const startPct = flightProgressPct >= 99 ? 0 : flightProgressPct;
-        if (flightProgressPct >= 99) {
-          setFlightProgressPct(0);
-          triggeredPoisRef.current.clear();
-        }
-        // Starting playback ALWAYS locks Chase onto the moving plane and shows the departure stop if at takeoff
-        if (startPct <= 1.5) {
-          setSelectedPoiId('__origin__');
-        } else {
-          const nearPoi = activeFlight.pois.find((p) => {
-            const aheadPct = p.progressPct - startPct;
-            return aheadPct >= -1.0 && aheadPct <= 6.0;
-          });
-          setSelectedPoiId(nearPoi ? nearPoi.id : null);
-        }
-        setWindowViewSide('CHASE');
-        setFollowPlane(true);
-        if (!isWideScreen) {
-          setDockDetent('pill');
-        }
-      }
-      return next;
-    });
+    const next = !isSimulating;
+    if (!next) {
+      isManualPlayRef.current = false;
+      setIsSimulating(false);
+      return;
+    }
+    if (!activeFlight) return;
+
+    // Clean top-level state updates (never nested inside setIsSimulating updater!)
+    isManualPlayRef.current = true;
+    manualPoiLockUntilRef.current = 0;
+    userManualCamRef.current = false;
+    setHasPannedAway(false);
+    setSelectedAirport(null);
+    setSelectedExplorePoi(null);
+
+    const startPct = flightProgressPct >= 99 ? 0 : flightProgressPct;
+    if (flightProgressPct >= 99) {
+      setFlightProgressPct(0);
+      triggeredPoisRef.current.clear();
+    }
+    if (startPct <= 1.5) {
+      setSelectedPoiId('__origin__');
+    } else {
+      const nearPoi = activeFlight.pois.find((p) => {
+        const aheadPct = p.progressPct - startPct;
+        return aheadPct >= -1.0 && aheadPct <= 6.0;
+      });
+      setSelectedPoiId(nearPoi ? nearPoi.id : null);
+    }
+    setWindowViewSide('CHASE');
+    setFollowPlane(true);
+    setIsSimulating(true);
+    if (!isWideScreen) {
+      setDockDetent('pill');
+    }
   };
 
   const handleRestartFlight = () => {
+    isManualPlayRef.current = true;
     triggeredPoisRef.current.clear();
-    setSelectedPoiId(null);
+    setSelectedPoiId('__origin__');
     setFlightProgressPct(0);
+    setWindowViewSide('CHASE');
     setIsSimulating(true);
     setFollowPlane(true);
     if (activeFlight) {
