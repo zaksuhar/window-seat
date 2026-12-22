@@ -187,7 +187,7 @@ function buildHybridStyle(
         data: buildNightTerminatorGeoJSON(),
       },
     },
-    terrain: is3D ? { source: 'terrain-dem', exaggeration: 1.6 } : undefined,
+    terrain: is3D ? { source: 'terrain-dem', exaggeration: isMobile ? 1.9 : 2.2 } : undefined,
     layers: [
       {
         id: 'background',
@@ -205,9 +205,10 @@ function buildHybridStyle(
         },
         paint: {
           'raster-opacity': 1,
-          'raster-contrast': 0.18,
-          'raster-brightness-max': 0.72,
-          'raster-saturation': 0.25,
+          'raster-contrast': 0.35,
+          'raster-brightness-min': 0.0,
+          'raster-brightness-max': 0.92,
+          'raster-saturation': 0.4,
         },
       },
       {
@@ -218,9 +219,9 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.52, 6, 0.44, 10, 0.22, 12, 0],
-          'raster-contrast': 0.22,
-          'raster-saturation': 0.25,
+          'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.72, 7, 0.64, 10, 0.42, 13, 0.12],
+          'raster-contrast': 0.28,
+          'raster-saturation': 0.35,
         },
       },
       {
@@ -231,7 +232,7 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'raster-opacity': 0.85,
+          'raster-opacity': 0.92,
         },
       },
       {
@@ -243,8 +244,8 @@ function buildHybridStyle(
         },
         paint: {
           'raster-opacity': 1,
-          'raster-contrast': 0.11,
-          'raster-saturation': 0.18,
+          'raster-contrast': 0.12,
+          'raster-saturation': 0.2,
           'raster-brightness-min': 0.03,
           'raster-resampling': 'linear',
         },
@@ -254,15 +255,15 @@ function buildHybridStyle(
         type: 'hillshade',
         source: 'terrain-dem',
         layout: {
-          // Enable crisp 3D relief hillshade in Dark 3D mode (FlightDeck look) and Desktop Satellite
-          visibility: is3D && (!initialSatellite || !isMobile) ? 'visible' : 'none',
+          // Sculpted 3D mountain relief in both Dark 3D (moonlit alpine contrast) and Satellite 3D
+          visibility: is3D ? 'visible' : 'none',
         },
         paint: {
-          'hillshade-exaggeration': 0.5,
+          'hillshade-exaggeration': initialSatellite ? 0.58 : 0.88,
           'hillshade-illumination-anchor': 'viewport',
-          'hillshade-shadow-color': 'rgba(2, 6, 18, 0.58)',
-          'hillshade-highlight-color': 'rgba(255, 252, 238, 0.28)',
-          'hillshade-accent-color': 'rgba(15, 23, 42, 0.34)',
+          'hillshade-shadow-color': initialSatellite ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 6, 18, 0.86)',
+          'hillshade-highlight-color': initialSatellite ? 'rgba(255, 252, 238, 0.32)' : 'rgba(148, 197, 255, 0.44)',
+          'hillshade-accent-color': initialSatellite ? 'rgba(15, 23, 42, 0.34)' : 'rgba(56, 189, 248, 0.18)',
         },
       },
       {
@@ -272,7 +273,7 @@ function buildHybridStyle(
         'source-layer': 'park',
         minzoom: 5,
         layout: {
-          visibility: initialSatellite ? 'visible' : 'none',
+          visibility: 'visible',
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
           'text-font': ['Noto Sans Italic'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 5, 10, 11, 13],
@@ -291,7 +292,7 @@ function buildHybridStyle(
         'source-layer': 'mountain_peak',
         minzoom: 6.5,
         layout: {
-          visibility: initialSatellite ? 'visible' : 'none',
+          visibility: 'visible',
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
           'text-font': ['Noto Sans Italic'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 6.5, 10, 12, 13],
@@ -311,7 +312,7 @@ function buildHybridStyle(
         minzoom: 3,
         filter: ['in', ['get', 'class'], ['literal', ['country', 'state', 'city', 'town', 'village', 'island']]],
         layout: {
-          visibility: initialSatellite ? 'visible' : 'none',
+          visibility: 'visible',
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
           'text-font': ['Noto Sans Bold'],
           'text-size': [
@@ -334,6 +335,10 @@ function buildHybridStyle(
         id: 'night-terminator-layer',
         type: 'fill',
         source: 'night-terminator',
+        layout: {
+          // Only show real-time solar terminator shadow on Satellite mode so Dark Mode stays crisp & high-contrast
+          visibility: initialSatellite ? 'visible' : 'none',
+        },
         paint: {
           'fill-color': '#030712',
           'fill-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.42, 6, 0.22, 9, 0.06],
@@ -428,15 +433,15 @@ function buildHybridStyle(
         type: 'fill-extrusion',
         source: 'openfreemap-vector',
         'source-layer': 'building',
-        minzoom: 10.5,
+        minzoom: 9.5,
         layout: {
           visibility: is3D ? 'visible' : 'none',
         },
         paint: {
-          'fill-extrusion-color': initialSatellite ? '#273449' : '#B57B34',
-          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 16],
+          'fill-extrusion-color': initialSatellite ? '#475569' : '#D97706',
+          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 18],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': initialSatellite ? 0.82 : 0.78,
+          'fill-extrusion-opacity': initialSatellite ? 0.85 : 0.88,
         },
       },
       {
@@ -1578,8 +1583,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
       for (const vecLabelId of ['vector-parks-labels', 'vector-peaks-labels', 'vector-places-labels']) {
         if (map.getLayer(vecLabelId)) {
-          map.setLayoutProperty(vecLabelId, 'visibility', satelliteEnabled ? 'visible' : 'none');
+          map.setLayoutProperty(vecLabelId, 'visibility', 'visible');
         }
+      }
+      if (map.getLayer('night-terminator-layer')) {
+        map.setLayoutProperty('night-terminator-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
       }
       if (map.getLayer('dark-basemap-layer')) {
         map.setLayoutProperty('dark-basemap-layer', 'visibility', satelliteEnabled ? 'none' : 'visible');
@@ -1600,24 +1608,35 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         map.setPaintProperty(
           'city-3d-buildings',
           'fill-extrusion-color',
-          satelliteEnabled ? '#273449' : '#B57B34'
+          satelliteEnabled ? '#475569' : '#D97706'
         );
         map.setPaintProperty(
           'city-3d-buildings',
           'fill-extrusion-opacity',
-          satelliteEnabled ? 0.82 : 0.78
+          satelliteEnabled ? 0.85 : 0.88
         );
       }
       map.setProjection({ type: use3D ? 'globe' : 'mercator' });
       if (use3D) {
-        map.setTerrain({ source: 'terrain-dem', exaggeration: satelliteEnabled ? 1.65 : 1.55 });
+        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.2 : 1.9 });
         terrainActiveRef.current = true;
         if (map.getLayer('terrain-hillshade')) {
-          // Show subtle relief hillshade on 3D Dark Mode (FlightDeck style) and Desktop Satellite
-          map.setLayoutProperty(
+          map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
+          map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', satelliteEnabled ? 0.58 : 0.88);
+          map.setPaintProperty(
             'terrain-hillshade',
-            'visibility',
-            !satelliteEnabled || isSideBySide ? 'visible' : 'none'
+            'hillshade-shadow-color',
+            satelliteEnabled ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 6, 18, 0.86)'
+          );
+          map.setPaintProperty(
+            'terrain-hillshade',
+            'hillshade-highlight-color',
+            satelliteEnabled ? 'rgba(255, 252, 238, 0.32)' : 'rgba(148, 197, 255, 0.44)'
+          );
+          map.setPaintProperty(
+            'terrain-hillshade',
+            'hillshade-accent-color',
+            satelliteEnabled ? 'rgba(15, 23, 42, 0.34)' : 'rgba(56, 189, 248, 0.18)'
           );
         }
       } else {
@@ -2142,10 +2161,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       lastFocusedPoiRef.current = selectedPoiId;
       return;
     }
-    // During active 3D Chase / Window playback, the 3D Camera Suite owns the camera smoothly
-    if (windowViewSide) {
-      return;
-    }
     if (!selectedPoiId) {
       lastFocusedPoiRef.current = null;
       return;
@@ -2155,16 +2170,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
     lastFocusedPoiRef.current = selectedPoiId;
 
-    // Immediately enable 3D terrain & 3D buildings BEFORE flyTo so landmarks always load in full 3D!
+    // Immediately enable dramatic 3D terrain & 3D buildings BEFORE flyTo so landmarks always load in full 3D!
     const use3D = modeRef.current === '3d' && !terrainUnavailableRef.current;
     if (use3D) {
       try {
-        if (!terrainActiveRef.current) {
-          map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 1.8 : 1.5 });
-          terrainActiveRef.current = true;
-        }
+        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.3 : 2.0 });
+        terrainActiveRef.current = true;
         if (map.getLayer('city-3d-buildings')) {
           map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+        }
+        if (map.getLayer('terrain-hillshade')) {
+          map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
         }
       } catch {
         // ignore if style mid-load
@@ -2220,20 +2236,21 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         const sideOffsetDeg = poi.side === 'LEFT' ? -16 : poi.side === 'RIGHT' ? 16 : -10;
         targetBearing = (lookBearing + sideOffsetDeg + 360) % 360;
 
-        // Weighted midpoint keeps the flight path & plane icon in the lower/foreground frame while centering the 3D landmark
-        const poiWeight = distNm <= 6 ? 0.66 : distNm <= 20 ? 0.58 : 0.54;
+        // Weighted midpoint favors the 3D landmark (66–74%) so mountains & skylines render big in 3D
+        // while keeping the glowing flight path & plane icon visible in the lower foreground!
+        const poiWeight = distNm <= 6 ? 0.74 : distNm <= 20 ? 0.68 : 0.64;
         const midLon = planePos[0] + shortestAngleDiff(planePos[0], poi.lon) * poiWeight;
         const midLat = planePos[1] + (poi.lat - planePos[1]) * poiWeight;
         targetCenter = [midLon, midLat];
 
-        // Distance-aware zoom guarantees both the flight corridor + plane and the 3D landmark remain cleanly visible
-        const spanDeg = Math.max(0.03, (distNm * 1.65) / 60);
+        // Closer 3D zoom guarantees crisp extruded buildings & sculpted peaks while keeping corridor context
+        const spanDeg = Math.max(0.022, (distNm * 1.25) / 60);
         const vpMin = Math.max(320, Math.min(viewportSizeRef.current.w, viewportSizeRef.current.h));
-        const fitZoom = Math.log2((360 * (vpMin / 256)) / (spanDeg * 1.45));
+        const fitZoom = Math.log2((360 * (vpMin / 256)) / (spanDeg * 1.2));
         const maxCloseZoom =
-          poi.category === 'Skyline' || poi.category === 'Monument' ? 12.6 : 12.2;
-        targetZoom = Math.max(8.2, Math.min(maxCloseZoom, fitZoom));
-        targetPitch = use3D ? (distNm > 25 ? 58 : 63) : 0;
+          poi.category === 'Skyline' || poi.category === 'Monument' ? 13.4 : 12.8;
+        targetZoom = Math.max(9.6, Math.min(maxCloseZoom, fitZoom));
+        targetPitch = use3D ? (distNm > 25 ? 64 : 68) : 0;
       }
     }
 
@@ -2301,13 +2318,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         mode === '3d' &&
         !terrainUnavailableRef.current &&
         qualityMode !== 'eco' &&
-        (z >= 4.0 || Boolean(windowViewSide));
+        (z >= 2.5 || Boolean(windowViewSide));
 
       try {
         if (enableTerrain !== terrainActiveRef.current) {
           terrainActiveRef.current = enableTerrain;
           if (enableTerrain) {
-            const exag = isSideBySide ? 1.8 : 1.5;
+            const exag = isSideBySide ? 2.2 : 1.9;
             map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
           } else {
             map.setTerrain(null);
@@ -2379,12 +2396,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
   const prevWindowModeRef = useRef<Camera3DMode>(null);
   const prevWindowPoiRef = useRef<string | null>(null);
+  const camTransitionUntilRef = useRef<number>(0);
 
   // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window
+  // Yields gracefully while a Google Earth 3D POI Pan (selectedPoiId) is active, then seamlessly resumes!
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !activeFlight || !windowViewSide) {
-      prevWindowModeRef.current = windowViewSide;
+    if (!map || !mapReady || !activeFlight || !windowViewSide || selectedPoiId) {
+      if (!windowViewSide) {
+        prevWindowModeRef.current = null;
+      }
       return;
     }
     // Cancel any leftover landmark orbit so Eye mode switches respond immediately
@@ -2394,7 +2415,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
     if (modeRef.current === '3d' && !terrainUnavailableRef.current && !terrainActiveRef.current) {
       try {
-        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 1.8 : 1.5 });
+        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.2 : 1.9 });
         terrainActiveRef.current = true;
       } catch {
         // ignore
@@ -2454,15 +2475,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         ? offsetPoint(0.025, heading)
         : blendedWindowCenter;
 
-    const targetPitch = windowViewSide === 'CHASE' ? 62 : 66;
+    const targetPitch = windowViewSide === 'CHASE' ? 64 : 68;
     const targetZoom =
       windowViewSide === 'CHASE'
         ? isTerminalPhase
-          ? 12.0
-          : 11.2
+          ? 12.2
+          : 11.4
         : sidePoi
-        ? 11.6
-        : 11.2;
+        ? 12.2
+        : 11.8;
 
     const modeOrPoiChanged =
       prevWindowModeRef.current !== windowViewSide ||
@@ -2472,16 +2493,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     isProgrammaticMoveRef.current = true;
     if (modeOrPoiChanged) {
+      camTransitionUntilRef.current = performance.now() + 600;
       map.stop();
       map.easeTo({
         center: targetCenter,
         zoom: targetZoom,
         pitch: targetPitch,
         bearing: lookBearing,
-        duration: 520,
+        duration: 540,
         essential: true,
       });
-    } else {
+    } else if (performance.now() >= camTransitionUntilRef.current) {
       map.jumpTo({
         center: targetCenter,
         zoom: targetZoom,

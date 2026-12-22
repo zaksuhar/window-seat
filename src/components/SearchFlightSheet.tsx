@@ -597,9 +597,9 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   setShowUniversalAc(true);
                   setErrorMsg(null);
                 }}
-                placeholder="Paste flight # or search route"
+                placeholder="Paste flight # or route"
                 autoComplete="off"
-                className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-9 rounded-xl bg-white/[0.08] border border-white/14 text-[16px] sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-white/40"
+                className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-9 rounded-xl bg-white/[0.08] border border-white/14 text-[16px] sm:text-sm text-white placeholder:text-[12.5px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
               {universalQuery && (
                 <button
@@ -808,7 +808,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 ) : (
                   <Mail className="w-3 h-3 text-white/75 shrink-0" />
                 )}
-                <span>{gmailToken ? 'Scan Gmail' : 'Gmail'}</span>
+                <span>{gmailToken ? 'Sync Gmail' : 'Sync Gmail'}</span>
               </button>
               <button
                 type="button"
@@ -821,7 +821,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 ) : (
                   <Camera className="w-3 h-3 text-white/75 shrink-0" />
                 )}
-                <span>Boarding Pass</span>
+                <span>Scan Ticket</span>
               </button>
               <button
                 type="button"
@@ -834,7 +834,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 ) : (
                   <Upload className="w-3 h-3 text-white/75 shrink-0" />
                 )}
-                <span>CSV / .ics</span>
+                <span>Import CSV</span>
               </button>
               {gmailToken && (
                 <button
@@ -1033,9 +1033,9 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   setShowOriginAc(true);
                   setErrorMsg(null);
                 }}
-                placeholder="e.g. LGA or New York"
+                placeholder="LGA, New York"
                 autoComplete="off"
-                className="block w-full min-w-0 box-border min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
+                className="block w-full min-w-0 box-border min-h-[44px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-[12px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
               {showOriginAc && originSuggestions.length > 0 && (
                 <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
@@ -1091,9 +1091,9 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   setShowDestAc(true);
                   setErrorMsg(null);
                 }}
-                placeholder="e.g. MKE or Milwaukee"
+                placeholder="MKE, Milwaukee"
                 autoComplete="off"
-                className="block w-full min-w-0 box-border min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
+                className="block w-full min-w-0 box-border min-h-[44px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-[12px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
               {showDestAc && destSuggestions.length > 0 && (
                 <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">

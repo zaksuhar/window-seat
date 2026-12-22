@@ -519,18 +519,21 @@ export function optimizeFlightOverviewLive(
     const isHighCruise = altFt >= 25000 && !isTerminal;
     const isNightCrossing = vis.lighting === 'night';
 
+    const isLowScenicFlight = (flight.cruiseAltitudeFt || 35000) <= 22000;
     const categoryWeight =
       poi.category === 'Skyline'
         ? isLowAlt
-          ? 1.65
+          ? 1.75
           : isNightCrossing
-          ? 1.25
-          : 1.05
+          ? 1.32
+          : 1.1
         : poi.category === 'Volcano' || poi.category === 'Glacier' || poi.category === 'Canyon'
-        ? 1.4
+        ? 1.72
         : poi.category === 'Mountain' || poi.category === 'Coastline' || poi.category === 'Island'
-        ? 1.2
-        : 0.95;
+        ? isLowScenicFlight
+          ? 1.62
+          : 1.42
+        : 1.05;
 
     // Altitude & night realism:
     // - Iconic low-altitude climb/descent skylines & coasts fill the window vividly.
@@ -609,13 +612,13 @@ export function optimizeFlightOverviewLive(
         score: rawEffective + (isMarqueeTerminal ? 0.45 : isTerminal ? 0.15 : 0.25),
       });
     } else {
-      // 'BOTH' sights (e.g. open channel crossing) add a modest shared lift
-      const shared = isTerminal ? 0.35 : rawEffective * 0.35;
+      // 'BOTH' marquee sights (e.g. iconic islands, fjords, channels visible from both sides)
+      const shared = isTerminal ? 0.55 : rawEffective * 0.58;
       leftPoints += shared;
       rightPoints += shared;
       if (!isTerminal && (!isNightCrossing || poi.litAtNight)) {
-        leftCruiseCount += 0.5;
-        rightCruiseCount += 0.5;
+        leftCruiseCount += 0.65;
+        rightCruiseCount += 0.65;
       }
     }
   }

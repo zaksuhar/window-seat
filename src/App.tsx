@@ -461,15 +461,22 @@ export default function App() {
   }, [effectivelyOffline]);
 
   const liveOptimizedFlightsRef = useRef<Set<string>>(new Set());
+  const [optimizingFlightId, setOptimizingFlightId] = useState<string | null>(null);
+  const [ratingFlashNonce, setRatingFlashNonce] = useState<number>(0);
 
   useEffect(() => {
     if (!activeFlight) return;
     let cancelled = false;
     const flightSnapshot = activeFlight;
+    const needsOptimization =
+      !effectivelyOffline && !liveOptimizedFlightsRef.current.has(flightSnapshot.id);
+    const optStartMs = Date.now();
+    if (needsOptimization) {
+      setOptimizingFlightId(flightSnapshot.id);
+    }
 
     const shouldDiscoverWiki =
-      !effectivelyOffline &&
-      !liveOptimizedFlightsRef.current.has(flightSnapshot.id) &&
+      needsOptimization &&
       (flightSnapshot.isRoutePreview ||
         flightSnapshot.pois.length < 6 ||
         flightSnapshot.pois.some((p) => p.id.startsWith('poi-enroute-mid-')));
@@ -509,6 +516,7 @@ export default function App() {
       }));
 
       if (effectivelyOffline || liveOptimizedFlightsRef.current.has(flightSnapshot.id)) {
+        setOptimizingFlightId((curr) => (curr === flightSnapshot.id ? null : curr));
         return;
       }
       liveOptimizedFlightsRef.current.add(flightSnapshot.id);
@@ -560,6 +568,12 @@ export default function App() {
         }
       );
 
+      const elapsedOpt = Date.now() - optStartMs;
+      if (elapsedOpt < 480) {
+        await new Promise((r) => window.setTimeout(r, 480 - elapsedOpt));
+        if (cancelled) return;
+      }
+
       setFlights((prev) =>
         prev.map((f) => {
           if (f.id !== flightSnapshot.id) return f;
@@ -572,6 +586,8 @@ export default function App() {
           return enriched;
         })
       );
+      setOptimizingFlightId((curr) => (curr === flightSnapshot.id ? null : curr));
+      setRatingFlashNonce((n) => n + 1);
     });
     return () => {
       cancelled = true;
@@ -1589,7 +1605,7 @@ export default function App() {
     setSelectedPoiId(null);
     setScenicToast(null);
     setActiveTab('search');
-    setDockDetent('half');
+    setDockDetent('full');
   };
 
   const openSettings = () => {
@@ -1962,6 +1978,8 @@ export default function App() {
                   sunPreference={sunPreference}
                   auroraForecast={auroraForecast}
                   isOffline={effectivelyOffline}
+                  isOptimizingRoute={optimizingFlightId === activeFlight.id}
+                  ratingFlashNonce={ratingFlashNonce}
                   poiVisibilityById={poiVisibilityById}
                   onChangeSunPreference={setSunPreference}
                   onExpandToHalf={() => setDockDetent('half')}
@@ -2342,16 +2360,20 @@ export default function App() {
             )}
         </AnimatePresence>
 
-        {/* Omnipresent Desktop Search Bar (aligned right beside the top of the right-hand vertical map rail) */}
+        {/* Omnipresent Desktop Search Bar (falls cleanly to the right of the left sidebar, same 340px width as map cards) */}
         <AnimatePresence>
-          {isWideScreen && activeTab !== 'search' && (
+          {isWideScreen &&
+            activeTab !== 'search' &&
+            !selectedPoiId &&
+            !selectedAirport &&
+            !selectedExplorePoi && (
             <motion.div
               key="desktop-omnipresent-search-bar"
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
-              className="hidden lg:block absolute top-4 right-[68px] w-[256px] z-[23]"
+              className="hidden lg:block absolute top-4 left-4 w-[340px] z-[23]"
             >
               <div className="w-full h-[46px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
                 <button
@@ -2361,7 +2383,7 @@ export default function App() {
                   className="flex-1 min-w-0 h-full flex items-center gap-2 text-left hover:opacity-90 active:opacity-80 transition cursor-pointer"
                 >
                   <Search className="w-3.5 h-3.5 text-white/60 shrink-0" />
-                  <span className="text-[12.5px] font-medium text-white/75 truncate">
+                  <span className="text-[13px] font-medium text-white/75 truncate">
                     Search flight # or route…
                   </span>
                 </button>

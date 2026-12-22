@@ -85,6 +85,8 @@ interface FlightDetailSheetProps {
   sunPreference: 'shade' | 'sun';
   auroraForecast: AuroraForecast;
   isOffline: boolean;
+  isOptimizingRoute?: boolean;
+  ratingFlashNonce?: number;
   poiVisibilityById: Record<string, PoiVisibilityEvaluation>;
   onChangeSunPreference: (pref: 'shade' | 'sun') => void;
   onExpandToHalf: () => void;
@@ -240,6 +242,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   sunPreference,
   auroraForecast,
   isOffline,
+  isOptimizingRoute = false,
+  ratingFlashNonce = 0,
   poiVisibilityById,
   onChangeSunPreference: _onChangeSunPreference,
   onExpandToHalf,
@@ -271,7 +275,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const [timelineCompact, setTimelineCompact] = useState<boolean>(false);
   const weatherDetailsRef = useRef<HTMLElement | null>(null);
   const [flightInfoExpanded, setFlightInfoExpanded] = useState<boolean>(true);
-  const [showMoreFlightInfo, setShowMoreFlightInfo] = useState<boolean>(false);
+  const [showMoreFlightInfo, setShowMoreFlightInfo] = useState<boolean>(true);
   const celestial = useMemo(
     () => computeRouteCelestialMoments(flight, auroraForecast.kpIndex),
     [flight, auroraForecast.kpIndex]
@@ -532,7 +536,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            {/* Big Stacked Quick Stats — Tapping Seat/Best opens Seat Picker */}
+            {/* Big Stacked Quick Stats — Seat/Best + Sights Count */}
             <div className="flex items-end gap-3 text-right">
               <button
                 type="button"
@@ -562,6 +566,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     : 'Best'}
                 </div>
               </button>
+              <div className="text-right">
+                <div className="text-[20px] font-bold text-white tracking-tight tabular-nums leading-tight">
+                  {headerSightCount}
+                </div>
+                <div className="text-[12px] text-white/55 mt-0.5 leading-tight whitespace-nowrap">
+                  Sights
+                </div>
+              </div>
             </div>
 
             {/* Clean 36px Optically Centered Icon Cluster: Share · Close */}
@@ -618,8 +630,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3">
-        {/* 2. Left vs Right Side Boxes (Compact Above-the-Fold Summary on Mobile + Single-Line Bullets Below Divider) */}
-        <section>
+        {/* 2. Left vs Right Side Boxes (With Live Model Scoring Indicator & X-Style Green Rating Illumination) */}
+        <section className="space-y-1.5">
+          {isOptimizingRoute && (
+            <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-medium text-white/60 py-0.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#30D158] animate-ping" />
+              <span>Scoring live terrain, landmarks &amp; sun angle…</span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2.5 min-w-0 items-stretch">
             {/* Left Side Card */}
             <button
@@ -659,11 +677,16 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   )}
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${getRatingBadgeStyle(
-                    leftRating
-                  )}`}
+                  key={`left-score-${ratingFlashNonce}`}
+                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${
+                    isOptimizingRoute
+                      ? 'bg-white/15 text-white/60 animate-pulse'
+                      : `${getRatingBadgeStyle(leftRating)} ${
+                          ratingFlashNonce > 0 && recommendedSide === 'LEFT' ? 'ws-rating-flash' : ''
+                        }`
+                  }`}
                 >
-                  <RollingNumber value={leftRating.toFixed(1)} />
+                  {isOptimizingRoute ? '···' : <RollingNumber value={leftRating.toFixed(1)} />}
                 </span>
               </div>
               <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
@@ -728,11 +751,16 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   )}
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${getRatingBadgeStyle(
-                    rightRating
-                  )}`}
+                  key={`right-score-${ratingFlashNonce}`}
+                  className={`px-2 py-0.5 rounded-full font-mono-tabular text-[11px] font-bold shrink-0 ${
+                    isOptimizingRoute
+                      ? 'bg-white/15 text-white/60 animate-pulse'
+                      : `${getRatingBadgeStyle(rightRating)} ${
+                          ratingFlashNonce > 0 && recommendedSide === 'RIGHT' ? 'ws-rating-flash' : ''
+                        }`
+                  }`}
                 >
-                  <RollingNumber value={rightRating.toFixed(1)} />
+                  {isOptimizingRoute ? '···' : <RollingNumber value={rightRating.toFixed(1)} />}
                 </span>
               </div>
               <p className="flex-1 text-[11px] sm:text-[11.5px] text-white/75 leading-snug lg:min-h-[34px]">
@@ -930,15 +958,20 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {/* Calm Single-Pill Telemetry Line: 1 Vis Pill + Quiet Phase / Lighting / Altitude / Elapsed */}
-          <div className="flex items-center justify-between gap-2 text-[10.5px] text-white/55 px-0.5 whitespace-nowrap">
+          {/* Centered Single-Line Telemetry Row: Color-Coded Visibility Text at Front (Green / Yellow / Red) */}
+          <div className="flex items-center justify-center text-center text-[10.5px] text-white/55 px-1 whitespace-nowrap overflow-hidden">
             {(() => {
-              const visTier =
-                avgCloudPct <= 35
-                  ? { label: 'High Vis', dot: 'bg-[#30D158]', cls: 'text-[#86EFAC] border-[#30D158]/30 bg-[#30D158]/10' }
-                  : avgCloudPct <= 70
-                  ? { label: 'Med Vis', dot: 'bg-[#FACC15]', cls: 'text-[#FDE68A] border-[#FACC15]/30 bg-[#FACC15]/10' }
-                  : { label: 'Low Vis', dot: 'bg-white/50', cls: 'text-white/75 border-white/15 bg-white/[0.07]' };
+              const isStormy =
+                routeWeather.origin.recentRainMm > 0.8 ||
+                routeWeather.midpoint.recentRainMm > 0.8 ||
+                routeWeather.destination.recentRainMm > 0.8;
+              const visTier = isStormy
+                ? { label: 'Stormy Vis', cls: 'text-[#FF453A]' }
+                : avgCloudPct <= 35
+                ? { label: 'Clear Vis', cls: 'text-[#30D158]' }
+                : avgCloudPct <= 70
+                ? { label: 'Med Vis', cls: 'text-[#FACC15]' }
+                : { label: 'Low Vis', cls: 'text-[#FF453A]' };
               return (
                 <button
                   type="button"
@@ -946,22 +979,24 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     weatherDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                   }
                   title="Jump to Flight Information"
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-sans text-[10px] font-semibold hover:brightness-110 active:scale-95 transition cursor-pointer shrink-0 ${visTier.cls}`}
+                  className="inline-flex items-center justify-center gap-1.5 font-mono-tabular tabular-nums truncate hover:opacity-90 transition cursor-pointer"
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full ${visTier.dot}`} />
-                  <span>{visTier.label}</span>
+                  <span className={`font-sans font-semibold ${visTier.cls}`}>{visTier.label}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{altEstimate.phase}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{flightConditions.lightingLabel}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-white/85 font-semibold">
+                    {altEstimate.altitudeFt >= 10000
+                      ? `${Math.round(altEstimate.altitudeFt / 1000)}k ft`
+                      : altEstimate.formattedFt}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatDurationHM(elapsedMin)}</span>
                 </button>
               );
             })()}
-            <span className="font-mono-tabular tabular-nums truncate">
-              {altEstimate.phase} · {flightConditions.lightingLabel} ·{' '}
-              <span className="text-white/85 font-semibold">
-                {altEstimate.altitudeFt >= 10000
-                  ? `${Math.round(altEstimate.altitudeFt / 1000)}k ft`
-                  : altEstimate.formattedFt}
-              </span>{' '}
-              · {formatDurationHM(elapsedMin)}
-            </span>
           </div>
 
           {isOffline && (
@@ -1194,7 +1229,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                         }`}
                       >
                         <span
-                          className={`absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
+                          className={`absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
                             m.kind === 'aurora'
                               ? 'bg-[#30D158]'
                               : m.kind === 'sunrise' || m.kind === 'sunset'
@@ -1310,13 +1345,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       }`}
                     >
                       {isSelected || isInProgress ? (
-                        <span className="absolute -left-[17px] top-1/2 -translate-y-1/2 flex h-2.5 w-2.5">
+                        <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 flex h-2.5 w-2.5">
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75" />
                           <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#30D158] ring-4 ring-[#161619]" />
                         </span>
                       ) : (
                         <span
-                          className={`absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
+                          className={`absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ring-4 ring-[#161619] ${
                             isPassed ? 'bg-white/30' : dotColor
                           }`}
                         />
@@ -1382,13 +1417,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   }`}
                 >
                   {isSelected || isInProgress ? (
-                    <span className="absolute -left-[18px] top-5 flex h-3 w-3">
+                    <span className="absolute left-[-13.5px] -translate-x-1/2 top-5 flex h-3 w-3">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#30D158] opacity-75" />
                       <span className="relative inline-flex rounded-full h-3 w-3 bg-[#30D158] ring-4 ring-[#161619]" />
                     </span>
                   ) : (
                     <span
-                      className={`absolute -left-[18px] top-5 w-3 h-3 rounded-full ring-4 ring-[#161619] ${
+                      className={`absolute left-[-13.5px] -translate-x-1/2 top-5 w-3 h-3 rounded-full ring-4 ring-[#161619] ${
                         isPassed ? 'bg-white/30' : dotColor
                       }`}
                     />
@@ -1525,7 +1560,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       : `Flight position (${Math.round(livePct)}%)`
                   }
                   style={{ top: `${planeTopPct.toFixed(1)}%` }}
-                  className="pointer-events-none absolute left-[7px] -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center transition-[top] duration-200 ease-out"
+                  className="pointer-events-none absolute left-[7.5px] -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center transition-[top] duration-200 ease-out"
                 >
                   <svg
                     viewBox="0 0 28 28"
@@ -1551,7 +1586,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   {livePlaneEl}
                   {/* Compact Forecast Takeoff Anchor */}
                   <div className="relative rounded-full px-3 py-1.5 bg-white/[0.06] border border-white/[0.09] flex items-center justify-between text-[11px]">
-                    <span className="absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white/80 ring-4 ring-[#161619]" />
+                    <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white/80 ring-4 ring-[#161619]" />
                     <span className="font-semibold text-white/85 flex items-center gap-1.5">
                       <Plane className="w-3 h-3 text-white/70" />
                       Takeoff · {flight.origin.iata}
@@ -1566,7 +1601,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
                   {/* Compact Forecast Landing Anchor */}
                   <div className="relative rounded-full px-3 py-1.5 bg-white/[0.06] border border-white/[0.09] flex items-center justify-between text-[11px]">
-                    <span className="absolute -left-[17px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#30D158] ring-4 ring-[#161619]" />
+                    <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#30D158] ring-4 ring-[#161619]" />
                     <span className="font-semibold text-white/85 flex items-center gap-1.5">
                       <Plane className="w-3 h-3 text-[#30D158] rotate-45" />
                       Landing · {flight.destination.iata}
@@ -1610,23 +1645,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 onChangeProgress={onChangeProgress}
               />
 
-              {/* Compact Disclosure for Secondary Telemetry, Aircraft & External Links */}
-              <button
-                type="button"
-                onClick={() => setShowMoreFlightInfo((v) => !v)}
-                className="w-full py-2 px-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-between text-[11px] font-semibold text-white/65 hover:text-white transition"
-              >
-                <span>{showMoreFlightInfo ? 'Hide extra flight details' : 'More flight details · Aircraft, altitude & links'}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                    showMoreFlightInfo ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {showMoreFlightInfo && (
-                <div className="space-y-2.5">
-              {/* 3. Sun Glare · Solar · Aurora */}
+              {/* 3. Sun Glare · Solar · Aurora (Pulled Directly into Flight Information) */}
               <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
                 <div className="ios-glass-card rounded-[18px] p-3 flex flex-col justify-between gap-1.5 h-full">
                   <div className="flex items-center justify-between gap-1">
@@ -1686,6 +1705,25 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Extra Flight Details — Matches Flight Information All-Caps Gray Header, Auto-Expanded on Load */}
+              <button
+                type="button"
+                onClick={() => setShowMoreFlightInfo((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 px-1 pt-2 pb-0.5 text-left group"
+              >
+                <span className="text-[11px] font-bold uppercase tracking-wider text-white/60 group-hover:text-white/85 transition">
+                  Extra Flight Details
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-white/50 group-hover:text-white/80 shrink-0 transition-transform duration-200 ${
+                    showMoreFlightInfo ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showMoreFlightInfo && (
+                <div className="space-y-2.5">
 
               {/* 4. Climb · Cruise · Land */}
               <div className="grid grid-cols-3 gap-2 items-stretch min-w-0">
