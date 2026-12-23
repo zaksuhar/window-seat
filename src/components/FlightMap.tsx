@@ -14,9 +14,6 @@ import {
   Navigation,
   Route,
   Settings,
-  Search,
-  Bot,
-  Layers,
   Info,
   X,
   Globe,
@@ -143,8 +140,6 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   onSelectAirport,
   onSelectExplorePoi,
   onOpenMyFlights,
-  onOpenSearch,
-  onOpenAgents,
   onOpenSettings,
   onShowHint,
   onZoomSpeedFactorChange,
@@ -1235,10 +1230,10 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         />
       )}
 
-      {/* Adaptive Top-Right Floating Pill:
-          - Full screen mobile: 1 button -> expands popover with ALL controls & settings
-          - Half screen mobile: collapsible rail with chevron toggle + pulled-out +/- zoom
-          - Pill & Desktop: full sleek rail with popular toggles + +/- zoom + Layers (Nearby Live Planes & Data Providers) */}
+      {/* Adaptive Top-Right Floating Rail:
+          - Full screen mobile sheet open: hidden completely so ZERO buttons ever overlap the sheet top border!
+          - Half screen / Pill mobile: clean uniform 44px circular toggle matching the mobile search bar
+          - Desktop: sleek unified vertical map control rail */}
       {(() => {
         const isMobileExpanded = !isSideBySide && (mobileDockDetent === 'full' || hideFloatingControls);
         const isCollapsedRail =
@@ -1246,153 +1241,21 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
         return (
           <>
-          <div className="absolute right-3.5 top-[calc(16px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
-            {/* Popover only shown on Mobile Full-Screen Expanded quick-controls */}
-            {showMapMenu && isMobileExpanded && (
-              <div className="w-56 p-3 rounded-2xl bg-[#111318]/96 backdrop-blur-2xl border border-white/14 shadow-2xl text-[11px] text-white/85 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white text-xs">Controls &amp; Map</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowMapMenu(false)}
-                    aria-label="Close controls menu"
-                    className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/60"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-4 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      onOpenMyFlights();
-                    }}
-                    className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
-                      activeTab === 'flights'
-                        ? 'bg-white/20 text-white border-white/25'
-                        : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
-                    }`}
-                  >
-                    <PassportIcon className="w-3.5 h-3.5" />
-                    <span>Flights</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      onOpenSearch();
-                    }}
-                    className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
-                      activeTab === 'search'
-                        ? 'bg-white/20 text-white border-white/25'
-                        : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
-                    }`}
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                    <span>Search</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      onOpenAgents?.();
-                    }}
-                    aria-label="Window Seat for Agents"
-                    className="py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white"
-                  >
-                    <Bot className="w-3.5 h-3.5" />
-                    <span>Agents</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      onOpenSettings();
-                    }}
-                    className={`py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition ${
-                      activeTab === 'settings'
-                        ? 'bg-white/20 text-white border-white/25'
-                        : 'bg-white/[0.06] text-white/75 border-white/[0.08] hover:text-white'
-                    }`}
-                  >
-                    <Settings className="w-3.5 h-3.5" />
-                    <span>Settings</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isOffline) {
-                        setShowMapMenu(false);
-                        onShowHint?.(
-                          'Offline Dark Map Active',
-                          'Satellite imagery needs Wi-Fi. Turn off Airplane Mode in Settings for 3D Satellite.'
-                        );
-                        return;
-                      }
-                      if (webglFailed) {
-                        setShowMapMenu(false);
-                        onShowHint?.(
-                          'Dark Vector Map Active',
-                          '3D Satellite imagery requires WebGL support in this browser.'
-                        );
-                        return;
-                      }
-                      setSatelliteEnabled((s) => !s);
-                    }}
-                    className={`py-1.5 px-2 rounded-xl border font-semibold text-[11px] flex items-center justify-center gap-1.5 transition ${
-                      showEarthHybrid
-                        ? 'bg-white/15 border-white/25 text-white'
-                        : 'bg-white/[0.06] border-white/[0.08] text-white/80 hover:bg-white/[0.12]'
-                    }`}
-                  >
-                    {showEarthHybrid ? <Globe className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                    <span>{showEarthHybrid ? 'Satellite' : 'Dark Map'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
-                    className={`py-1.5 px-2 rounded-xl border font-semibold text-[11px] flex items-center justify-center gap-1 transition ${
-                      mode === '3d'
-                        ? 'bg-white/15 border-white/25 text-white'
-                        : 'bg-white/[0.06] border-white/[0.08] text-white/80 hover:bg-white/[0.12]'
-                    }`}
-                  >
-                    <span>{mode === '3d' ? '3D Globe' : '2D Map'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
+          {!isMobileExpanded && (
+          <div className="absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
             <div className="ios-glass-rail rounded-full p-1 flex flex-col items-center gap-0.5">
               {isCollapsedRail ? (
                 <button
                   type="button"
                   onClick={() => {
-                    if (isMobileExpanded) {
-                      setShowMapMenu((v) => !v);
-                    } else {
-                      setShowMapMenu(false);
-                      setRailCollapsed(false);
-                    }
+                    setShowMapMenu(false);
+                    setRailCollapsed(false);
                   }}
-                  aria-label={isMobileExpanded ? 'Expand all controls' : 'Expand map controls'}
-                  title={isMobileExpanded ? 'Controls & Map' : 'Expand Map Controls'}
-                  className={`w-[38px] h-[38px] rounded-full flex items-center justify-center transition ${
-                    showMapMenu
-                      ? 'bg-white/20 text-white'
-                      : 'text-white/85 hover:bg-white/12'
-                  }`}
+                  aria-label="Expand map controls"
+                  title="Expand Map Controls"
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-white/85 hover:bg-white/12 active:scale-95 transition"
                 >
-                  {isMobileExpanded ? (
-                    <Layers className="w-[17px] h-[17px]" />
-                  ) : (
-                    <ChevronDown className="w-[17px] h-[17px]" />
-                  )}
+                  <ChevronDown className="w-[17px] h-[17px]" />
                 </button>
               ) : (
                 <>
@@ -1573,6 +1436,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               )}
             </div>
           </div>
+          )}
 
           {/* Standalone Bottom-Right Info (i) Pill for Data Providers & Licenses (hidden when mobile POI card is open so zero overlap!) */}
           {!isMobileExpanded && (isSideBySide || !hasOpenMapCard) && (
@@ -1645,7 +1509,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                 aria-label="Data providers and attribution"
                 aria-expanded={showMapMenu}
                 title="Data Providers & Attribution"
-                className={`w-9 h-9 rounded-full ios-glass-rail flex items-center justify-center transition active:scale-95 ${
+                className={`w-10 h-10 rounded-full ios-glass-rail flex items-center justify-center transition active:scale-95 ${
                   showMapMenu
                     ? 'bg-white/24 text-white ring-1 ring-white/25'
                     : 'text-white/75 hover:text-white hover:bg-white/12'

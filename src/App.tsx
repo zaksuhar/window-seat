@@ -2559,9 +2559,9 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.16 }}
-                className="lg:hidden absolute top-[calc(16px+env(safe-area-inset-top))] left-3.5 right-[70px] z-[23]"
+                className="lg:hidden absolute top-[calc(14px+env(safe-area-inset-top))] left-3.5 right-[66px] z-[23]"
               >
-                <div className="w-full h-[46px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
+                <div className="w-full h-[44px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
                   <button
                     type="button"
                     onClick={openSearch}
@@ -2602,7 +2602,7 @@ export default function App() {
               transition={{ duration: 0.16 }}
               className="hidden lg:block absolute top-4 left-4 w-[340px] z-[23]"
             >
-              <div className="w-full h-[46px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
+              <div className="w-full h-[44px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
                 <button
                   type="button"
                   onClick={openSearch}

@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
 import type { User } from 'firebase/auth';
 import {
   X,
@@ -24,11 +23,14 @@ import {
 import type { AirportInfo, FlightRecord } from '../types/flight';
 import {
   findAirport,
+  formatCompactAirportName,
   getGlobalAirportCount,
   hydrateGlobalAirports,
+  normalizeCountryCode,
   searchAirports,
   subscribeAirportsHydrated,
 } from '../data/airports';
+import { DarkDatePicker } from './DarkDatePicker';
 import { loadGlobalAirports } from '../utils/geoDataLoader';
 import { buildRouteGuideFlight } from '../utils/routePlanner';
 import {
@@ -677,9 +679,9 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             onClose();
           }}
           aria-label="Close search"
-          className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white transition shrink-0"
+          className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
         >
-          <X className="w-[18px] h-[18px]" />
+          <X className="w-4 h-4" />
         </button>
       </div>
     );
@@ -702,7 +704,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close search"
-          className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
+          className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -928,8 +930,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-white truncate">
-                          {a.city}{' '}
-                          <span className="text-white/50 font-normal">· {a.name}</span>
+                          {a.city}{normalizeCountryCode(a.country) ? `, ${normalizeCountryCode(a.country)}` : ''}{' '}
+                          <span className="text-white/50 font-normal">· {formatCompactAirportName(a.name)}</span>
                         </div>
                       </div>
                       <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
@@ -1205,17 +1207,20 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </button>
           )}
 
-          <div className="flex items-stretch gap-2 min-w-0">
-            {/* From Input + Autocomplete */}
-            <div className="flex-1 min-w-0 relative">
+          <div className="relative flex items-stretch gap-2 min-w-0">
+            {/* From Input */}
+            <div className="flex-1 min-w-0">
               <label className="block text-xs font-medium text-white/75 mb-1.5 truncate">
                 From Airport / City
               </label>
               <input
                 type="text"
                 value={originQuery}
-                onFocus={() => setShowOriginAc(true)}
-                onBlur={() => window.setTimeout(() => setShowOriginAc(false), 120)}
+                onFocus={() => {
+                  setShowOriginAc(true);
+                  setShowDestAc(false);
+                }}
+                onBlur={() => window.setTimeout(() => setShowOriginAc(false), 140)}
                 onChange={(e) => {
                   setOriginQuery(e.target.value);
                   setShowOriginAc(true);
@@ -1225,38 +1230,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 autoComplete="off"
                 className="block w-full min-w-0 box-border min-h-[44px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-[12px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
-              {showOriginAc && originSuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-[260px] overflow-y-auto sheet-scroll rounded-2xl bg-[#14161C] border border-white/15 shadow-2xl divide-y divide-white/[0.06]">
-                  {originSuggestions.map((a) => (
-                    <button
-                      key={a.iata}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        handleSelectAirport('origin', a);
-                      }}
-                      className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white leading-tight">
-                          {a.city}{a.country ? `, ${a.country}` : ''}
-                        </div>
-                        <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
-                      </div>
-                      <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
-                        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M12 2v3" />
-                          <path d="M8 5h8" />
-                          <path d="M6 8l1.5 4h9L18 8H6z" />
-                          <path d="M9.5 12L8.5 21h7l-1-9" />
-                          <path d="M7 21h10" />
-                        </svg>
-                        <span>{a.iata}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
 
             {/* Swap Airports Button */}
@@ -1272,16 +1245,19 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               </button>
             </div>
 
-            {/* To Input + Autocomplete */}
-            <div className="flex-1 min-w-0 relative">
+            {/* To Input */}
+            <div className="flex-1 min-w-0">
               <label className="block text-xs font-medium text-white/75 mb-1.5 truncate">
                 To Airport / City
               </label>
               <input
                 type="text"
                 value={destinationQuery}
-                onFocus={() => setShowDestAc(true)}
-                onBlur={() => window.setTimeout(() => setShowDestAc(false), 120)}
+                onFocus={() => {
+                  setShowDestAc(true);
+                  setShowOriginAc(false);
+                }}
+                onBlur={() => window.setTimeout(() => setShowDestAc(false), 140)}
                 onChange={(e) => {
                   setDestinationQuery(e.target.value);
                   setShowDestAc(true);
@@ -1291,25 +1267,33 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 autoComplete="off"
                 className="block w-full min-w-0 box-border min-h-[44px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-[12px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
-              {showDestAc && destSuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-[260px] overflow-y-auto sheet-scroll rounded-2xl bg-[#14161C] border border-white/15 shadow-2xl divide-y divide-white/[0.06]">
-                  {destSuggestions.map((a) => (
+            </div>
+
+            {/* Full-Width Clean Airport Dropdown (Zero cramped mobile wrapping) */}
+            {((showOriginAc && originSuggestions.length > 0) ||
+              (showDestAc && destSuggestions.length > 0)) && (
+              <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[260px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.94)] divide-y divide-white/[0.06]">
+                {(showOriginAc ? originSuggestions : destSuggestions).map((a) => {
+                  const cc = normalizeCountryCode(a.country);
+                  return (
                     <button
                       key={a.iata}
                       type="button"
                       onMouseDown={(e) => {
                         e.preventDefault();
-                        handleSelectAirport('destination', a);
+                        handleSelectAirport(showOriginAc ? 'origin' : 'destination', a);
                       }}
-                      className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-3 transition"
                     >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white leading-tight">
-                          {a.city}{a.country ? `, ${a.country}` : ''}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[12.5px] font-bold text-white leading-tight whitespace-nowrap">
+                          {a.city}{cc ? `, ${cc}` : ''}
                         </div>
-                        <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
+                        <div className="text-[11px] text-white/50 leading-snug mt-0.5 whitespace-nowrap overflow-hidden">
+                          {formatCompactAirportName(a.name)}
+                        </div>
                       </div>
-                      <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                      <span className="inline-flex items-center gap-1 font-mono-tabular text-[11.5px] font-bold text-[#38BDF8] shrink-0">
                         <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M12 2v3" />
                           <path d="M8 5h8" />
@@ -1320,13 +1304,13 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                         <span>{a.iata}</span>
                       </span>
                     </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Flighty-Style Flight Date Picker + Instant Optional Seat Field */}
+          {/* Flighty-Style Flight Date & Seat Row (Seat cleanly to the LEFT of our Dark Calendar Picker) */}
           <div className="min-w-0 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-white/50">Flight Date &amp; Seat</span>
@@ -1345,7 +1329,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     key={preset.label}
                     type="button"
                     onClick={() => setDepartureDate(iso)}
-                    className={`min-h-[38px] px-3 rounded-xl border text-[11px] font-semibold transition whitespace-nowrap ${
+                    className={`min-h-[40px] px-3 rounded-xl border text-[11.5px] font-semibold transition whitespace-nowrap ${
                       active
                         ? 'bg-white/22 text-white border-white/30'
                         : 'bg-white/[0.06] text-white/65 border-white/10 hover:text-white hover:bg-white/[0.1]'
@@ -1356,25 +1340,23 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 );
               })}
               <input
-                type="date"
-                value={departureDate}
-                onChange={(e) => setDepartureDate(e.target.value)}
-                aria-label="Flight departure date"
-                className="flex-1 min-w-[118px] min-h-[38px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] font-mono-tabular text-white focus:outline-none focus:border-[#0A84FF] [color-scheme:dark]"
-              />
-              <input
                 type="text"
                 value={seatCode}
                 onChange={(e) => setSeatCode(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 4))}
                 placeholder="Seat 14F"
                 aria-label="Seat number (optional)"
                 autoComplete="off"
-                className="w-[82px] shrink-0 min-h-[38px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] font-mono-tabular font-semibold text-white placeholder:text-white/40 placeholder:font-sans focus:outline-none focus:border-[#38BDF8]"
+                className="w-[84px] shrink-0 min-h-[40px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] font-mono-tabular font-semibold text-white placeholder:text-white/40 placeholder:font-sans focus:outline-none focus:border-[#38BDF8]"
+              />
+              <DarkDatePicker
+                value={departureDate}
+                onChange={setDepartureDate}
+                ariaLabel="Flight departure date"
               />
             </div>
           </div>
 
-          {/* Time of Day Window (Drives Sun Glare, Golden Hour & Night Visibility) */}
+          {/* Time of Day Window (Scroll-locked CSS transition — zero iOS Safari scroll drift) */}
           <div className="min-w-0">
             <div className="text-[11px] font-medium text-white/50 mb-1.5">Departure Window (for Sun &amp; Lighting)</div>
             <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
@@ -1393,19 +1375,14 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     key={slot.time}
                     type="button"
                     onClick={() => setDepartureTime(slot.time)}
-                    className={`relative min-h-[34px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
-                      active ? 'text-white' : 'text-white/60 hover:text-white'
+                    className={`min-h-[36px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 border transition-all duration-200 active:scale-[0.97] ${
+                      active
+                        ? 'bg-white/[0.18] border-white/25 text-white shadow-sm'
+                        : 'bg-transparent border-transparent text-white/60 hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="ws-departure-window-pill"
-                        transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.85 }}
-                        className="absolute inset-0 rounded-xl bg-white/[0.18] border border-white/25"
-                      />
-                    )}
-                    <Icon className="w-3 h-3 shrink-0 relative z-10" />
-                    <span className="relative z-10">{slot.label}</span>
+                    <Icon className="w-3 h-3 shrink-0" />
+                    <span>{slot.label}</span>
                   </button>
                 );
               })}

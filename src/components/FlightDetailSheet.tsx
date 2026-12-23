@@ -1,5 +1,4 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   X,
   ArrowUpRight,
@@ -1080,18 +1079,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       key={mode.label}
                       type="button"
                       onClick={() => setTimelineCompact(mode.compact)}
-                      className={`relative px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
-                        isActiveMode ? 'text-black' : 'text-white/55 hover:text-white'
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold transition-all duration-200 active:scale-[0.97] ${
+                        isActiveMode
+                          ? 'bg-white text-black shadow-sm'
+                          : 'text-white/55 hover:text-white'
                       }`}
                     >
-                      {isActiveMode && (
-                        <motion.span
-                          layoutId="ws-timeline-mode-pill"
-                          transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.85 }}
-                          className="absolute inset-0 rounded-full bg-white"
-                        />
-                      )}
-                      <span className="relative z-10">{mode.label}</span>
+                      {mode.label}
                     </button>
                   );
                 })}
@@ -1112,18 +1106,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => applyPoiFilter(tab.id as typeof poiFilter)}
-                    className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                      isActiveTab ? 'text-white' : 'text-white/55 hover:text-white'
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all duration-200 active:scale-[0.97] whitespace-nowrap ${
+                      isActiveTab
+                        ? 'bg-white/[0.18] text-white shadow-sm'
+                        : 'text-white/55 hover:text-white'
                     }`}
                   >
-                    {isActiveTab && (
-                      <motion.span
-                        layoutId="ws-timeline-filter-pill"
-                        transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.85 }}
-                        className="absolute inset-0 rounded-full bg-white/[0.18]"
-                      />
-                    )}
-                    <span className="relative z-10">{tab.label}</span>
+                    {tab.label}
                   </button>
                 );
               })}

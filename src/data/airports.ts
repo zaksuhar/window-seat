@@ -51,7 +51,7 @@ export const AIRPORTS: AirportInfo[] = [
   { iata: 'VCE', icao: 'LIPZ', name: 'Venice Marco Polo Airport', city: 'Venice', country: 'IT', lat: 45.5053, lon: 12.3519, terminal: 'Main', timezone: 'Europe/Rome' },
   { iata: 'SCL', icao: 'SCEL', name: 'Arturo Merino Benítez International Airport', city: 'Santiago', country: 'CL', lat: -33.393, lon: -70.7858, terminal: '2', timezone: 'America/Santiago' },
   { iata: 'FTE', icao: 'SAWC', name: 'Comandante Armando Tola International Airport', city: 'El Calafate', country: 'AR', lat: -50.2803, lon: -72.0531, terminal: 'Main', timezone: 'America/Argentina/Rio_Gallegos' },
-  { iata: 'NP', icao: 'SNTA', name: "Santa's North Pole Base", city: 'North Pole', country: 'ARCTIC', lat: 82.5018, lon: -62.3481, terminal: 'Sleighpad 1', timezone: 'UTC' },
+  { iata: 'NP', icao: 'SNTA', name: "Santa's North Pole Base", city: 'North Pole', country: 'CA', lat: 82.5018, lon: -62.3481, terminal: 'Sleighpad 1', timezone: 'UTC' },
   { iata: 'WIN', icao: 'KWIN', name: 'McCallister Rooftop Landing Pad', city: 'Winnetka', country: 'US', lat: 42.1081, lon: -87.7359, terminal: 'Lincoln Ave', timezone: 'America/Chicago' },
 ];
 
@@ -101,6 +101,31 @@ export function formatFullAirportName(name: string): string {
     .replace(/\bIntl\.?$/i, 'International Airport')
     .replace(/\bIntl\.?\b/gi, 'International')
     .trim();
+}
+
+/**
+ * Concise single-line airport name for compact mobile dropdown rows.
+ */
+export function formatCompactAirportName(name: string): string {
+  return formatFullAirportName(name)
+    .replace(/\s+International\s+Airport$/i, ' Intl')
+    .replace(/\s+Regional\s+Airport$/i, ' Regional')
+    .replace(/\s+Metropolitan\s+Wayne\s+County\s+Airport$/i, ' Metro')
+    .replace(/\s+Airport$/i, '')
+    .trim();
+}
+
+/**
+ * Normalizes any country string to a uniform 2-letter uppercase ISO country code.
+ */
+export function normalizeCountryCode(country?: string): string {
+  const c = (country || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(c)) return c;
+  if (c === 'USA' || c === 'UNITED STATES') return 'US';
+  if (c === 'UK' || c === 'UNITED KINGDOM') return 'GB';
+  if (c === 'CANADA') return 'CA';
+  if (c === 'ARCTIC') return 'CA';
+  return c.slice(0, 2);
 }
 
 /**

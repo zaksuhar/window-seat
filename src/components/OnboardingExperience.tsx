@@ -52,7 +52,7 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close onboarding"
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
+          className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
         >
           <X className="w-4 h-4" />
         </button>
@@ -189,7 +189,7 @@ export const OnboardingExperience: React.FC<OnboardingExperienceProps> = ({
     return (
       <div
         onClick={onClose}
-        className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto"
+        className="fixed inset-0 z-[75] bg-black/85 backdrop-blur-xl flex items-start sm:items-center justify-center px-3.5 sm:px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto sheet-scroll"
       >
         <div
           onClick={(e) => e.stopPropagation()}

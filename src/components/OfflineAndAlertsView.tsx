@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import type { User } from 'firebase/auth';
-import { motion } from 'motion/react';
 import {
   CheckCircle2,
   Bell,
@@ -10,6 +9,7 @@ import {
   Settings,
   Compass,
   Home,
+  WifiOff,
 } from 'lucide-react';
 import type { NotificationSettings } from '../types/flight';
 import type { OfflineMapPack } from '../utils/offlineStorage';
@@ -158,9 +158,9 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
             onClose();
           }}
           aria-label="Close settings"
-          className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white transition shrink-0"
+          className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
         >
-          <X className="w-[18px] h-[18px]" />
+          <X className="w-4 h-4" />
         </button>
       </div>
     );
@@ -180,7 +180,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close settings"
-          className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white transition"
+          className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -267,42 +267,48 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
           </div>
         )}
 
-        {/* Push Notifications for Scenic Highlights (No Time Picker) */}
+        {/* Push Notifications for Scenic Highlights */}
         <section className="ios-glass-card rounded-[22px] p-4 space-y-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-white/[0.08] text-[#FF9F0A] flex items-center justify-center shrink-0">
                 <Bell className="w-4 h-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-sm font-bold text-white">Scenic Highlight Alerts</h2>
-                <p className="text-xs text-white/55 mt-0.5">
-                  Push alerts before landmarks &amp; auroras pass your window.
+                <p className="text-xs text-white/55 mt-0.5 leading-snug">
+                  Timed heads-up before sights, sunsets, and auroras pass your window.
                 </p>
               </div>
             </div>
 
-            {notificationPermission !== 'granted' ? (
-              <button
-                type="button"
-                onClick={onRequestNotificationPermission}
-                className="min-h-[40px] px-3.5 rounded-full bg-white hover:bg-white/90 text-black text-xs font-bold whitespace-nowrap shrink-0 transition"
-              >
-                Enable Push
-              </button>
-            ) : (
-              <span className="text-xs font-semibold text-[#30D158] flex items-center gap-1 shrink-0 pt-2">
-                <CheckCircle2 className="w-4 h-4" />
+            {notificationPermission === 'granted' && (
+              <span className="text-[11px] font-semibold text-[#30D158] bg-[#30D158]/12 border border-[#30D158]/25 px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" />
                 Active
               </span>
             )}
           </div>
 
+          {notificationPermission !== 'granted' && (
+            <button
+              type="button"
+              onClick={onRequestNotificationPermission}
+              className="w-full min-h-[44px] px-4 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-xs font-bold flex items-center justify-center gap-2 transition"
+            >
+              <Bell className="w-4 h-4" />
+              <span>Enable Push Notifications</span>
+            </button>
+          )}
+
           <div className="space-y-3 pt-3 border-t border-white/[0.07]">
-            {/* Compact Lead Time Picker with Benji Taylor layoutId Liquid-Gliding Pill */}
+            {/* Scroll-Locked Lead Time Picker */}
             <div className="flex items-center justify-between gap-3 pb-1">
-              <span className="text-xs text-slate-200">Alert timing</span>
-              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/10">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-white">Alert lead time</div>
+                <div className="text-[11px] text-white/50">How early to nudge before passing</div>
+              </div>
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/10 shrink-0">
                 {([2, 5, 10] as const).map((mins) => {
                   const active = notifSettings.leadMinutes === mins;
                   return (
@@ -312,18 +318,13 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
                       onClick={() =>
                         onUpdateNotifSettings({ ...notifSettings, leadMinutes: mins })
                       }
-                      className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold font-mono-tabular transition-colors ${
-                        active ? 'text-black' : 'text-white/65 hover:text-white'
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold font-mono-tabular transition-all duration-200 active:scale-[0.96] ${
+                        active
+                          ? 'bg-white text-black shadow-sm'
+                          : 'text-white/65 hover:text-white'
                       }`}
                     >
-                      {active && (
-                        <motion.span
-                          layoutId="ws-alert-timing-pill"
-                          transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.85 }}
-                          className="absolute inset-0 rounded-full bg-white"
-                        />
-                      )}
-                      <span className="relative z-10">{mins}m</span>
+                      {mins}m
                     </button>
                   );
                 })}
@@ -331,9 +332,10 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Window-side landmark alerts
-              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-100">Window-side landmarks</div>
+                <div className="text-[11px] text-white/50">Mountains, skylines, coastlines, and canyons</div>
+              </div>
               <IOSToggle
                 checked={notifSettings.enabled}
                 onChange={(v) =>
@@ -347,28 +349,81 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Sunrise, sunset &amp; aurora alerts
-              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-100">Only my seated side</div>
+                <div className="text-[11px] text-white/50">Mute opposite-window sights when seat is set</div>
+              </div>
               <IOSToggle
-                checked={notifSettings.auroraAlerts || (notifSettings.goldenHourAlert ?? true)}
+                checked={notifSettings.onlyMySide}
                 onChange={(v) =>
                   onUpdateNotifSettings({
                     ...notifSettings,
-                    auroraAlerts: v,
-                    goldenHourAlert: v,
+                    onlyMySide: v,
                   })
                 }
-                label="Sunrise, sunset and aurora alerts"
+                label="Only notify for my seated side"
               />
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-xs text-slate-200">
-                Pre-takeoff check-in &amp; offline cache reminder
-              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-100">Sunrise, sunset &amp; golden hour</div>
+                <div className="text-[11px] text-white/50">Cabin light shifts and twilight horizon views</div>
+              </div>
               <IOSToggle
-                checked={(notifSettings.checkInReminder ?? true) || (notifSettings.offlineCacheReminder ?? true)}
+                checked={notifSettings.goldenHourAlert ?? true}
+                onChange={(v) =>
+                  onUpdateNotifSettings({
+                    ...notifSettings,
+                    goldenHourAlert: v,
+                  })
+                }
+                label="Sunrise, sunset and golden hour alerts"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-1">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-100">Aurora &amp; geomagnetic storms</div>
+                <div className="text-[11px] text-white/50">Live NOAA Kp alerts for northern &amp; southern lights</div>
+              </div>
+              <IOSToggle
+                checked={notifSettings.auroraAlerts}
+                onChange={(v) =>
+                  onUpdateNotifSettings({
+                    ...notifSettings,
+                    auroraAlerts: v,
+                  })
+                }
+                label="Aurora and geomagnetic storm alerts"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-1">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-100">Takeoff &amp; final approach views</div>
+                <div className="text-[11px] text-white/50">Low-altitude skyline climbs and harbor landings</div>
+              </div>
+              <IOSToggle
+                checked={notifSettings.finalApproachAlert ?? true}
+                onChange={(v) =>
+                  onUpdateNotifSettings({
+                    ...notifSettings,
+                    finalApproachAlert: v,
+                    takeoffSyncAlert: v,
+                  })
+                }
+                label="Takeoff and final approach alerts"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-1">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-100">Pre-takeoff seat &amp; weather brief</div>
+                <div className="text-[11px] text-white/50">Quick check-in reminder before boarding</div>
+              </div>
+              <IOSToggle
+                checked={notifSettings.checkInReminder ?? true}
                 onChange={(v) =>
                   onUpdateNotifSettings({
                     ...notifSettings,
@@ -376,18 +431,34 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
                     offlineCacheReminder: v,
                   })
                 }
-                label="Pre-takeoff check-in and offline cache reminder"
+                label="Pre-takeoff seat and weather reminder"
               />
             </div>
 
             <button
               type="button"
               onClick={onSendTestNotification}
-              className="w-full min-h-[44px] rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-xs font-semibold text-white flex items-center justify-center gap-2 transition"
+              className="w-full min-h-[44px] rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-[0.98] text-xs font-semibold text-white flex items-center justify-center gap-2 transition"
             >
               <Sparkles className="w-4 h-4 text-[#FF9F0A]" />
-              <span>Send Test Scenic Push Notification</span>
+              <span>Send Test Scenic Notification</span>
             </button>
+          </div>
+        </section>
+
+        {/* Quiet Automatic Offline Status (Zero Manual Downloads Needed) */}
+        <section className="ios-glass-card rounded-[20px] px-4 py-3 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#30D158]/14 text-[#30D158] flex items-center justify-center shrink-0">
+            <WifiOff className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold text-white flex items-center gap-1.5">
+              <span>Automatic Airplane Mode</span>
+              <span className="text-[10px] font-semibold text-[#30D158]">Active</span>
+            </div>
+            <p className="text-[11px] text-white/55 mt-0.5 leading-snug">
+              World basemap and logged routes cache automatically for 35,000 ft with zero manual downloads.
+            </p>
           </div>
         </section>
 
@@ -431,7 +502,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 aria-label="Close guide"
-                className="min-w-[44px] min-h-[44px] rounded-full bg-[#2C2C2E] flex items-center justify-center text-white"
+                className="w-10 h-10 rounded-full bg-[#2C2C2E] flex items-center justify-center text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -464,7 +535,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
                 type="button"
                 onClick={() => setShowAndroidGuide(false)}
                 aria-label="Close guide"
-                className="min-w-[44px] min-h-[44px] rounded-full bg-[#2C2C2E] flex items-center justify-center text-white"
+                className="w-10 h-10 rounded-full bg-[#2C2C2E] flex items-center justify-center text-white"
               >
                 <X className="w-4 h-4" />
               </button>

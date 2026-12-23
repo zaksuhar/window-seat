@@ -241,6 +241,30 @@ function buildHybridStyle(
           'raster-opacity': 0,
         },
       },
+      // Apple/Google Maps-Grade Natural Biome & Topographic Landcover (ice/glaciers, forests, deserts, alpine rock)
+      {
+        id: 'dark-vec-landcover',
+        type: 'fill',
+        source: 'openfreemap-vector',
+        'source-layer': 'landcover',
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+        },
+        paint: {
+          'fill-color': [
+            'match',
+            ['get', 'class'],
+            'ice', '#1C283A',
+            'wood', '#0B1713',
+            'grass', '#0F1815',
+            'sand', '#191612',
+            'wetland', '#0C1719',
+            'rock', '#181E28',
+            '#12161E',
+          ],
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 2, 0.55, 7, 0.78, 12, 0.85],
+        },
+      },
       // OLED Obsidian Aviation Vector Basemap (crisp X / FlightDeck contrast at every zoom in 3D & 2D)
       {
         id: 'dark-vec-landuse',
@@ -426,16 +450,25 @@ function buildHybridStyle(
         id: 'terrain-hillshade',
         type: 'hillshade',
         source: 'terrain-dem',
+        minzoom: 3.5,
         layout: {
-          // Sculpted 3D mountain relief in both Dark 3D (moonlit alpine contrast) and Satellite 3D
-          visibility: is3D ? 'visible' : 'none',
+          // Apple/Google Maps-grade sculpted mountain relief across both 3D & 2D topography
+          visibility: 'visible',
         },
         paint: {
-          'hillshade-exaggeration': initialSatellite ? 0.58 : 0.62,
+          'hillshade-exaggeration': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            3.5, initialSatellite ? 0.28 : 0.42,
+            6.5, initialSatellite ? 0.55 : 0.68,
+            11.5, initialSatellite ? 0.62 : 0.72,
+            14, initialSatellite ? 0.34 : 0.44,
+          ],
           'hillshade-illumination-anchor': 'viewport',
-          'hillshade-shadow-color': initialSatellite ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 6, 18, 0.72)',
-          'hillshade-highlight-color': initialSatellite ? 'rgba(255, 252, 238, 0.32)' : 'rgba(148, 197, 255, 0.24)',
-          'hillshade-accent-color': initialSatellite ? 'rgba(15, 23, 42, 0.34)' : 'rgba(15, 23, 42, 0.28)',
+          'hillshade-shadow-color': initialSatellite ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 5, 14, 0.78)',
+          'hillshade-highlight-color': initialSatellite ? 'rgba(255, 252, 238, 0.34)' : 'rgba(148, 197, 255, 0.28)',
+          'hillshade-accent-color': initialSatellite ? 'rgba(15, 23, 42, 0.34)' : 'rgba(15, 23, 42, 0.32)',
         },
       },
       // Google Maps-style progressive zoom label hierarchy (zero clutter at globe/regional zoom, rich detail as you zoom in)
@@ -683,23 +716,24 @@ function buildHybridStyle(
         type: 'symbol',
         source: 'openfreemap-vector',
         'source-layer': 'mountain_peak',
-        minzoom: 11.5,
+        minzoom: 8.8,
         filter: [
           'any',
-          ['>=', ['coalesce', ['get', 'ele'], 0], 2400],
+          ['>=', ['coalesce', ['get', 'ele'], 0], 2600],
           ['<=', ['coalesce', ['get', 'rank'], 10], 1],
         ],
         layout: {
           visibility: 'visible',
-          'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+          'text-field': ['concat', '▲ ', ['coalesce', ['get', 'name:en'], ['get', 'name']]],
           'text-font': ['Noto Sans Italic'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 10, 14, 12],
-          'text-max-width': 8,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 8.8, 9.5, 11.5, 11, 14, 12.5],
+          'text-max-width': 9,
           'text-padding': 16,
           'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
         },
         paint: {
           'text-color': '#F1F5F9',
+          'text-opacity': ['interpolate', ['linear'], ['zoom'], 8.8, 0.72, 10.5, 0.94],
           'text-halo-color': 'rgba(8, 13, 22, 0.94)',
           'text-halo-width': 1.5,
         },
@@ -1974,8 +2008,31 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     };
 
+    const syncTerrainForZoom = () => {
+      if (modeRef.current !== '3d' || terrainUnavailableRef.current) return;
+      try {
+        const z = map.getZoom();
+        if (z >= 4.2 || Boolean(windowViewSideRef.current)) {
+          const targetExag =
+            z >= 13.4 ? 1.0 : z >= 11.5 ? 1.45 : isSideBySide ? 2.1 : 1.85;
+          if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - targetExag) >= 0.2) {
+            map.setTerrain({ source: 'terrain-dem', exaggeration: targetExag });
+            terrainActiveRef.current = true;
+            terrainExagRef.current = targetExag;
+          }
+        } else if (terrainActiveRef.current) {
+          map.setTerrain(null);
+          terrainActiveRef.current = false;
+          terrainExagRef.current = 0;
+        }
+      } catch {
+        // ignore transient terrain sync errors
+      }
+    };
+
     const handleMoveEnd = () => {
       isProgrammaticMoveRef.current = false;
+      syncTerrainForZoom();
       if (exploreFetchTimerRef.current) window.clearTimeout(exploreFetchTimerRef.current);
       exploreFetchTimerRef.current = window.setTimeout(() => {
         fetchExploreGreyDots();
@@ -2132,6 +2189,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
 
     const darkVecLayers = [
+      'dark-vec-landcover',
       'dark-vec-landuse',
       'dark-vec-park',
       'dark-vec-water',
@@ -2190,8 +2248,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         if (modeChanged || satelliteEnabled) {
           map.setProjection({ type: targetProj });
         }
-        if (z >= 4.5 || Boolean(windowViewSideRef.current)) {
-          const zoomExag = z >= 13.5 ? 1.15 : z >= 11.5 ? 1.55 : isSideBySide ? 2.2 : 1.95;
+        if (z >= 4.2 || Boolean(windowViewSideRef.current)) {
+          const zoomExag = z >= 13.4 ? 1.0 : z >= 11.5 ? 1.45 : isSideBySide ? 2.1 : 1.85;
           map.setTerrain({ source: 'terrain-dem', exaggeration: zoomExag });
           terrainActiveRef.current = true;
           terrainExagRef.current = zoomExag;
@@ -2214,21 +2272,29 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
         if (map.getLayer('terrain-hillshade')) {
           map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
-          map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', satelliteEnabled ? 0.62 : 0.7);
+          map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            3.5, satelliteEnabled ? 0.28 : 0.42,
+            6.5, satelliteEnabled ? 0.55 : 0.68,
+            11.5, satelliteEnabled ? 0.62 : 0.72,
+            14, satelliteEnabled ? 0.34 : 0.44,
+          ]);
           map.setPaintProperty(
             'terrain-hillshade',
             'hillshade-shadow-color',
-            satelliteEnabled ? 'rgba(2, 6, 18, 0.62)' : 'rgba(3, 7, 18, 0.76)'
+            satelliteEnabled ? 'rgba(2, 6, 18, 0.62)' : 'rgba(2, 5, 14, 0.78)'
           );
           map.setPaintProperty(
             'terrain-hillshade',
             'hillshade-highlight-color',
-            satelliteEnabled ? 'rgba(255, 252, 238, 0.34)' : 'rgba(125, 211, 252, 0.30)'
+            satelliteEnabled ? 'rgba(255, 252, 238, 0.34)' : 'rgba(148, 197, 255, 0.28)'
           );
           map.setPaintProperty(
             'terrain-hillshade',
             'hillshade-accent-color',
-            satelliteEnabled ? 'rgba(15, 23, 42, 0.34)' : 'rgba(14, 22, 35, 0.32)'
+            satelliteEnabled ? 'rgba(15, 23, 42, 0.34)' : 'rgba(15, 23, 42, 0.32)'
           );
         }
         if (modeChanged) {
@@ -2249,7 +2315,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           map.setLayoutProperty('city-3d-buildings', 'visibility', 'none');
         }
         if (map.getLayer('terrain-hillshade')) {
-          map.setLayoutProperty('terrain-hillshade', 'visibility', 'none');
+          // Keep subtle Apple/Google Maps topographic relief shading in 2D mode too!
+          map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
+          map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            3.5, satelliteEnabled ? 0.22 : 0.38,
+            7, satelliteEnabled ? 0.42 : 0.56,
+            12, satelliteEnabled ? 0.45 : 0.58,
+          ]);
         }
         map.setProjection({ type: 'mercator' });
         if (modeChanged) {

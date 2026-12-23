@@ -19,8 +19,10 @@ import {
 } from 'lucide-react';
 import {
   findAirport,
+  formatCompactAirportName,
   getGlobalAirportCount,
   hydrateGlobalAirports,
+  normalizeCountryCode,
   searchAirports,
   subscribeAirportsHydrated,
 } from '../data/airports';
@@ -504,15 +506,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       style={{ WebkitOverflowScrolling: 'touch' }}
       className="fixed inset-0 z-[100] w-full h-[100dvh] bg-black text-[#F5F7FA] overflow-y-auto overflow-x-hidden overscroll-y-contain selection:bg-[#38BDF8]/30"
     >
-      {/* Sticky Flighty-Style Top Navigation Bar (with Mobile 2-Line Menu Drawer) */}
-      <header className="sticky top-0 z-40 bg-black/88 backdrop-blur-xl border-b border-white/[0.08]">
+      {/* Sticky Flighty-Style Top Navigation Bar (Solid OLED Black + Safe-Area Inset so iOS/Android Status Bar Never Blurs or Blocks Taps) */}
+      <header className="sticky top-0 z-40 bg-black border-b border-white/[0.08] pt-[env(safe-area-inset-top)]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => scrollToSection('overview')}
             className="flex items-center gap-2.5 cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-xl bg-[#0A0B0E] border border-white/[0.12] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#0A0B0E] border border-white/[0.12] flex items-center justify-center">
               <WindowSeatLogo className="w-5 h-5" />
             </div>
             <span className="font-display text-[15px] font-bold tracking-tight text-white">
@@ -545,7 +547,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={onExploreMap}
-              className="h-9 px-4 rounded-full bg-white hover:bg-white/90 active:scale-[0.97] text-black text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-lg transition cursor-pointer whitespace-nowrap"
+              className="h-10 px-4 rounded-full bg-white hover:bg-white/90 active:scale-[0.97] text-black text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-lg transition cursor-pointer whitespace-nowrap"
             >
               <Compass className="w-3.5 h-3.5" />
               <span>Explore Map</span>
@@ -556,7 +558,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               type="button"
               onClick={() => setMobileNavOpen((v) => !v)}
               aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="md:hidden w-9 h-9 rounded-full bg-[#111317] border border-white/[0.12] flex items-center justify-center text-white active:scale-95 transition"
+              className="md:hidden w-10 h-10 rounded-full bg-[#111317] border border-white/[0.12] flex items-center justify-center text-white active:scale-95 transition"
             >
               {mobileNavOpen ? (
                 <X className="w-4 h-4" />
@@ -572,7 +574,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         {/* Mobile Flighty-Style Dropdown Drawer */}
         {mobileNavOpen && (
-          <div className="md:hidden border-t border-white/[0.08] bg-[#07080A]/98 backdrop-blur-2xl px-4 py-3 space-y-1">
+          <div className="md:hidden border-t border-white/[0.08] bg-black px-4 py-3 space-y-1">
             {[
               { id: 'overview', label: 'Overview' },
               { id: 'routes', label: 'Scenic Routes' },
@@ -639,13 +641,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onSubmit={handleHeroRouteSubmit}
               className="w-full max-w-md rounded-2xl bg-[#0A0B0E] border border-white/[0.1] p-2 space-y-2 shadow-2xl"
             >
-              <div className="grid grid-cols-2 gap-2">
-                {/* Side-by-Side From Input + Global Airport Dropdown */}
-                <div className="relative">
+              <div className="relative grid grid-cols-2 gap-2">
+                {/* Side-by-Side From Input */}
+                <div>
                   <input
                     type="text"
                     value={heroFrom}
-                    onFocus={() => setShowHeroFromAc(true)}
+                    onFocus={() => {
+                      setShowHeroFromAc(true);
+                      setShowHeroToAc(false);
+                    }}
                     onBlur={() => window.setTimeout(() => setShowHeroFromAc(false), 140)}
                     onChange={(e) => {
                       setHeroFrom(e.target.value);
@@ -657,48 +662,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     autoComplete="off"
                     className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
                   />
-                  {showHeroFromAc && heroFromSuggestions.length > 0 && (
-                    <div className="absolute left-0 right-0 sm:w-[280px] top-[calc(100%+6px)] z-50 max-h-[250px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.92)] divide-y divide-white/[0.06] text-left">
-                      {heroFromSuggestions.map((a) => (
-                        <button
-                          key={a.iata}
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setHeroFrom(`${a.iata} · ${a.city}`);
-                            setShowHeroFromAc(false);
-                            setHeroError(null);
-                          }}
-                          className="w-full px-3 py-2 hover:bg-white/[0.08] flex items-center justify-between gap-2 transition cursor-pointer"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-[12px] font-bold text-white leading-tight">
-                              {a.city}{a.country ? `, ${a.country}` : ''}
-                            </div>
-                            <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
-                          </div>
-                          <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
-                            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <path d="M12 2v3" />
-                              <path d="M8 5h8" />
-                              <path d="M6 8l1.5 4h9L18 8H6z" />
-                              <path d="M9.5 12L8.5 21h7l-1-9" />
-                              <path d="M7 21h10" />
-                            </svg>
-                            <span>{a.iata}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
-                {/* Side-by-Side To Input + Global Airport Dropdown */}
-                <div className="relative">
+                {/* Side-by-Side To Input */}
+                <div>
                   <input
                     type="text"
                     value={heroTo}
-                    onFocus={() => setShowHeroToAc(true)}
+                    onFocus={() => {
+                      setShowHeroToAc(true);
+                      setShowHeroFromAc(false);
+                    }}
                     onBlur={() => window.setTimeout(() => setShowHeroToAc(false), 140)}
                     onChange={(e) => {
                       setHeroTo(e.target.value);
@@ -710,27 +684,40 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     autoComplete="off"
                     className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
                   />
-                  {showHeroToAc && heroToSuggestions.length > 0 && (
-                    <div className="absolute right-0 left-0 sm:left-auto sm:w-[280px] top-[calc(100%+6px)] z-50 max-h-[250px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.92)] divide-y divide-white/[0.06] text-left">
-                      {heroToSuggestions.map((a) => (
+                </div>
+
+                {/* Full-Width Clean Global Airport Dropdown (Zero narrow-column mobile wrapping) */}
+                {((showHeroFromAc && heroFromSuggestions.length > 0) ||
+                  (showHeroToAc && heroToSuggestions.length > 0)) && (
+                  <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 max-h-[256px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.94)] divide-y divide-white/[0.06] text-left">
+                    {(showHeroFromAc ? heroFromSuggestions : heroToSuggestions).map((a) => {
+                      const cc = normalizeCountryCode(a.country);
+                      return (
                         <button
                           key={a.iata}
                           type="button"
                           onMouseDown={(e) => {
                             e.preventDefault();
-                            setHeroTo(`${a.iata} · ${a.city}`);
-                            setShowHeroToAc(false);
+                            if (showHeroFromAc) {
+                              setHeroFrom(`${a.iata} · ${a.city}`);
+                              setShowHeroFromAc(false);
+                            } else {
+                              setHeroTo(`${a.iata} · ${a.city}`);
+                              setShowHeroToAc(false);
+                            }
                             setHeroError(null);
                           }}
-                          className="w-full px-3 py-2 hover:bg-white/[0.08] flex items-center justify-between gap-2 transition cursor-pointer"
+                          className="w-full px-3.5 py-2.5 hover:bg-white/[0.08] flex items-center justify-between gap-3 transition cursor-pointer"
                         >
-                          <div className="min-w-0">
-                            <div className="text-[12px] font-bold text-white leading-tight">
-                              {a.city}{a.country ? `, ${a.country}` : ''}
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[12.5px] font-bold text-white leading-tight whitespace-nowrap">
+                              {a.city}{cc ? `, ${cc}` : ''}
                             </div>
-                            <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
+                            <div className="text-[11px] text-white/50 leading-snug mt-0.5 whitespace-nowrap overflow-hidden">
+                              {formatCompactAirportName(a.name)}
+                            </div>
                           </div>
-                          <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                          <span className="inline-flex items-center gap-1 font-mono-tabular text-[11.5px] font-bold text-[#38BDF8] shrink-0">
                             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                               <path d="M12 2v3" />
                               <path d="M8 5h8" />
@@ -741,10 +728,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             <span>{a.iata}</span>
                           </span>
                         </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <button
