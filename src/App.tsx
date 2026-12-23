@@ -9,7 +9,6 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
-  Compass,
   Eye,
   Globe,
   Plane,
@@ -2116,8 +2115,6 @@ export default function App() {
                     onAddFlight={handleAddFlight}
                     onAddFlights={handleAddMultipleFlights}
                     onExpandToHalf={() => setDockDetent('half')}
-                    onStartOnboarding={() => setShowOnboarding(true)}
-                    onGoHome={() => handleGoHome('overview')}
                     onClose={returnToActiveFlightPill}
                   />
                 </Suspense>

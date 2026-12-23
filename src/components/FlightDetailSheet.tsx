@@ -11,7 +11,6 @@ import {
   Pause,
   RotateCcw,
   Sun,
-  Plane,
   Trash2,
   Moon,
   Sunset,
@@ -1645,7 +1644,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 >
                   <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white ring-4 ring-[#161619]" />
                   <span className="font-semibold text-white flex items-center gap-1.5">
-                    <Plane className="w-3 h-3 text-white" />
+                    <ArrowUpRight className="w-3.5 h-3.5 text-white shrink-0" />
                     Takeoff · {flight.origin.iata}
                   </span>
                   <span className="font-mono-tabular text-white/75">
@@ -1671,7 +1670,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 >
                   <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white ring-4 ring-[#161619]" />
                   <span className="font-semibold text-white flex items-center gap-1.5">
-                    <Plane className="w-3 h-3 text-white rotate-90" />
+                    <ArrowDownRight className="w-3.5 h-3.5 text-white shrink-0" />
                     Landing · {flight.destination.iata}
                   </span>
                   <span className="font-mono-tabular text-white/75">

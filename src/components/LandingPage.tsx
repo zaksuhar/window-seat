@@ -655,8 +655,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             </div>
                             <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
                           </div>
-                          <span className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
-                            {a.iata}
+                          <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M12 2v3" />
+                              <path d="M8 5h8" />
+                              <path d="M6 8l1.5 4h9L18 8H6z" />
+                              <path d="M9.5 12L8.5 21h7l-1-9" />
+                              <path d="M7 21h10" />
+                            </svg>
+                            <span>{a.iata}</span>
                           </span>
                         </button>
                       ))}
@@ -701,8 +708,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             </div>
                             <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
                           </div>
-                          <span className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
-                            {a.iata}
+                          <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M12 2v3" />
+                              <path d="M8 5h8" />
+                              <path d="M6 8l1.5 4h9L18 8H6z" />
+                              <path d="M9.5 12L8.5 21h7l-1-9" />
+                              <path d="M7 21h10" />
+                            </svg>
+                            <span>{a.iata}</span>
                           </span>
                         </button>
                       ))}

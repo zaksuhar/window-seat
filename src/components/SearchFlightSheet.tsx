@@ -129,10 +129,19 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [showDestAc, setShowDestAc] = useState(false);
 
   const [flightNumber, setFlightNumber] = useState('');
+  const [seatCode, setSeatCode] = useState('');
   const [departureDate, setDepartureDate] = useState<string>(() =>
     new Date().toISOString().slice(0, 10)
   );
   const [departureTime, setDepartureTime] = useState('12:30');
+  const universalInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      universalInputRef.current?.focus();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -561,6 +570,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     try {
       if (
         !hasFlightNo &&
+        !seatCode.trim() &&
         enrichedPreview &&
         baseInstantPreview &&
         enrichedPreview.key === baseInstantPreview.key
@@ -576,6 +586,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
           destinationQuery,
           departureDate,
           departureTime,
+          seatCode: seatCode.trim().toUpperCase() || undefined,
         });
       }
     } catch (err: unknown) {
@@ -708,6 +719,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             <div className="relative flex items-center">
               <Search className="w-4 h-4 text-white/45 absolute left-3.5 pointer-events-none" />
               <input
+                ref={universalInputRef}
                 type="text"
                 value={universalQuery}
                 onFocus={() => setShowUniversalAc(true)}
@@ -741,7 +753,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 universalResults.flights.length > 0 ||
                 universalResults.airports.length > 0 ||
                 /^[A-Za-z]{2,3}\s?\d{1,4}$/.test(universalQuery.trim())) && (
-                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-2xl bg-[#15171D] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.07]">
+                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-2xl bg-[#111319] border border-white/18 shadow-[0_18px_50px_rgba(0,0,0,0.95)] overflow-hidden divide-y divide-white/[0.07]">
                   {/^[A-Za-z]{2,3}\s?\d{1,4}$/.test(universalQuery.trim()) &&
                     !loadingLiveCallsign &&
                     !liveCallsignMatch &&
@@ -920,8 +932,15 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                           <span className="text-white/50 font-normal">· {a.name}</span>
                         </div>
                       </div>
-                      <span className="font-mono-tabular text-[11px] font-bold text-white/75 shrink-0">
-                        {a.iata}
+                      <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 2v3" />
+                          <path d="M8 5h8" />
+                          <path d="M6 8l1.5 4h9L18 8H6z" />
+                          <path d="M9.5 12L8.5 21h7l-1-9" />
+                          <path d="M7 21h10" />
+                        </svg>
+                        <span>{a.iata}</span>
                       </span>
                     </button>
                   ))}
@@ -1224,8 +1243,15 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                         </div>
                         <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
                       </div>
-                      <span className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
-                        {a.iata}
+                      <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 2v3" />
+                          <path d="M8 5h8" />
+                          <path d="M6 8l1.5 4h9L18 8H6z" />
+                          <path d="M9.5 12L8.5 21h7l-1-9" />
+                          <path d="M7 21h10" />
+                        </svg>
+                        <span>{a.iata}</span>
                       </span>
                     </button>
                   ))}
@@ -1283,8 +1309,15 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                         </div>
                         <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
                       </div>
-                      <span className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
-                        {a.iata}
+                      <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/60 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 2v3" />
+                          <path d="M8 5h8" />
+                          <path d="M6 8l1.5 4h9L18 8H6z" />
+                          <path d="M9.5 12L8.5 21h7l-1-9" />
+                          <path d="M7 21h10" />
+                        </svg>
+                        <span>{a.iata}</span>
                       </span>
                     </button>
                   ))}
@@ -1293,10 +1326,12 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </div>
           </div>
 
-          {/* Flighty-Style Flight Date Picker */}
-          <div className="min-w-0">
-            <div className="text-[11px] font-medium text-white/50 mb-1.5">Flight Date</div>
-            <div className="flex items-center gap-1.5">
+          {/* Flighty-Style Flight Date Picker + Instant Optional Seat Field */}
+          <div className="min-w-0 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-white/50">Flight Date &amp; Seat</span>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
               {[
                 { label: 'Today', offsetDays: 0 },
                 { label: 'Tomorrow', offsetDays: 1 },
@@ -1325,7 +1360,16 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 value={departureDate}
                 onChange={(e) => setDepartureDate(e.target.value)}
                 aria-label="Flight departure date"
-                className="flex-1 min-w-0 min-h-[38px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] font-mono-tabular text-white focus:outline-none focus:border-[#0A84FF] [color-scheme:dark]"
+                className="flex-1 min-w-[118px] min-h-[38px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] font-mono-tabular text-white focus:outline-none focus:border-[#0A84FF] [color-scheme:dark]"
+              />
+              <input
+                type="text"
+                value={seatCode}
+                onChange={(e) => setSeatCode(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 4))}
+                placeholder="Seat 14F"
+                aria-label="Seat number (optional)"
+                autoComplete="off"
+                className="w-[82px] shrink-0 min-h-[38px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] font-mono-tabular font-semibold text-white placeholder:text-white/40 placeholder:font-sans focus:outline-none focus:border-[#38BDF8]"
               />
             </div>
           </div>

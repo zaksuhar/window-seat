@@ -539,7 +539,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 14.68,
     litAtNight: false,
     summary: 'Sharp snow-dusted alpine ridges rise inland from Saltstraumen’s swirling tidal maelstrom on the mainland side.',
-    photographyTip: 'Right windows catch the jagged Børvasstindan peaks right after takeoff.',
+    photographyTip: 'Look immediately after takeoff for the jagged Børvasstindan alpine wall.',
   },
   {
     name: 'Landegode Island & Lighthouse',
@@ -548,7 +548,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 14.375,
     litAtNight: false,
     summary: 'A dramatic craggy Arctic pyramid island and lighthouse rise straight out of Vestfjorden north of Bodø.',
-    photographyTip: 'Left window frames Landegode cleanly as the Dash-8 heads over open water.',
+    photographyTip: 'Watch for Landegode island framed cleanly over open Arctic water.',
   },
   {
     name: 'Steigen Coast & Hamarøyskaftet Peak',
@@ -575,7 +575,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 14.203,
     litAtNight: true,
     summary: 'Sheer 3,000-ft granite spires of the Lofoten Wall rise vertically above Henningsvær’s island fishing harbor and soccer pitch.',
-    photographyTip: 'Sit on the Left window for uninterrupted views of the jagged Arctic sea wall.',
+    photographyTip: 'Keep your camera ready for uninterrupted views of the jagged Arctic sea wall.',
   },
   {
     name: 'Vågakallen Peak & Kabelvåg',
@@ -611,7 +611,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 174.71,
     litAtNight: false,
     summary: 'Winding river bends carve into dramatic iron-rich black-sand Tasman surf beaches along the North Island west coast.',
-    photographyTip: 'Left window tracks the striking contrast between river silt and dark sand.',
+    photographyTip: 'Watch the striking aerial contrast between braided river silt and dark sand.',
   },
   {
     name: 'Mount Taranaki Volcanic Cone',
@@ -629,7 +629,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 175.56,
     litAtNight: false,
     summary: 'Mounts Ruapehu, Ngauruhoe, and Tongariro form a dramatic snow-capped volcanic trio inland across the central plateau.',
-    photographyTip: 'On clear crossings, all three volcanic cones align cleanly out the Left window.',
+    photographyTip: 'On clear crossings, all three volcanic cones align cleanly on the horizon.',
   },
   {
     name: 'Cook Strait & Marlborough Sounds',
@@ -647,7 +647,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 172.92,
     litAtNight: false,
     summary: 'A 20-mile curving golden sandbar hooks gracefully into the Tasman Sea at the northwestern tip of the South Island.',
-    photographyTip: 'Right window frames the entire sweeping sand arc on western tracks.',
+    photographyTip: 'Scan along the coastline to catch the entire sweeping sand arc.',
   },
   {
     name: 'Lake Tekapo & Lake Pukaki',
@@ -656,7 +656,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 170.21,
     litAtNight: false,
     summary: 'Intense milky-turquoise glacial lakes fed by alpine rock flour glow brilliantly along the Southern Alps foothills.',
-    photographyTip: 'Left window catches the surreal electric-cyan water against dry golden tussock.',
+    photographyTip: 'Notice the surreal electric-cyan glacial water against dry golden tussock.',
   },
   {
     name: 'Aoraki / Mount Cook & Tasman Glacier',
@@ -674,7 +674,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 170.185,
     litAtNight: false,
     summary: 'Twin rivers of blue glacial ice descend steeply from the Southern Alps straight toward emerald West Coast rainforest.',
-    photographyTip: 'Right window looks directly down the steep glacial icefalls toward the Tasman Sea.',
+    photographyTip: 'Look directly down the steep glacial icefalls toward the Tasman Sea.',
   },
   {
     name: 'Milford Sound & Mount Aspiring',
@@ -683,7 +683,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: 168.45,
     litAtNight: false,
     summary: 'Sharp Matterhorn-like Mount Aspiring and sheer Fiordland walls slice toward Milford Sound off the western horizon.',
-    photographyTip: 'Right window catches Aspiring and glacial lakes Wānaka and Hāwea during descent.',
+    photographyTip: 'Look across Mount Aspiring and glacial lakes Wānaka and Hāwea during descent.',
   },
   {
     name: 'The Remarkables & Lake Wakatipu',
@@ -728,7 +728,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: -159.43,
     litAtNight: false,
     summary: 'Sun-drenched golden coves, secluded Kīpū Kai beaches, and rugged sea cliffs trace Kauaʻi’s southern coastline.',
-    photographyTip: 'Right windows catch Poʻipū’s reefs on southern approaches into Līhuʻe.',
+    photographyTip: 'Watch Poʻipū’s bright turquoise reefs on southern approaches into Līhuʻe.',
   },
   {
     name: 'Hāʻupu Range & Nāwiliwili Harbor',
@@ -737,7 +737,7 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     lon: -159.37,
     litAtNight: true,
     summary: 'Jagged emerald peaks of the Hāʻupu range frame Kalapakī Beach, Nāwiliwili breakwater, and cruise harbor on final.',
-    photographyTip: 'Left window gives the clearest final-approach frame of Kauaʻi’s green cliffs.',
+    photographyTip: 'Keep your lens ready on final approach for Kauaʻi’s emerald sea cliffs.',
   },
   {
     name: 'Mount Waiʻaleʻale & Wailua Falls',

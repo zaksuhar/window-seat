@@ -16,7 +16,6 @@ import {
   buildFlightTrackCoords,
   computeBearingDeg,
   getPlanePosition,
-  sampleSplineAt,
   shortestAngleDiff,
 } from '../utils/flightTrack';
 import type { LiveTrackState } from '../utils/liveTrackEngine';
@@ -1363,8 +1362,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       // Centered local tangent along the rendered SVG curve keeps the plane nose 0.0deg dead-straight on the line!
       const tangentPrevIdx = Math.max(0, exactIdx - 0.35);
       const tangentNextIdx = Math.min(activeCoords.length - 1, exactIdx + 0.35);
-      const tangentPrevCoord = sampleSplineAt(activeCoords, tangentPrevIdx);
-      const tangentNextCoord = sampleSplineAt(activeCoords, tangentNextIdx);
 
       const curLive =
         liveTrackRef.current && liveTrackRef.current.flightId === curActive.id
@@ -1384,7 +1381,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const estimatedBridgeCoords: Array<[number, number]> = hasConfirmedLive
         ? curLive!.estimatedBridgePoints
         : [];
-      const aheadCoords: Array<[number, number]> = [pCoord, ...activeCoords.slice(floorIdx + 1)];
 
       // Elevated 3D Altitude Ribbon + Ground Shadow:
       // Smoothly lift the flight arc above the terrain proportional to real altitude & 3D camera pitch.
@@ -1403,48 +1399,115 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       };
 
       const totalSteps = Math.max(1, activeCoords.length - 1);
-      const flownLift = (i: number, len: number) => {
-        if (hasConfirmedLive) {
-          const pt = curLive!.confirmedPoints[Math.min(i, curLive!.confirmedPoints.length - 1)];
-          const cruise = Math.max(10000, curActive.cruiseAltitudeFt || 35000);
-          return maxLiftPx <= 0.5 ? 0 : Math.min(1, (pt?.altitudeFt ?? 0) / cruise) * maxLiftPx;
+      const containerEl = map.getContainer();
+      const maxJumpPx = Math.max(containerEl.clientWidth, containerEl.clientHeight, 600) * 1.6;
+
+      // Project the ENTIRE active route once into screen space, remove 3D DEM terrain spikes with
+      // 24-pass endpoint-pinned Gaussian smoothing, and derive flownD, aheadD, and the exact plane
+      // position + heading directly from this single silky-smooth curve (0.0px drift, zero mountain bumps!).
+      const rawElevated: Array<[number, number] | null> = activeCoords.map(([lon, lat], i) => {
+        if (is3DGlobe && !isPointVisibleOnGlobe(lon, lat, mapCenter.lng, mapCenter.lat, zoom)) {
+          return null;
         }
-        const routePct = i === len - 1 ? pct : (i / totalSteps) * 100;
-        return liftAtPct(routePct);
+        const pt = projectCruisePoint(map, lon, lat, zoom, pitchDeg);
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
+        const routePct = (i / totalSteps) * 100;
+        return [pt.x, pt.y - liftAtPct(routePct)];
+      });
+
+      const smoothedElevated: Array<[number, number] | null> = [...rawElevated];
+      if (terrainActiveRef.current && rawElevated.length >= 5) {
+        let segStart = -1;
+        const smoothSegment = (s: number, e: number) => {
+          const len = e - s + 1;
+          if (len < 5) return;
+          let pts: Array<[number, number]> = [];
+          for (let k = s; k <= e; k++) pts.push(smoothedElevated[k]!);
+          for (let pass = 0; pass < 24; pass++) {
+            const next: Array<[number, number]> = [pts[0]];
+            for (let k = 1; k < len - 1; k++) {
+              next.push([
+                pts[k - 1][0] * 0.25 + pts[k][0] * 0.5 + pts[k + 1][0] * 0.25,
+                pts[k - 1][1] * 0.25 + pts[k][1] * 0.5 + pts[k + 1][1] * 0.25,
+              ]);
+            }
+            next.push(pts[len - 1]);
+            pts = next;
+          }
+          for (let k = s; k <= e; k++) smoothedElevated[k] = pts[k - s];
+        };
+        for (let i = 0; i < rawElevated.length; i++) {
+          const cur = rawElevated[i];
+          const prev = i > 0 ? rawElevated[i - 1] : null;
+          const jumpTooBig =
+            cur && prev && Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) > maxJumpPx;
+          if (!cur || jumpTooBig) {
+            if (segStart >= 0) {
+              smoothSegment(segStart, i - 1);
+              segStart = -1;
+            }
+            if (cur) segStart = i;
+          } else if (segStart < 0) {
+            segStart = i;
+          }
+        }
+        if (segStart >= 0) smoothSegment(segStart, rawElevated.length - 1);
+      }
+
+      const sampleSmoothedAt = (idxFloat: number): [number, number] | null => {
+        const clamped = Math.max(0, Math.min(totalSteps, idxFloat));
+        const i0 = Math.min(totalSteps - 1, Math.floor(clamped));
+        const i1 = Math.min(totalSteps, i0 + 1);
+        const frac = clamped - i0;
+        const p0 = smoothedElevated[i0];
+        const p1 = smoothedElevated[i1];
+        if (!p0 && !p1) return null;
+        if (!p0) return p1;
+        if (!p1) return p0;
+        if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > maxJumpPx) return p0;
+        return [p0[0] + (p1[0] - p0[0]) * frac, p0[1] + (p1[1] - p0[1]) * frac];
       };
-      const aheadLift = (i: number) => {
-        const routePct = i === 0 ? pct : ((floorIdx + i) / totalSteps) * 100;
-        return liftAtPct(routePct);
+
+      const screenPtsToD = (pts: Array<[number, number] | null>): string => {
+        let d = '';
+        let penDown = false;
+        let prevX = 0;
+        let prevY = 0;
+        for (const p of pts) {
+          if (!p) {
+            penDown = false;
+            continue;
+          }
+          if (penDown && Math.hypot(p[0] - prevX, p[1] - prevY) > maxJumpPx) {
+            penDown = false;
+          }
+          d += `${penDown ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+          penDown = true;
+          prevX = p[0];
+          prevY = p[1];
+        }
+        return d;
       };
 
       const planeLiftPx = liftAtPct(pct);
-      const prevLiftPx = liftAtPct((tangentPrevIdx / totalSteps) * 100);
-      const nextLiftPx = liftAtPct((tangentNextIdx / totalSteps) * 100);
+      const ptGroundA = map.project(pCoord);
+      const smoothPlanePx = sampleSmoothedAt(exactIdx);
+      const smoothPrevPx = sampleSmoothedAt(tangentPrevIdx);
+      const smoothNextPx = sampleSmoothedAt(tangentNextIdx);
 
-      // Laser-lock the plane directly onto the EXACT same smooth cruise-altitude (ptA.x, ptA.y - planeLiftPx) coordinate
-      // as the elevated flight path ribbon — 0.0px drift and NEVER dipping into Alpine valleys!
-      const ptA = projectCruisePoint(map, pCoord[0], pCoord[1], zoom, pitchDeg);
-      const ptPrev = projectCruisePoint(map, tangentPrevCoord[0], tangentPrevCoord[1], zoom, pitchDeg);
-      const ptNext = projectCruisePoint(map, tangentNextCoord[0], tangentNextCoord[1], zoom, pitchDeg);
       const planeOnFront =
         !is3DGlobe || isPointVisibleOnGlobe(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat, zoom);
       if (planeWrapperRef.current) {
-        if (
-          !planeOnFront ||
-          !Number.isFinite(ptA.x) ||
-          !Number.isFinite(ptA.y)
-        ) {
+        if (!planeOnFront || !smoothPlanePx) {
           planeWrapperRef.current.style.display = 'none';
         } else {
           planeWrapperRef.current.style.display = 'flex';
-          planeWrapperRef.current.style.transform = `translate3d(${ptA.x.toFixed(1)}px, ${(
-            ptA.y - planeLiftPx
-          ).toFixed(1)}px, 0) translate(-50%, -50%)`;
+          planeWrapperRef.current.style.transform = `translate3d(${smoothPlanePx[0].toFixed(1)}px, ${smoothPlanePx[1].toFixed(1)}px, 0) translate(-50%, -50%)`;
         }
       }
-      if (planeSvgRef.current) {
-        const sdx = ptNext.x - ptPrev.x;
-        const sdy = (ptNext.y - nextLiftPx) - (ptPrev.y - prevLiftPx);
+      if (planeSvgRef.current && smoothPrevPx && smoothNextPx) {
+        const sdx = smoothNextPx[0] - smoothPrevPx[0];
+        const sdy = smoothNextPx[1] - smoothPrevPx[1];
         if (Math.hypot(sdx, sdy) > 0.15) {
           const screenAngleDeg = (Math.atan2(sdy, sdx) * 180) / Math.PI + 90;
           planeSvgRef.current.style.transform = `rotate(${screenAngleDeg.toFixed(1)}deg)`;
@@ -1456,15 +1519,20 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       svgGroundShadowRef.current?.setAttribute('d', groundShadowD);
 
       if (svgPlaneDropRef.current && svgPlaneShadowDotRef.current) {
-        if (planeLiftPx > 3 && Number.isFinite(ptA.x) && Number.isFinite(ptA.y)) {
-          svgPlaneDropRef.current.setAttribute('x1', ptA.x.toFixed(1));
-          svgPlaneDropRef.current.setAttribute('y1', (ptA.y - planeLiftPx).toFixed(1));
-          svgPlaneDropRef.current.setAttribute('x2', ptA.x.toFixed(1));
-          svgPlaneDropRef.current.setAttribute('y2', ptA.y.toFixed(1));
+        if (
+          planeLiftPx > 3 &&
+          smoothPlanePx &&
+          Number.isFinite(ptGroundA.x) &&
+          Number.isFinite(ptGroundA.y)
+        ) {
+          svgPlaneDropRef.current.setAttribute('x1', smoothPlanePx[0].toFixed(1));
+          svgPlaneDropRef.current.setAttribute('y1', smoothPlanePx[1].toFixed(1));
+          svgPlaneDropRef.current.setAttribute('x2', ptGroundA.x.toFixed(1));
+          svgPlaneDropRef.current.setAttribute('y2', ptGroundA.y.toFixed(1));
           svgPlaneDropRef.current.setAttribute('opacity', '0.45');
 
-          svgPlaneShadowDotRef.current.setAttribute('cx', ptA.x.toFixed(1));
-          svgPlaneShadowDotRef.current.setAttribute('cy', ptA.y.toFixed(1));
+          svgPlaneShadowDotRef.current.setAttribute('cx', ptGroundA.x.toFixed(1));
+          svgPlaneShadowDotRef.current.setAttribute('cy', ptGroundA.y.toFixed(1));
           svgPlaneShadowDotRef.current.setAttribute('opacity', '0.55');
         } else {
           svgPlaneDropRef.current.setAttribute('opacity', '0');
@@ -1472,8 +1540,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
       }
 
-      const aheadD = projectToD(map, aheadCoords, is3DGlobe, aheadLift, true);
-      const flownD = projectToD(map, flownCoords, is3DGlobe, flownLift, true);
+      const flownLiftLive = (i: number) => {
+        const pt = curLive!.confirmedPoints[Math.min(i, curLive!.confirmedPoints.length - 1)];
+        const cruise = Math.max(10000, curActive.cruiseAltitudeFt || 35000);
+        return maxLiftPx <= 0.5 ? 0 : Math.min(1, (pt?.altitudeFt ?? 0) / cruise) * maxLiftPx;
+      };
+      const aheadD = screenPtsToD([smoothPlanePx, ...smoothedElevated.slice(floorIdx + 1)]);
+      const flownD = hasConfirmedLive
+        ? projectToD(map, flownCoords, is3DGlobe, flownLiftLive, true)
+        : pct > 0
+        ? screenPtsToD([...smoothedElevated.slice(0, floorIdx + 1), smoothPlanePx])
+        : '';
       const estimatedD =
         estimatedBridgeCoords.length >= 2
           ? projectToD(map, estimatedBridgeCoords, is3DGlobe)
@@ -1481,18 +1558,22 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       svgEstimatedLineRef.current?.setAttribute('d', estimatedD);
 
       if (svgAltGradRef.current && activeCoords.length >= 2) {
-        const startPt = map.project(activeCoords[0]);
-        const endPt = map.project(activeCoords[activeCoords.length - 1]);
+        const startPt = smoothedElevated[0] ?? [map.project(activeCoords[0]).x, map.project(activeCoords[0]).y];
+        const endPt =
+          smoothedElevated[smoothedElevated.length - 1] ?? [
+            map.project(activeCoords[activeCoords.length - 1]).x,
+            map.project(activeCoords[activeCoords.length - 1]).y,
+          ];
         if (
-          Number.isFinite(startPt.x) &&
-          Number.isFinite(startPt.y) &&
-          Number.isFinite(endPt.x) &&
-          Number.isFinite(endPt.y)
+          Number.isFinite(startPt[0]) &&
+          Number.isFinite(startPt[1]) &&
+          Number.isFinite(endPt[0]) &&
+          Number.isFinite(endPt[1])
         ) {
-          svgAltGradRef.current.setAttribute('x1', startPt.x.toFixed(1));
-          svgAltGradRef.current.setAttribute('y1', startPt.y.toFixed(1));
-          svgAltGradRef.current.setAttribute('x2', endPt.x.toFixed(1));
-          svgAltGradRef.current.setAttribute('y2', endPt.y.toFixed(1));
+          svgAltGradRef.current.setAttribute('x1', startPt[0].toFixed(1));
+          svgAltGradRef.current.setAttribute('y1', startPt[1].toFixed(1));
+          svgAltGradRef.current.setAttribute('x2', endPt[0].toFixed(1));
+          svgAltGradRef.current.setAttribute('y2', endPt[1].toFixed(1));
         }
       }
 
@@ -2976,7 +3057,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       zoom: targetZoom,
       bearing: targetBearing,
       pitch: targetPitch,
-      duration: 850,
+      duration: 1350,
+      curve: 1.18,
+      easing: (t) => 0.5 - 0.5 * Math.cos(t * Math.PI),
       essential: true,
     });
 
@@ -3140,18 +3223,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return [pos[0] + dLon, pos[1] + dLat];
     };
 
-    // When looking out Left or Right window, aim closely at the active/nearest POI's 3D terrain on that side!
+    // When looking out Left or Right window, strictly lock onto THAT side's viewing angle
+    // (never let a 'BOTH' centerline POI hijack Left/Right into looking forward or backward!).
     const sidePoi =
       windowViewSide === 'LEFT' || windowViewSide === 'RIGHT'
         ? activeFlight.pois.find(
-            (p) =>
-              p.id === selectedPoiId &&
-              (p.side === windowViewSide || p.side === 'BOTH')
+            (p) => p.id === selectedPoiId && p.side === windowViewSide
           ) ??
           activeFlight.pois.find(
             (p) =>
-              Math.abs(p.progressPct - flightProgressPct) <= 18 &&
-              (p.side === windowViewSide || p.side === 'BOTH')
+              Math.abs(p.progressPct - flightProgressPct) <= 14 &&
+              p.side === windowViewSide
           ) ??
           null
         : null;
@@ -3161,36 +3243,46 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         ? (heading - 90 + 360) % 360
         : (heading + 90) % 360;
 
-    const lookBearing =
-      windowViewSide === 'CHASE'
-        ? heading
-        : sidePoi
-        ? computeBearingDeg(pos, [sidePoi.lon, sidePoi.lat])
-        : sideBearing;
+    let lookBearing = windowViewSide === 'CHASE' ? heading : sideBearing;
+    if (windowViewSide !== 'CHASE' && sidePoi) {
+      const poiBrng = computeBearingDeg(pos, [sidePoi.lon, sidePoi.lat]);
+      const delta = shortestAngleDiff(sideBearing, poiBrng);
+      const clampedDelta = Math.max(-22, Math.min(22, delta));
+      lookBearing = (sideBearing + clampedDelta + 360) % 360;
+    }
 
     const isTakeoffRoll = flightProgressPct < 2.2;
+    const isFinalLanding = flightProgressPct > 93.5;
     const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
     const rawSideTarget: [number, number] = sidePoi
       ? [sidePoi.lon, sidePoi.lat]
       : offsetPoint(0.085, sideBearing);
     const blendedWindowCenter: [number, number] = [
-      pos[0] + (rawSideTarget[0] - pos[0]) * 0.35,
-      pos[1] + (rawSideTarget[1] - pos[1]) * 0.35,
+      pos[0] + (rawSideTarget[0] - pos[0]) * 0.32,
+      pos[1] + (rawSideTarget[1] - pos[1]) * 0.32,
     ];
 
     const targetCenter: [number, number] =
       windowViewSide === 'CHASE'
-        ? offsetPoint(isTakeoffRoll ? 0.005 : 0.012, heading)
+        ? offsetPoint(isTakeoffRoll || isFinalLanding ? 0.004 : 0.012, heading)
         : blendedWindowCenter;
 
     const use3DCam = modeRef.current === '3d' && !terrainUnavailableRef.current;
-    const targetPitch = use3DCam ? (windowViewSide === 'CHASE' ? (isTakeoffRoll ? 58 : 56) : 66) : 0;
+    const targetPitch = use3DCam
+      ? windowViewSide === 'CHASE'
+        ? isTakeoffRoll || isFinalLanding
+          ? 60
+          : 56
+        : 66
+      : 0;
     const targetZoom =
       windowViewSide === 'CHASE'
-        ? isTakeoffRoll
-          ? 12.0
+        ? isFinalLanding
+          ? 12.6
+          : isTakeoffRoll
+          ? 12.2
           : isTerminalPhase
-          ? 10.6
+          ? 10.8
           : 9.4
         : sidePoi
         ? 11.4
@@ -3204,14 +3296,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     isProgrammaticMoveRef.current = true;
     if (modeOrPoiChanged) {
-      camTransitionUntilRef.current = performance.now() + 480;
+      camTransitionUntilRef.current = performance.now() + 1200;
       map.stop();
       map.easeTo({
         center: targetCenter,
         zoom: targetZoom,
         pitch: targetPitch,
         bearing: lookBearing,
-        duration: 440,
+        duration: 1150,
+        easing: (t) => 0.5 - 0.5 * Math.cos(t * Math.PI),
         essential: true,
       });
     } else if (performance.now() >= camTransitionUntilRef.current) {

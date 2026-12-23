@@ -50,11 +50,12 @@ function buildSatelliteAerialTileUrl(lat: number, lon: number, zoom = 11): strin
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
 }
 
-const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v5_';
+const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v6_';
 const memoryPhotoCache = new Map<string, string | null>();
 const BAD_PHOTO_RX = BAD_AERIAL_IMAGE_RX;
 const REAL_PHOTO_EXT_RX = /\.(jpe?g|webp)(\?|$)/i;
-const WRONG_TOPIC_TITLE_RX = /\b(mars|martian|jupiter|saturn|pluto|moon|lunar|exoplanet|camp randall|badgers|football)\b/i;
+const WRONG_TOPIC_TITLE_RX = /\b(mars|martian|jupiter|saturn|pluto|moon|lunar|exoplanet|camp randall|badgers|football|politician|minister|emperor|king|queen|archduke|biography|actor|singer|player)\b/i;
+const PORTRAIT_FILE_RX = /(portrait|headshot|official_photo|bundesarchiv|minister|emperor|kaiser|franz_josef_i|strauss|person|profile_pic)/i;
 
 export function isSatelliteTileFallbackUrl(url?: string): boolean {
   return Boolean(url && url.includes('arcgisonline.com/ArcGIS/rest/services/World_Imagery'));
@@ -62,11 +63,30 @@ export function isSatelliteTileFallbackUrl(url?: string): boolean {
 
 function isValidWikiThumb(thumb?: { source?: string; width?: number; height?: number }): string | null {
   const src = thumb?.source;
-  if (!src || !REAL_PHOTO_EXT_RX.test(src) || BAD_PHOTO_RX.test(src)) return null;
+  if (!src || !REAL_PHOTO_EXT_RX.test(src) || BAD_PHOTO_RX.test(src) || PORTRAIT_FILE_RX.test(src)) {
+    return null;
+  }
   const w = thumb?.width ?? 0;
   const h = thumb?.height ?? 0;
-  const isGoodAspect = w === 0 || h === 0 || (w / Math.max(1, h) >= 0.72 && w / Math.max(1, h) <= 2.6);
+  // Require landscape-leaning scenic ratio (>= 0.92) so vertical human portraits are rejected
+  const isGoodAspect = w === 0 || h === 0 || (w / Math.max(1, h) >= 0.92 && w / Math.max(1, h) <= 2.6);
   return isGoodAspect ? src : null;
+}
+
+function buildCleanWikiQuery(name: string): string {
+  const stripped = name
+    .replace(/\b(Climb-Out|Approach|Metro|Volcanic Cone|Granite Peaks|Fishing Villages?|& Pitch)\b/gi, '')
+    .trim();
+  const parts = stripped.split(/\s*[&–—,/(]\s*/).map((s) => s.trim()).filter(Boolean);
+  const first = parts[0] || stripped;
+  const second = parts[1] || '';
+  // Preserve shared geographic nouns across "&" (e.g. "Franz Josef & Fox Glaciers" -> "Franz Josef Glacier")
+  const geoSuffix = second.match(/\b(Glaciers?|Mountains?|Peaks?|Lakes?|Falls|Islands?|Cliffs?|Fjords?|Canyons?|Volcanoes?|Crater|Harbour|Harbor|Bay|Reef|National Park)\b/i);
+  if (geoSuffix && !new RegExp(geoSuffix[1].replace(/s$/i, ''), 'i').test(first)) {
+    const singular = geoSuffix[1].replace(/s$/i, '');
+    return `${first} ${singular}`.trim();
+  }
+  return first;
 }
 
 function sharesTopicTokens(queryName: string, candidateTitle?: string): boolean {
@@ -93,10 +113,7 @@ function sharesTopicTokens(queryName: string, candidateTitle?: string): boolean 
  * "American Family Field" or "Arctic Polar Ice Cap" never get mismatched to wrong stadiums or planets!
  */
 export async function resolveLivePoiPhoto(name: string): Promise<string | null> {
-  const cleanName = name
-    .replace(/\b(Climb-Out|Approach|Metro|Volcanic Cone|Granite Peaks|Fishing Villages?|& Pitch)\b/gi, '')
-    .split(/\s*[&–—,/(]\s*/)[0]
-    .trim();
+  const cleanName = buildCleanWikiQuery(name);
   if (!cleanName || cleanName.length < 3) return null;
 
   const key = cleanName.toLowerCase();
