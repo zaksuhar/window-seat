@@ -418,11 +418,23 @@ function projectIntoViewingCone(
   lat: number,
   lon: number
 ): { side: WindowSide; progressPct: number; distNm: number; inCone: boolean } {
-  const sampleCount = 44;
+  // Stage 1: Coarse scan across full route
+  const sampleCount = 60;
   let bestPct = 50;
   let bestNm = Infinity;
   for (let i = 0; i <= sampleCount; i++) {
     const pct = (i / sampleCount) * 100;
+    const { pos } = getPlanePosition(coords, pct);
+    const d = haversineNm(pos[1], pos[0], lat, lon);
+    if (d < bestNm) {
+      bestNm = d;
+      bestPct = pct;
+    }
+  }
+  // Stage 2: Fine 0.15% refinement around closest abeam point for exact chronological ordering
+  const lo = Math.max(0, bestPct - 2.0);
+  const hi = Math.min(100, bestPct + 2.0);
+  for (let pct = lo; pct <= hi; pct += 0.15) {
     const { pos } = getPlanePosition(coords, pct);
     const d = haversineNm(pos[1], pos[0], lat, lon);
     if (d < bestNm) {
@@ -438,7 +450,12 @@ function projectIntoViewingCone(
 
   const inCone = absRel >= 14 && absRel <= 166;
   const side: WindowSide = bestNm <= 2.8 ? 'BOTH' : rel > 0 ? 'RIGHT' : 'LEFT';
-  return { side, progressPct: Math.round(bestPct), distNm: bestNm, inCone: inCone || bestNm <= 3.5 };
+  return {
+    side,
+    progressPct: Number(bestPct.toFixed(1)),
+    distNm: bestNm,
+    inCone: inCone || bestNm <= 3.5,
+  };
 }
 
 /**

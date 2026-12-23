@@ -52,6 +52,7 @@ export const AIRPORTS: AirportInfo[] = [
   { iata: 'SCL', icao: 'SCEL', name: 'Arturo Merino Benítez International Airport', city: 'Santiago', country: 'CL', lat: -33.393, lon: -70.7858, terminal: '2', timezone: 'America/Santiago' },
   { iata: 'FTE', icao: 'SAWC', name: 'Comandante Armando Tola International Airport', city: 'El Calafate', country: 'AR', lat: -50.2803, lon: -72.0531, terminal: 'Main', timezone: 'America/Argentina/Rio_Gallegos' },
   { iata: 'NP', icao: 'SNTA', name: "Santa's North Pole Base", city: 'North Pole', country: 'ARCTIC', lat: 82.5018, lon: -62.3481, terminal: 'Sleighpad 1', timezone: 'UTC' },
+  { iata: 'WIN', icao: 'KWIN', name: 'McCallister Rooftop Landing Pad', city: 'Winnetka', country: 'US', lat: 42.1081, lon: -87.7359, terminal: 'Lincoln Ave', timezone: 'America/Chicago' },
 ];
 
 const AIRPORT_NEARBY_HIGHLIGHTS: Record<string, string> = {
@@ -89,6 +90,7 @@ const AIRPORT_NEARBY_HIGHLIGHTS: Record<string, string> = {
   SCL: 'Within 30 minutes: Cerro San Cristóbal overlook, Costanera Center skyline, and Andes foothills.',
   FTE: 'Within 30 minutes: Lago Argentino turquoise shoreline, Glaciarium museum, and Perito Moreno Glacier corridor.',
   NP: 'Within 30 minutes: Polar Ice Cap, Aurora Oval sky dome, and Reindeer Runway 12-25.',
+  WIN: 'Within 30 minutes: The Home Alone house on Lincoln Avenue, Tower Road Beach, Lake Michigan bluffs, and downtown Winnetka.',
 };
 
 /**

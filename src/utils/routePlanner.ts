@@ -742,12 +742,12 @@ function pointToGreatCircleSide(
 ): { side: 'LEFT' | 'RIGHT' | 'BOTH'; progressPct: number; distMiles: number } {
   const origin: [number, number] = [oLon, oLat];
   const dest: [number, number] = [dLon, dLat];
-  const steps = 40;
+  const steps = 60;
   let bestT = 0.5;
   let bestDist = Infinity;
   let bestPt: [number, number] = slerpGreatCirclePoint(origin, dest, 0.5);
 
-  for (let i = 1; i < steps; i++) {
+  for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const pt = slerpGreatCirclePoint(origin, dest, t);
     const dist = haversineMiles(pt[1], pt[0], pLat, pLon);
@@ -757,13 +757,25 @@ function pointToGreatCircleSide(
       bestPt = pt;
     }
   }
+  const loT = Math.max(0, bestT - 0.02);
+  const hiT = Math.min(1, bestT + 0.02);
+  for (let t = loT; t <= hiT; t += 0.0015) {
+    const pt = slerpGreatCirclePoint(origin, dest, t);
+    const dist = haversineMiles(pt[1], pt[0], pLat, pLon);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestT = t;
+      bestPt = pt;
+    }
+  }
 
-  const nextPt = slerpGreatCirclePoint(origin, dest, Math.min(1, bestT + 0.02));
-  const heading = computeBearingDeg(bestPt, nextPt);
+  const nextPt = slerpGreatCirclePoint(origin, dest, Math.min(1, bestT + 0.015));
+  const prevPt = slerpGreatCirclePoint(origin, dest, Math.max(0, bestT - 0.015));
+  const heading = bestT < 0.985 ? computeBearingDeg(bestPt, nextPt) : computeBearingDeg(prevPt, bestPt);
   const bearingToPoi = computeBearingDeg(bestPt, [pLon, pLat]);
   const rel = ((bearingToPoi - heading + 540) % 360) - 180; // + = right, - = left
   const side: 'LEFT' | 'RIGHT' | 'BOTH' =
-    bestDist <= 4 || Math.abs(rel) < 12 || Math.abs(rel) > 168
+    bestDist <= 3.5 || Math.abs(rel) < 12 || Math.abs(rel) > 168
       ? 'BOTH'
       : rel > 0
       ? 'RIGHT'
@@ -771,7 +783,7 @@ function pointToGreatCircleSide(
 
   return {
     side,
-    progressPct: Math.round(bestT * 100),
+    progressPct: Number((bestT * 100).toFixed(1)),
     distMiles: Math.max(2, Math.round(bestDist)),
   };
 }
@@ -823,6 +835,7 @@ const HUB_DOWNTOWN_COORDS: Record<string, { lat: number; lon: number; landmarkLa
   SCL: { lat: -33.4172, lon: -70.6067, landmarkLabel: 'Santiago Skyline & High Andes Wall' },
   FTE: { lat: -50.3380, lon: -72.2648, landmarkLabel: 'Lago Argentino & Patagonia Glacier Basin' },
   NP: { lat: 82.5018, lon: -62.3481, landmarkLabel: 'Polar Ice Cap & Santa’s Sleigh Launch' },
+  WIN: { lat: 42.1081, lon: -87.7359, landmarkLabel: 'Winnetka & McCallister Rooftop (Home Alone)' },
 };
 
 /** Computes true spherical LEFT / RIGHT window side for a hub's downtown/landmark along flight bearing. */
@@ -847,6 +860,17 @@ function describeDepartureView(origin: AirportInfo, dest: AirportInfo, bearingDe
   summary: string;
   photographyTip: string;
 } {
+  if (origin.iata === 'NP') {
+    return {
+      name: 'Polar Ice Cap & Santa’s Sleigh Launch',
+      category: 'Aurora',
+      side: 'BOTH',
+      litAtNight: true,
+      summary:
+        'Lifting off Reindeer Runway 12-25 across the frozen Arctic ice shelf reveals starlit sea-ice ridges and glowing emerald aurora overhead.',
+      photographyTip: 'Look straight ahead for Rudolph’s beacon cutting through the polar night.',
+    };
+  }
   if (origin.iata === 'JFK') {
     const side = computeHubLandmarkSide(origin, bearingDeg, 'RIGHT');
     return {
@@ -935,6 +959,17 @@ function describeArrivalView(origin: AirportInfo, dest: AirportInfo, bearingDeg:
     dest.lat,
     dest.lon
   );
+  if (dest.iata === 'WIN') {
+    return {
+      name: 'Winnetka & McCallister Rooftop (Home Alone)',
+      category: 'Skyline',
+      side: 'BOTH',
+      litAtNight: true,
+      summary:
+        'Gliding south along Lake Michigan’s snow-dusted North Shore brings Winnetka’s glowing holiday streets and the McCallister house on Lincoln Avenue right beneath the sleigh.',
+      photographyTip: 'Watch the snowy Lake Michigan bluffs just before touchdown on Lincoln Avenue.',
+    };
+  }
   if (dest.iata === 'MKE') {
     const side = computeHubLandmarkSide(dest, arrivalHeading, 'RIGHT');
     return {
@@ -1146,19 +1181,31 @@ export function buildRouteGuideFlight(params: {
 
   const climbFrac = Math.min(0.08, Math.max(0.008, 12 / Math.max(25, miles)));
   const arrivalFrac = Math.max(0.92, Math.min(0.992, 1 - 12 / Math.max(25, miles)));
-  const climbPct = Math.max(2, Math.round(climbFrac * 100));
-  const arrivalPct = Math.min(98, Math.round(arrivalFrac * 100));
   const [fallbackClimbLon, fallbackClimbLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], climbFrac);
   const [fallbackArrLon, fallbackArrLat] = slerpGreatCirclePoint([o.lon, o.lat], [d.lon, d.lat], arrivalFrac);
 
   // Anchor departure & arrival POI pins directly onto real-world downtown/coastline landmark coordinates
-  // instead of dropping pins 12 miles out in open ocean along the great-circle track!
+  // and project those exact coordinates onto the route so the aircraft is positioned RIGHT BEFORE each landmark!
   const originHub = HUB_DOWNTOWN_COORDS[o.iata];
   const destHub = HUB_DOWNTOWN_COORDS[d.iata];
   const climbLat = originHub ? originHub.lat : fallbackClimbLat;
   const climbLon = originHub ? originHub.lon : fallbackClimbLon;
   const arrLat = destHub ? destHub.lat : fallbackArrLat;
   const arrLon = destHub ? destHub.lon : fallbackArrLon;
+
+  const climbProj = originHub
+    ? pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, climbLat, climbLon)
+    : null;
+  const arrProj = destHub
+    ? pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, arrLat, arrLon)
+    : null;
+
+  const climbPct = climbProj
+    ? Number(Math.max(1.2, Math.min(9.5, climbProj.progressPct)).toFixed(1))
+    : Number(Math.max(1.5, climbFrac * 100).toFixed(1));
+  const arrivalPct = arrProj
+    ? Number(Math.min(99.3, Math.max(91.0, arrProj.progressPct >= 97 ? Math.max(98.8, arrProj.progressPct) : arrProj.progressPct)).toFixed(1))
+    : Number(Math.min(99.0, arrivalFrac * 100).toFixed(1));
 
   const climbPoi: ScenicPOI = {
     id: `poi-climb-${Date.now()}`,
@@ -1168,9 +1215,9 @@ export function buildRouteGuideFlight(params: {
     lat: climbLat,
     lon: climbLon,
     progressPct: climbPct,
-    etaMinutes: Math.max(3, Math.round(mins * climbFrac)),
+    etaMinutes: Math.max(1, Math.round((mins * climbPct) / 100)),
     visibilityWindowMin: 5,
-    distanceNm: 6,
+    distanceNm: climbProj ? Math.max(2, Math.round(climbProj.distMiles * 0.87)) : 6,
     litAtNight: climbSpec.litAtNight,
     summary: climbSpec.summary,
     photographyTip: climbSpec.photographyTip,
@@ -1185,16 +1232,18 @@ export function buildRouteGuideFlight(params: {
     lat: arrLat,
     lon: arrLon,
     progressPct: arrivalPct,
-    etaMinutes: Math.max(10, Math.round(mins * arrivalFrac)),
+    etaMinutes: Math.max(8, Math.round((mins * arrivalPct) / 100)),
     visibilityWindowMin: 5,
-    distanceNm: 5,
+    distanceNm: arrProj ? Math.max(2, Math.round(arrProj.distMiles * 0.87)) : 5,
     litAtNight: arrivalSpec.litAtNight,
     summary: arrivalSpec.summary,
     photographyTip: arrivalSpec.photographyTip,
     sourceTag: 'Flight Deck Scenic',
   };
 
-  const pois: ScenicPOI[] = [climbPoi, ...enroutePois, arrivalPoi];
+  const pois: ScenicPOI[] = [climbPoi, ...enroutePois, arrivalPoi].sort(
+    (a, b) => a.progressPct - b.progressPct
+  );
 
   // Be optimistic: ensure both Left and Right sides always highlight at least one real takeoff/approach view
   const hasLeftPoi = pois.some((p) => p.side === 'LEFT' || p.side === 'BOTH');

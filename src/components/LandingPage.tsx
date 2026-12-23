@@ -167,11 +167,22 @@ const ICONIC_LANDMARKS = [
     zoom: 12,
   },
   {
-    name: "Santa's Sleigh Route",
-    subtitle: 'Polar Aurora & Lake Michigan',
-    routeLabel: 'North Pole → Chicago',
+    name: 'Sydney Opera House',
+    subtitle: 'Sydney Harbour, Australia',
+    routeLabel: 'SYD → AKL',
+    origin: 'SYD',
+    dest: 'AKL',
+    side: 'Right',
+    lat: -33.8568,
+    lon: 151.2153,
+    zoom: 14,
+  },
+  {
+    name: "🎅 Santa's Sleigh Route",
+    subtitle: 'Polar Aurora to Home Alone House',
+    routeLabel: 'North Pole → Winnetka, IL',
     origin: 'NP',
-    dest: 'ORD',
+    dest: 'WIN',
     side: 'Both',
     lat: 74.5,
     lon: -78.5,
@@ -188,44 +199,133 @@ const COMPARE_ROWS: Array<{
   flighty: CellState;
   seatSites: CellState;
 }> = [
-  { label: 'Left vs. right scenic scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Left vs Right scenic scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
   { label: 'Timed landmark timeline', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
   { label: '3D Google Earth sight pans', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
-  { label: 'Real-time sun, shade & sleep scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
-  { label: 'Aurora & celestial horizon alerts', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
-  { label: 'AI agent prompt & MCP guidance', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Sun, shade & sleep scores', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Aurora & celestial alerts', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'AI agent prompt & MCP', windowSeat: 'yes', flighty: 'no', seatSites: 'some' },
+  { label: 'Progressive Web App', windowSeat: 'yes', flighty: 'no', seatSites: 'no' },
   { label: 'Offline Airplane-Mode guide', windowSeat: 'yes', flighty: 'yes', seatSites: 'no' },
   { label: 'Free, no account required', windowSeat: 'yes', flighty: 'freemium', seatSites: 'yes' },
   { label: 'Delay predictions & FAA alerts', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
   { label: 'Gate, baggage & inbound plane', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
   { label: 'Live Activities & Apple Watch', windowSeat: 'no', flighty: 'yes', seatSites: 'no' },
-  { label: 'Detailed cabin legroom & seat maps', windowSeat: 'basic', flighty: 'no', seatSites: 'yes' },
+  { label: 'Cabin legroom & seat maps', windowSeat: 'basic', flighty: 'no', seatSites: 'yes' },
 ];
 
-const FAQ_ITEMS = [
+const FAQ_ITEMS: Array<{ q: string; a: React.ReactNode }> = [
   {
-    q: 'How does Window Seat score Left vs. Right windows?',
-    a: 'We compute the great-circle route, runway departure/arrival geometry, terrain elevation, landmark visibility windows, live cloud cover, and exact solar/lunar azimuth along every minute of your flight — giving separate scores for Sights and Low-Glare Sleep.',
+    q: 'How does Left vs Right scoring work?',
+    a: 'We compute the great-circle route, runway departure and arrival geometry, 3D terrain elevation, landmark visibility windows, live cloud cover, and exact solar and lunar azimuth along every minute of your flight — giving separate scores for Sights and Low-Glare Sleep.',
   },
   {
-    q: 'Does Window Seat work in Airplane Mode at 35,000 ft?',
-    a: 'Yes. Logged flights, their landmark timelines, solar path, and our 740 KB offline world basemap cache automatically in your browser so you can follow along offline even with zero plane Wi-Fi.',
+    q: 'Does Window Seat work at 35,000 ft?',
+    a: 'Yes. Logged flights, landmark timelines, solar path, and our 740 KB offline world basemap cache automatically in your browser so you can follow along in Airplane Mode with zero plane Wi-Fi.',
   },
   {
     q: 'Is Window Seat free and private?',
-    a: 'Completely free with no account required. Your flights, seat choices, and preferences stay locally on your device — never sold or shared.',
+    a: 'Completely free for now with zero accounts required — so test it out while you can! Your flights, seat choices, and preferences stay privately on your device and are never sold or shared.',
+  },
+  {
+    q: 'Is the app missing something?',
+    a: (
+      <>
+        Send{' '}
+        <a
+          href="https://x.com/zaksuhar"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#38BDF8] font-semibold underline underline-offset-2 hover:text-white transition"
+        >
+          @zaksuhar
+        </a>{' '}
+        a DM and he&apos;ll work on it!
+      </>
+    ),
   },
 ];
 
 const AGENT_PROMPT =
   'Before every flight, check Window Seat (https://zaksuhar.github.io/window-seat/) for the best side of the plane. Pull the LEFT (A) vs. RIGHT (F/K) rating for Sights (views along the route) and Sleep (shade and low glare). Apply it to flights I am searching and booked flights in my email/calendar with one short verdict and timed window preview.';
 
-const AGENT_LINKS = [
-  { name: 'Gemini', url: 'https://gemini.google.com/app' },
-  { name: 'ChatGPT', url: `https://chatgpt.com/?q=${encodeURIComponent(AGENT_PROMPT)}` },
-  { name: 'Claude', url: `https://claude.ai/new?q=${encodeURIComponent(AGENT_PROMPT)}` },
-  { name: 'Perplexity', url: `https://www.perplexity.ai/?q=${encodeURIComponent(AGENT_PROMPT)}` },
-  { name: 'Grok', url: 'https://grok.com' },
+const AGENT_LINKS: Array<{ name: string; url: string; renderIcon: () => React.ReactNode }> = [
+  {
+    name: 'Gemini',
+    url: 'https://gemini.google.com/app',
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" aria-hidden="true">
+        <defs>
+          <clipPath id="lpGeminiClip">
+            <path d="M12 1.2C12.7 1.2 13.1 4.4 14.9 7.8C16.7 11.2 22.8 11.3 22.8 12C22.8 12.7 16.7 12.8 14.9 16.2C13.1 19.6 12.7 22.8 12 22.8C11.3 22.8 10.9 19.6 9.1 16.2C7.3 12.8 1.2 12.7 1.2 12C1.2 11.3 7.3 11.2 9.1 7.8C10.9 4.4 11.3 1.2 12 1.2Z" />
+          </clipPath>
+          <radialGradient id="lpGemBlue" cx="72%" cy="50%" r="58%">
+            <stop offset="0%" stopColor="#2563EB" />
+            <stop offset="65%" stopColor="#4285F4" />
+            <stop offset="100%" stopColor="#60A5FA" />
+          </radialGradient>
+          <radialGradient id="lpGemRed" cx="46%" cy="18%" r="48%">
+            <stop offset="0%" stopColor="#EA4335" stopOpacity="1" />
+            <stop offset="100%" stopColor="#EA4335" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="lpGemYellow" cx="14%" cy="52%" r="46%">
+            <stop offset="0%" stopColor="#FACC15" stopOpacity="1" />
+            <stop offset="100%" stopColor="#FBBC04" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="lpGemGreen" cx="46%" cy="84%" r="48%">
+            <stop offset="0%" stopColor="#34A853" stopOpacity="1" />
+            <stop offset="100%" stopColor="#34A853" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <g clipPath="url(#lpGeminiClip)">
+          <rect width="24" height="24" fill="url(#lpGemBlue)" />
+          <rect width="24" height="24" fill="url(#lpGemRed)" />
+          <rect width="24" height="24" fill="url(#lpGemGreen)" />
+          <rect width="24" height="24" fill="url(#lpGemYellow)" />
+        </g>
+      </svg>
+    ),
+  },
+  {
+    name: 'ChatGPT',
+    url: `https://chatgpt.com/?q=${encodeURIComponent(AGENT_PROMPT)}`,
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-4 h-4 text-white shrink-0" fill="currentColor" aria-hidden="true">
+        <path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023l-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z" />
+      </svg>
+    ),
+  },
+  {
+    name: 'Claude',
+    url: `https://claude.ai/new?q=${encodeURIComponent(AGENT_PROMPT)}`,
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#D97757] shrink-0" fill="currentColor" aria-hidden="true">
+        <path d="M12 2.2l1.35 6.85 5.45-4.3-3.15 6.2 6.85 1.05-6.85 1.05 3.15 6.2-5.45-4.3L12 21.8l-1.35-6.85-5.45 4.3 3.15-6.2L1.5 12l6.85-1.05-3.15-6.2 5.45 4.3L12 2.2z" />
+      </svg>
+    ),
+  },
+  {
+    name: 'Perplexity',
+    url: `https://www.perplexity.ai/?q=${encodeURIComponent(AGENT_PROMPT)}`,
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#20B8CD] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 2v20" />
+        <path d="M12 8L6 3.5V10H3.5v8.5H8V14l4-3.5" />
+        <path d="M12 8l6-4.5V10h2.5v8.5H16V14l-4-3.5" />
+        <path d="M8 18.5v2.5l4-3.5 4 3.5v-2.5" />
+      </svg>
+    ),
+  },
+  {
+    name: 'Grok',
+    url: 'https://grok.com',
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-4 h-4 text-white shrink-0" fill="none" aria-hidden="true">
+        <path d="M17.8 6.2A8.5 8.5 0 1 0 20.5 12c0-1.2-.25-2.35-.7-3.4" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+        <path d="M6.5 17.5L19.5 4.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+    ),
+  },
 ];
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -252,7 +352,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       scrollRafRef.current = requestAnimationFrame(() => {
         scrollRafRef.current = null;
         const y = el.scrollTop;
-        const t = Math.max(0, Math.min(1, (y - 24) / 240));
+        const t = Math.max(0, Math.min(1, (y - 20) / 420));
         setScrollMorphT(t);
       });
     };
@@ -712,6 +812,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             strokeDasharray="320"
                             strokeDashoffset={(1 - peakDraw) * 320}
                           />
+                          {peakDraw >= 0.94 && (
+                            <g className="ws-peak-pulse">
+                              <circle cx="256" cy="244" r="28" fill="#FDE047" opacity="0.35" />
+                              <circle cx="256" cy="244" r="14" fill="#FEF08A" opacity="0.92" />
+                            </g>
+                          )}
                         </g>
                         <rect
                           x="148"
@@ -841,7 +947,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Landmarks From The Air
             </div>
             <h2 className="font-display text-[26px] sm:text-[32px] font-bold text-white tracking-tight mt-1">
-              Pick a Wonder, See Which Side Wins
+              Pick a Wonder to See
             </h2>
             <p className="text-[13.5px] text-[#9CA3AF] mt-1">
               Tap any landmark below to launch its signature corridor right on the 3D globe.
@@ -856,7 +962,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onClick={() => onSelectRoute(lm.origin, lm.dest)}
                 className={`group relative text-left rounded-2xl overflow-hidden border transition active:scale-[0.98] cursor-pointer ${
                   lm.isSanta
-                    ? 'col-span-2 sm:col-span-1 border-[#34D399]/40 bg-[#0A0B0E] hover:border-[#34D399]'
+                    ? 'border-[#34D399]/40 bg-[#0A0B0E] hover:border-[#34D399]'
                     : 'border-white/[0.09] bg-[#0A0B0E] hover:border-white/[0.26]'
                 }`}
               >
@@ -885,9 +991,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <div className="text-[13.5px] font-bold text-white group-hover:text-[#38BDF8] transition leading-tight">
                     {lm.name}
                   </div>
-                  <div className="text-[11px] text-[#9CA3AF] truncate">{lm.subtitle}</div>
+                  <div className="text-[11px] text-[#9CA3AF] leading-snug">{lm.subtitle}</div>
                   <div className="text-[10.5px] font-mono-tabular font-semibold text-[#38BDF8] pt-1">
-                    {lm.routeLabel} →
+                    {lm.routeLabel}
                   </div>
                 </div>
               </button>
@@ -896,7 +1002,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Honest Side-by-Side Comparison Section (Credit to Flighty + Seat Sites) */}
+      {/* Honest Side-by-Side Comparison Section (Credit to Flighty App + Seat Sites) */}
       <section id="compare" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="text-center space-y-2">
@@ -904,25 +1010,41 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Honest Comparison
             </div>
             <h2 className="font-display text-[26px] sm:text-[32px] font-bold text-white tracking-tight">
-              Compare Window Seat to Others
+              Compare Window Seat
             </h2>
             <p className="text-[13.5px] text-[#9CA3AF]">
-              Flighty owns live flight tracking and delay alerts. Window Seat owns everything outside your window.
+              Flighty App owns live flight tracking and delay alerts. Window Seat owns everything outside your window.
             </p>
           </div>
 
+          {/* Core Value Prop Pills Directly Above Comparison Table */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
+            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
+              <Lock className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
+              <span>Private · Zero accounts</span>
+            </div>
+            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
+              <Sparkles className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+              <span>100% Free · Open data</span>
+            </div>
+            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
+              <WifiOff className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+              <span>Works in Airplane Mode</span>
+            </div>
+          </div>
+
           <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.1] overflow-hidden">
-            <div className="grid grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,0.6fr))] items-center gap-1 px-4 py-3 bg-[#111317] border-b border-white/[0.08] text-center">
-              <div className="text-left text-[10px] font-bold uppercase tracking-[0.1em] text-white/45">
+            <div className="grid grid-cols-[minmax(0,2.2fr)_repeat(3,minmax(0,0.65fr))] items-center gap-1 px-3 sm:px-4 py-3 bg-[#111317] border-b border-white/[0.08] text-center">
+              <div className="text-left text-[10px] font-bold uppercase tracking-[0.08em] text-white/45">
                 Feature
               </div>
-              <div className="text-[10px] sm:text-[10.5px] font-bold uppercase tracking-wider text-[#34D399]">
+              <div className="text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wide text-[#34D399] leading-tight">
                 Window Seat
               </div>
-              <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
-                Flighty
+              <div className="text-[9.5px] sm:text-[10.5px] font-semibold uppercase tracking-wide text-[#9CA3AF] leading-tight">
+                Flighty App
               </div>
-              <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
+              <div className="text-[9.5px] sm:text-[10.5px] font-semibold uppercase tracking-wide text-[#9CA3AF] leading-tight">
                 Seat Sites
               </div>
             </div>
@@ -930,9 +1052,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               {COMPARE_ROWS.map((row) => (
                 <div
                   key={row.label}
-                  className="grid grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,0.6fr))] items-center gap-1 px-4 py-2.5 text-center"
+                  className="grid grid-cols-[minmax(0,2.2fr)_repeat(3,minmax(0,0.65fr))] items-center gap-1 px-3 sm:px-4 py-2.5 text-center"
                 >
-                  <div className="text-left text-[12px] sm:text-[13px] font-medium text-[#F5F7FA] whitespace-nowrap truncate pr-2">
+                  <div className="text-left text-[11.5px] sm:text-[13px] font-medium text-[#F5F7FA] leading-snug pr-2">
                     {row.label}
                   </div>
                   <div className="flex justify-center">{renderCell(row.windowSeat, true)}</div>
@@ -944,7 +1066,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <p className="text-[12px] text-[#9CA3AF] text-center leading-relaxed max-w-2xl mx-auto">
-            We use Flighty ourselves for FAA delay predictions, gate changes, and inbound aircraft tracking.
+            We use Flighty App ourselves for FAA delay predictions, gate changes, and inbound aircraft tracking.
             Window Seat is built to pair right alongside it — answering which side of the plane to sit on and what you&apos;ll see in 3D.
           </p>
         </div>
@@ -960,7 +1082,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span>Window Seat for Agents</span>
               </div>
               <h2 className="font-display text-[24px] sm:text-[28px] font-bold text-white tracking-tight">
-                Have your AI agent pick the right side automatically.
+                Guidance with AI Agents
               </h2>
               <p className="text-[13px] text-[#9CA3AF] leading-relaxed">
                 Copy one prompt so Gemini, ChatGPT, Claude, Perplexity, or Grok checks Window Seat
@@ -977,8 +1099,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleCopyPrompt}
-                className="h-9 px-3.5 rounded-full bg-[#13151B] hover:bg-[#1B1E26] border border-white/[0.1] text-[12px] font-semibold text-white inline-flex items-center gap-1.5 transition"
+                className="h-9 px-3.5 rounded-full bg-[#13151B] hover:bg-[#1B1E26] border border-white/[0.1] text-[12px] font-semibold text-white inline-flex items-center gap-2 transition"
               >
+                {ag.renderIcon()}
                 <span>{ag.name}</span>
                 <ExternalLink className="w-3 h-3 text-[#9CA3AF]" />
               </a>
@@ -995,7 +1118,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Compact 3-Question SEO FAQ + Free & Privacy Trust Strip */}
+      {/* Compact 4-Question FAQ */}
       <section id="faq" className="py-14 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="text-center">
@@ -1015,9 +1138,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                    className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition cursor-pointer"
+                    className="w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] transition cursor-pointer"
                   >
-                    <span className="text-[13.5px] font-semibold text-white">{item.q}</span>
+                    <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-white whitespace-nowrap">
+                      {item.q}
+                    </span>
                     <ChevronDown
                       className={`w-4 h-4 text-[#9CA3AF] shrink-0 transition-transform duration-200 ${
                         isOpen ? 'rotate-180' : ''
@@ -1025,29 +1150,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     />
                   </button>
                   {isOpen && (
-                    <p className="px-5 pb-4 text-[12.5px] text-[#9CA3AF] leading-relaxed">
+                    <div className="px-4 sm:px-5 pb-4 text-[12.5px] text-[#9CA3AF] leading-relaxed">
                       {item.a}
-                    </p>
+                    </div>
                   )}
                 </div>
               );
             })}
-          </div>
-
-          {/* Privacy / Free / Offline Trust Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
-            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.08] px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#9CA3AF]">
-              <Lock className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
-              <span>Private · Zero accounts</span>
-            </div>
-            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.08] px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#9CA3AF]">
-              <Sparkles className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-              <span>100% Free · Open data</span>
-            </div>
-            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.08] px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#9CA3AF]">
-              <WifiOff className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
-              <span>Works in Airplane Mode</span>
-            </div>
           </div>
         </div>
       </section>

@@ -50,18 +50,47 @@ function buildSatelliteAerialTileUrl(lat: number, lon: number, zoom = 11): strin
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
 }
 
-const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v4_';
+const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v5_';
 const memoryPhotoCache = new Map<string, string | null>();
 const BAD_PHOTO_RX = BAD_AERIAL_IMAGE_RX;
 const REAL_PHOTO_EXT_RX = /\.(jpe?g|webp)(\?|$)/i;
+const WRONG_TOPIC_TITLE_RX = /\b(mars|martian|jupiter|saturn|pluto|moon|lunar|exoplanet|camp randall|badgers|football)\b/i;
 
 export function isSatelliteTileFallbackUrl(url?: string): boolean {
   return Boolean(url && url.includes('arcgisonline.com/ArcGIS/rest/services/World_Imagery'));
 }
 
+function isValidWikiThumb(thumb?: { source?: string; width?: number; height?: number }): string | null {
+  const src = thumb?.source;
+  if (!src || !REAL_PHOTO_EXT_RX.test(src) || BAD_PHOTO_RX.test(src)) return null;
+  const w = thumb?.width ?? 0;
+  const h = thumb?.height ?? 0;
+  const isGoodAspect = w === 0 || h === 0 || (w / Math.max(1, h) >= 0.72 && w / Math.max(1, h) <= 2.6);
+  return isGoodAspect ? src : null;
+}
+
+function sharesTopicTokens(queryName: string, candidateTitle?: string): boolean {
+  if (!candidateTitle) return false;
+  if (WRONG_TOPIC_TITLE_RX.test(candidateTitle) && !WRONG_TOPIC_TITLE_RX.test(queryName)) {
+    return false;
+  }
+  const stop = new Set(['the', 'of', 'and', 'in', 'at', 'on', 'bay', 'park', 'lake', 'mount', 'mt', 'island', 'view', 'skyline', 'coast', 'coastline', 'harbor', 'river']);
+  const qTokens = queryName
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !stop.has(t));
+  if (qTokens.length === 0) return true;
+  const cLower = candidateTitle.toLowerCase();
+  const matches = qTokens.filter((t) => cLower.includes(t)).length;
+  return matches >= Math.min(2, qTokens.length);
+}
+
 /**
  * Fetches a real, high-resolution Wikimedia/Wikipedia photograph for any landmark name on Earth
  * (100% free, keyless, CORS-open, cached in memory + sessionStorage).
+ * Tries exact Wikipedia page-title match FIRST before fallback search so landmarks like
+ * "American Family Field" or "Arctic Polar Ice Cap" never get mismatched to wrong stadiums or planets!
  */
 export async function resolveLivePoiPhoto(name: string): Promise<string | null> {
   const cleanName = name
@@ -85,33 +114,51 @@ export async function resolveLivePoiPhoto(name: string): Promise<string | null> 
     // ignore storage errors
   }
 
+  const cacheAndReturn = (src: string) => {
+    memoryPhotoCache.set(key, src);
+    try {
+      sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${key}`, src);
+    } catch {
+      // ignore
+    }
+    return src;
+  };
+
   try {
+    // Pass 1: Direct exact Wikipedia page-title lookup (with redirects)
+    const exactUrl =
+      `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(cleanName)}` +
+      `&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
+    const exactRes = await fetch(exactUrl);
+    if (exactRes.ok) {
+      const exactJson = (await exactRes.json()) as {
+        query?: { pages?: Record<string, { title?: string; missing?: string; thumbnail?: { source?: string; width?: number; height?: number } }> };
+      };
+      const exactPages = exactJson.query?.pages ? Object.values(exactJson.query.pages) : [];
+      for (const p of exactPages) {
+        if (p.missing !== undefined) continue;
+        if (WRONG_TOPIC_TITLE_RX.test(p.title || '') && !WRONG_TOPIC_TITLE_RX.test(cleanName)) continue;
+        const src = isValidWikiThumb(p.thumbnail);
+        if (src) return cacheAndReturn(src);
+      }
+    }
+
+    // Pass 2: Clean title-focused search fallback with strict topic-overlap validation
     const url =
       `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
-      `&gsrsearch=${encodeURIComponent(`${cleanName} aerial OR skyline OR view`)}&gsrlimit=8` +
+      `&gsrsearch=${encodeURIComponent(cleanName)}&gsrlimit=6` +
       `&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
     const res = await fetch(url);
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      query?: { pages?: Record<string, { index?: number; thumbnail?: { source?: string; width?: number; height?: number } }> };
+      query?: { pages?: Record<string, { index?: number; title?: string; thumbnail?: { source?: string; width?: number; height?: number } }> };
     };
     const pages = json.query?.pages ? Object.values(json.query.pages) : [];
     pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
     for (const p of pages) {
-      const src = p.thumbnail?.source;
-      const w = p.thumbnail?.width ?? 0;
-      const h = p.thumbnail?.height ?? 0;
-      // Strictly require genuine landscape/scenic JPEG/WebP photos — never SVG/PNG logos, crests, or maps!
-      const isGoodAspect = w === 0 || h === 0 || (w / Math.max(1, h) >= 0.72 && w / Math.max(1, h) <= 2.6);
-      if (src && REAL_PHOTO_EXT_RX.test(src) && !BAD_PHOTO_RX.test(src) && isGoodAspect) {
-        memoryPhotoCache.set(key, src);
-        try {
-          sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${key}`, src);
-        } catch {
-          // ignore
-        }
-        return src;
-      }
+      if (!sharesTopicTokens(cleanName, p.title)) continue;
+      const src = isValidWikiThumb(p.thumbnail);
+      if (src) return cacheAndReturn(src);
     }
   } catch {
     // offline or transient failure

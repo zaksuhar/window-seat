@@ -181,6 +181,28 @@
   animation: ws-rating-illuminate 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Golden summit illumination pulse when the Hero Window Seat mountain logo finishes drawing */
+@keyframes ws-peak-glow {
+  0% {
+    opacity: 0.25;
+    transform: scale(0.75);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+}
+
+.ws-peak-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ws-peak-glow 1600ms cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }

@@ -142,8 +142,13 @@ function formatEtaHoursMin(totalMinutes: number): string {
 
 // Position the plane JUST BEFORE a landmark so you see it coming into view out the window (never already past it!)
 function getLeadProgressForPoi(poiProgressPct: number): number {
-  const leadOffset = poiProgressPct <= 8 ? 1.5 : 3.5;
-  return Math.max(0.5, Number((poiProgressPct - leadOffset).toFixed(1)));
+  const leadOffset =
+    poiProgressPct <= 5
+      ? Math.min(1.4, poiProgressPct * 0.65)
+      : poiProgressPct <= 14
+      ? 2.2
+      : 3.2;
+  return Math.max(0.4, Number((poiProgressPct - leadOffset).toFixed(1)));
 }
 
 function pickUpcomingFlight(list: FlightRecord[]): FlightRecord | null {
@@ -276,6 +281,8 @@ export default function App() {
   const zoomSpeedFactorRef = useRef<number>(1);
   const manualPoiLockUntilRef = useRef<number>(0);
   const userManualCamRef = useRef<boolean>(false);
+  const [autoCamEnabled, setAutoCamEnabled] = useState<boolean>(true);
+  const liveAutoStartedIdsRef = useRef<Set<string>>(new Set());
   const selectedPoiIdRef = useRef<string | null>(null);
   selectedPoiIdRef.current = selectedPoiId;
   const isSimulatingRef = useRef<boolean>(false);
@@ -605,17 +612,19 @@ export default function App() {
       }
     };
 
-    const applyLiveProgressIfFree = (nextPct: number, justTookOff: boolean, altFt: number, gsMph: number) => {
+    const applyLiveProgressIfFree = (nextPct: number, shouldForceLock: boolean, altFt: number, gsMph: number) => {
       const isManuallyInspecting =
         Date.now() < manualPoiLockUntilRef.current ||
         (selectedPoiIdRef.current !== null && !isSimulatingRef.current);
 
-      if (!isManuallyInspecting || justTookOff) {
+      if (!isManuallyInspecting || shouldForceLock) {
         isManualPlayRef.current = false;
         setFlightProgressPct(nextPct);
         setIsSimulating(true);
         setFollowPlane(true);
-        if (justTookOff) {
+        if (shouldForceLock) {
+          userManualCamRef.current = false;
+          setAutoCamEnabled(true);
           const cam: Camera3DMode = flightSnapshot.seat?.confirmedBeforeTakeoff
             ? flightSnapshot.seat.side
             : 'CHASE';
@@ -697,9 +706,11 @@ export default function App() {
             persistLiveTrack(currentTrack);
             setLiveTrackByFlight((prev) => ({ ...prev, [flightSnapshot.id]: currentTrack }));
             if (nextPhase === 'AIRBORNE' || nextPhase === 'CRUISE' || nextPhase === 'DESCENT') {
+              const firstAirborneLock = !liveAutoStartedIdsRef.current.has(flightSnapshot.id);
+              if (firstAirborneLock) liveAutoStartedIdsRef.current.add(flightSnapshot.id);
               applyLiveProgressIfFree(
                 gpsPct,
-                justTookOff,
+                justTookOff || firstAirborneLock,
                 point.altitudeFt,
                 Math.round(point.groundSpeedKt * 1.15078)
               );
@@ -719,7 +730,7 @@ export default function App() {
     const shouldPollAdsb =
       !effectivelyOffline &&
       hasRealFlightNumber(flightSnapshot) &&
-      (computeDaysUntil(flightSnapshot) <= 0 || flightSnapshot.status === 'In Flight');
+      (computeDaysUntil(flightSnapshot) <= 1 || flightSnapshot.status === 'In Flight');
 
     const scheduleNextPoll = () => {
       if (cancelled || !shouldPollAdsb || document.hidden) return;
@@ -761,7 +772,7 @@ export default function App() {
         const nextPhase = evaluateFlightPhaseTransition(prevPhase, fix, flightSnapshot);
         const justTookOff =
           (prevPhase === 'SCHEDULED' || prevPhase === 'TAXI' || prevPhase === 'TAKEOFF_ROLL') &&
-          (nextPhase === 'AIRBORNE' || nextPhase === 'CRUISE');
+          (nextPhase === 'AIRBORNE' || nextPhase === 'CRUISE' || nextPhase === 'DESCENT');
         logTransition(prevPhase, nextPhase, `${fix.provider} ${fix.callsign} ${fix.altitudeFt}ft ${fix.groundSpeedKt}kt`);
 
         const { progressPct: adsbPct } = projectPositionOntoFlight(flightSnapshot, fix.lat, fix.lon);
@@ -826,19 +837,27 @@ export default function App() {
         setLiveTrackByFlight((prev) => ({ ...prev, [flightSnapshot.id]: currentTrack }));
 
         if (isAirbornePhase) {
+          const firstAirborneLock = !liveAutoStartedIdsRef.current.has(flightSnapshot.id);
+          if (firstAirborneLock) liveAutoStartedIdsRef.current.add(flightSnapshot.id);
           applyLiveProgressIfFree(
             adsbPct,
-            justTookOff,
+            justTookOff || firstAirborneLock,
             fix.altitudeFt,
             Math.round(fix.groundSpeedKt * 1.15078)
           );
-          if (justTookOff) {
+          if (justTookOff || firstAirborneLock) {
             setScenicToast({
               id: `live-takeoff-${flightSnapshot.id}`,
-              title: `${getFlightCompactTitle(flightSnapshot)} · Takeoff Detected`,
+              title: `${getFlightCompactTitle(flightSnapshot)} · ${
+                justTookOff && prevPhase !== 'SCHEDULED' ? 'Takeoff Detected' : 'Live Flight Synced'
+              }`,
               subtitle: `Auto-started live tracking via ${fix.provider} (${fix.callsign}) at ${fix.altitudeFt.toLocaleString()} ft.`,
               side: 'BOTH',
             });
+          }
+        } else if (nextPhase === 'TAXI' || nextPhase === 'TAKEOFF_ROLL') {
+          if (!isManualPlayRef.current) {
+            setFlightProgressPct(0);
           }
         }
       } catch {
@@ -1224,6 +1243,7 @@ export default function App() {
     isManualPlayRef.current = true;
     manualPoiLockUntilRef.current = 0;
     userManualCamRef.current = false;
+    setAutoCamEnabled(true);
     setIsAutoPoiPan(false);
     setHasPannedAway(false);
     setSelectedAirport(null);
@@ -1778,6 +1798,7 @@ export default function App() {
     if (!activeFlight) return;
     manualPoiLockUntilRef.current = 0;
     userManualCamRef.current = false;
+    setAutoCamEnabled(true);
     setIsAutoPoiPan(false);
     if (autoTourTimerRef.current) {
       window.clearTimeout(autoTourTimerRef.current);
@@ -2186,6 +2207,7 @@ export default function App() {
                     setSelectedExplorePoi(null);
                     setSelectedAirport(null);
                     userManualCamRef.current = Boolean(side);
+                    setAutoCamEnabled(!side);
                     setWindowViewSide(side);
                     setFollowPlane(Boolean(side));
                     if (side && !isWideScreen && dockDetent !== 'pill') {
@@ -2270,6 +2292,7 @@ export default function App() {
             }
             manualPoiLockUntilRef.current = 0;
             userManualCamRef.current = false;
+            setAutoCamEnabled(true);
             setSelectedPoiId(null);
             setHasPannedAway(false);
             if (activeFlight) {
@@ -2422,28 +2445,45 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const order: Array<Exclude<Camera3DMode, null>> = [
-                        'CHASE',
-                        'RIGHT',
-                        'LEFT',
-                      ];
-                      const current = windowViewSide ?? activeLookMode;
-                      const nextIdx = (order.indexOf(current) + 1) % order.length;
-                      const nextMode = order[nextIdx];
+                      const isCurrentlyAuto = autoCamEnabled && activeLookMode === 'CHASE';
+                      const nextMode: 'AUTO' | 'CHASE' | 'RIGHT' | 'LEFT' = isCurrentlyAuto
+                        ? 'CHASE'
+                        : activeLookMode === 'CHASE'
+                        ? 'RIGHT'
+                        : activeLookMode === 'RIGHT'
+                        ? 'LEFT'
+                        : 'AUTO';
                       setSelectedPoiId(null);
                       setSelectedExplorePoi(null);
                       setSelectedAirport(null);
                       setIsAutoPoiPan(false);
-                      userManualCamRef.current = true;
-                      setWindowViewSide(nextMode);
+                      if (nextMode === 'AUTO') {
+                        userManualCamRef.current = false;
+                        setAutoCamEnabled(true);
+                        setWindowViewSide('CHASE');
+                      } else {
+                        userManualCamRef.current = true;
+                        setAutoCamEnabled(false);
+                        setWindowViewSide(nextMode);
+                      }
                       setFollowPlane(true);
                     }}
-                    title="Tap eye to switch between Chase, Right & Left"
+                    title="Tap eye to switch between Auto, Chase, Right & Left"
                     className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full hover:bg-white/[0.12] active:scale-95 transition cursor-pointer"
                   >
-                    <Eye className="w-3.5 h-3.5 text-white/95 shrink-0" />
+                    <Eye
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        autoCamEnabled && activeLookMode === 'CHASE'
+                          ? 'text-[#34D399]'
+                          : 'text-white/95'
+                      }`}
+                    />
                     <span className="text-[10.5px] font-semibold text-white/90 uppercase tracking-wider">
-                      {activeLookMode === 'CHASE'
+                      {autoCamEnabled && activeLookMode === 'CHASE'
+                        ? isAutoPoiPan
+                          ? 'Auto · 3D'
+                          : 'Auto'
+                        : activeLookMode === 'CHASE'
                         ? 'Chase'
                         : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
                     </span>

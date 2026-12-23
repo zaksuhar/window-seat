@@ -61,18 +61,137 @@ export function slerpGreatCirclePoint(
 }
 
 /**
+ * Primary commercial runway centerline true headings (degrees) for major hubs so
+ * takeoff climb-out and final approach align naturally down the actual runway axis
+ * instead of cutting perpendicularly across terminals.
+ */
+const PRIMARY_RUNWAY_HEADINGS: Record<string, number> = {
+  JFK: 314,
+  LGA: 44,
+  EWR: 207,
+  ORD: 273,
+  MKE: 192,
+  SFO: 284,
+  LAX: 249,
+  SEA: 164,
+  DEN: 353,
+  LAS: 259,
+  MIA: 270,
+  BOS: 220,
+  HNL: 80,
+  OGG: 23,
+  KOA: 174,
+  ITO: 80,
+  LIH: 350,
+  YVR: 264,
+  YYZ: 237,
+  ANC: 330,
+  LHR: 271,
+  CDG: 266,
+  AMS: 183,
+  FRA: 249,
+  DUB: 278,
+  ZRH: 275,
+  GVA: 224,
+  MXP: 348,
+  VCE: 43,
+  KEF: 196,
+  BOO: 72,
+  SVJ: 12,
+  HND: 337,
+  NRT: 336,
+  ICN: 330,
+  SIN: 23,
+  SYD: 162,
+  AKL: 231,
+  ZQN: 230,
+  SCL: 175,
+  FTE: 251,
+};
+
+function destinationPointNm(
+  origin: [number, number],
+  bearingDeg: number,
+  distanceNm: number
+): [number, number] {
+  const angular = distanceNm / 3440.065;
+  const lat1 = origin[1] * DEG;
+  const lon1 = origin[0] * DEG;
+  const brng = bearingDeg * DEG;
+  const sinLat1 = Math.sin(lat1);
+  const cosLat1 = Math.cos(lat1);
+  const sinAng = Math.sin(angular);
+  const cosAng = Math.cos(angular);
+  const lat2 = Math.asin(sinLat1 * cosAng + cosLat1 * sinAng * Math.cos(brng));
+  const lon2 =
+    lon1 + Math.atan2(Math.sin(brng) * sinAng * cosLat1, cosAng - sinLat1 * Math.sin(lat2));
+  return [normalizeLon(lon2 * RAD), Math.max(-89.5, Math.min(89.5, lat2 * RAD))];
+}
+
+function alignRunwayHeading(runwayHdg: number, desiredCourseDeg: number): number {
+  const recip = (runwayHdg + 180) % 360;
+  return Math.abs(shortestAngleDiff(runwayHdg, desiredCourseDeg)) <=
+    Math.abs(shortestAngleDiff(recip, desiredCourseDeg))
+    ? runwayHdg
+    : recip;
+}
+
+/**
  * Builds a dense, uniformly arc-length-spaced spherical great-circle flight track.
- * Guarantees true great-circle curvature on the 3D globe, physically uniform aircraft speed
+ * Aligns takeoff & final approach onto real runway centerlines for commercial airports,
+ * guarantees true great-circle curvature on the 3D globe, physically uniform aircraft speed
  * along the scrubber, and zero segment-clipping gaps when zoomed in.
  */
 export function buildFlightTrackCoords(flight: FlightRecord): Array<[number, number]> {
-  const rawPts: Array<[number, number]> =
-    flight.waypoints && flight.waypoints.length >= 2
-      ? flight.waypoints.map((w) => [w.lon, w.lat])
-      : [
-          [flight.origin.lon, flight.origin.lat],
-          [flight.destination.lon, flight.destination.lat],
-        ];
+  const originPt: [number, number] = [flight.origin.lon, flight.origin.lat];
+  const destPt: [number, number] = [flight.destination.lon, flight.destination.lat];
+  let rawPts: Array<[number, number]>;
+
+  if (flight.waypoints && flight.waypoints.length >= 2) {
+    rawPts = flight.waypoints.map((w) => [w.lon, w.lat]);
+  } else {
+    const routeDistNm = angularDistRad(originPt, destPt) * 3440.065;
+    const depRwy = PRIMARY_RUNWAY_HEADINGS[flight.origin.iata.toUpperCase()];
+    const arrRwy = PRIMARY_RUNWAY_HEADINGS[flight.destination.iata.toUpperCase()];
+
+    if (routeDistNm >= 28 && (depRwy !== undefined || arrRwy !== undefined)) {
+      const courseOut = computeBearingDeg(originPt, destPt);
+      const nearDest = slerpGreatCirclePoint(originPt, destPt, 0.92);
+      const courseIn = computeBearingDeg(nearDest, destPt);
+      const pts: Array<[number, number]> = [originPt];
+
+      if (depRwy !== undefined) {
+        const takeoffHdg = alignRunwayHeading(depRwy, courseOut);
+        const legNm = Math.min(4.2, Math.max(1.8, routeDistNm * 0.035));
+        // Straight off the runway threshold, then smooth initial climb turn
+        pts.push(destinationPointNm(originPt, takeoffHdg, legNm * 0.55));
+        pts.push(destinationPointNm(originPt, takeoffHdg, legNm));
+      }
+
+      // Preserve straight high-altitude great-circle cruise spine between climb & descent
+      if (routeDistNm >= 60) {
+        pts.push(slerpGreatCirclePoint(originPt, destPt, 0.25));
+        pts.push(slerpGreatCirclePoint(originPt, destPt, 0.5));
+        pts.push(slerpGreatCirclePoint(originPt, destPt, 0.75));
+      } else {
+        pts.push(slerpGreatCirclePoint(originPt, destPt, 0.5));
+      }
+
+      if (arrRwy !== undefined) {
+        const landingHdg = alignRunwayHeading(arrRwy, courseIn);
+        const approachFromBearing = (landingHdg + 180) % 360;
+        const finalNm = Math.min(5.0, Math.max(2.0, routeDistNm * 0.04));
+        // Final approach fix straight out from runway threshold -> smooth touchdown on centerline
+        pts.push(destinationPointNm(destPt, approachFromBearing, finalNm));
+        pts.push(destinationPointNm(destPt, approachFromBearing, finalNm * 0.45));
+      }
+
+      pts.push(destPt);
+      rawPts = pts;
+    } else {
+      rawPts = [originPt, destPt];
+    }
+  }
 
   if (rawPts.length < 2) return rawPts;
 

@@ -164,14 +164,23 @@ function buildHybridStyle(
         tileSize: 256,
         maxzoom: 8,
       },
+      'satellite-base': {
+        type: 'raster',
+        tiles: [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        ],
+        // Low-zoom global fallback (z0-z8) guarantees remote Arctic & open-ocean views NEVER show "Map data not yet available"
+        tileSize: 256,
+        maxzoom: 8,
+      },
       'satellite-raster': {
         type: 'raster',
         tiles: [
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
-        // Standard 256px tiles with high-res maxzoom 17 so close-up 3D Google Earth POI zooms stay razor-sharp
+        // Standard 256px tiles with high-res maxzoom 16 so close-up 3D Google Earth POI zooms stay razor-sharp
         tileSize: 256,
-        maxzoom: 17,
+        maxzoom: 16,
       },
       'openfreemap-vector': {
         type: 'vector',
@@ -382,6 +391,21 @@ function buildHybridStyle(
           'text-color': '#94A3B8',
           'text-halo-color': 'rgba(8, 13, 22, 0.94)',
           'text-halo-width': 1.3,
+        },
+      },
+      {
+        id: 'satellite-base-layer',
+        type: 'raster',
+        source: 'satellite-base',
+        layout: {
+          visibility: initialSatellite ? 'visible' : 'none',
+        },
+        paint: {
+          'raster-opacity': 1,
+          'raster-contrast': 0.1,
+          'raster-saturation': 0.18,
+          'raster-brightness-min': 0.03,
+          'raster-resampling': 'linear',
         },
       },
       {
@@ -1052,43 +1076,110 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return cosC > Math.cos(maxDeg * DEG);
     };
 
+    // Project [lon, lat] onto a smooth MSL-level plane when 3D DEM terrain is active so high-altitude
+    // cruise flight paths soar STRAIGHT above mountains instead of zig-zagging up and down Alpine peaks!
+    const projectCruisePoint = (
+      map: MapLibreMap,
+      lon: number,
+      lat: number,
+      curZoom: number,
+      pitchDeg: number
+    ): { x: number; y: number } => {
+      const pt = map.project([lon, lat]);
+      if (
+        terrainActiveRef.current &&
+        pitchDeg > 6 &&
+        curZoom >= 6 &&
+        Number.isFinite(pt.y)
+      ) {
+        try {
+          const queryEl = (
+            map as unknown as {
+              queryTerrainElevation?: (ll: [number, number]) => number | null;
+            }
+          ).queryTerrainElevation;
+          const groundM = queryEl ? Math.max(0, queryEl.call(map, [lon, lat]) ?? 0) : 0;
+          if (groundM > 5) {
+            const exag = Math.max(1, terrainExagRef.current || 1.6);
+            const metersPerPx =
+              (156543.03392 * Math.max(0.15, Math.cos(lat * DEG))) / Math.pow(2, curZoom);
+            const terrainLiftPx = (groundM * exag * Math.sin(pitchDeg * DEG)) / Math.max(0.4, metersPerPx);
+            return { x: pt.x, y: pt.y + Math.min(240, terrainLiftPx) };
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return pt;
+    };
+
     const projectToD = (
       map: MapLibreMap,
       coords: Array<[number, number]>,
       checkGlobeFront: boolean,
-      liftForIndex?: (idx: number, total: number) => number
+      liftForIndex?: (idx: number, total: number) => number,
+      smoothCruise = false
     ): string => {
       if (coords.length < 2) return '';
       const container = map.getContainer();
       const maxJumpPx = Math.max(container.clientWidth, container.clientHeight, 600) * 1.6;
       const center = map.getCenter();
       const curZoom = map.getZoom();
-      let d = '';
-      let penDown = false;
-      let prevX = 0;
-      let prevY = 0;
+      const pitchDeg = map.getPitch();
+
+      // Collect continuous visible segments, then apply gentle 3-pass smoothing across interior cruise vertices
+      // so mountain terrain never causes jagged bends in the elevated flight ribbon.
+      const segments: Array<Array<[number, number]>> = [];
+      let currentSeg: Array<[number, number]> = [];
 
       for (let i = 0; i < coords.length; i++) {
         const [lon, lat] = coords[i];
         if (checkGlobeFront && !isPointVisibleOnGlobe(lon, lat, center.lng, center.lat, curZoom)) {
-          penDown = false;
+          if (currentSeg.length >= 2) segments.push(currentSeg);
+          currentSeg = [];
           continue;
         }
-        const pt = map.project([lon, lat]);
+        const pt = smoothCruise
+          ? projectCruisePoint(map, lon, lat, curZoom, pitchDeg)
+          : map.project([lon, lat]);
         if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
-          penDown = false;
+          if (currentSeg.length >= 2) segments.push(currentSeg);
+          currentSeg = [];
           continue;
         }
         const lift = liftForIndex ? liftForIndex(i, coords.length) : 0;
         const px = pt.x;
         const py = pt.y - lift;
-        if (penDown && Math.hypot(px - prevX, py - prevY) > maxJumpPx) {
-          penDown = false;
+        if (currentSeg.length > 0) {
+          const [prevX, prevY] = currentSeg[currentSeg.length - 1];
+          if (Math.hypot(px - prevX, py - prevY) > maxJumpPx) {
+            if (currentSeg.length >= 2) segments.push(currentSeg);
+            currentSeg = [];
+          }
         }
-        d += `${penDown ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`;
-        penDown = true;
-        prevX = px;
-        prevY = py;
+        currentSeg.push([px, py]);
+      }
+      if (currentSeg.length >= 2) segments.push(currentSeg);
+
+      let d = '';
+      for (const seg of segments) {
+        let pts = seg;
+        if (smoothCruise && terrainActiveRef.current && pts.length >= 5) {
+          for (let pass = 0; pass < 3; pass++) {
+            const next: Array<[number, number]> = [pts[0]];
+            for (let i = 1; i < pts.length - 1; i++) {
+              next.push([
+                pts[i - 1][0] * 0.25 + pts[i][0] * 0.5 + pts[i + 1][0] * 0.25,
+                pts[i - 1][1] * 0.25 + pts[i][1] * 0.5 + pts[i + 1][1] * 0.25,
+              ]);
+            }
+            next.push(pts[pts.length - 1]);
+            pts = next;
+          }
+        }
+        for (let i = 0; i < pts.length; i++) {
+          d += `${i === 0 ? 'M' : 'L'}${pts[i][0].toFixed(1)},${pts[i][1].toFixed(1)}`;
+        }
       }
       return d;
     };
@@ -1329,11 +1420,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const prevLiftPx = liftAtPct((tangentPrevIdx / totalSteps) * 100);
       const nextLiftPx = liftAtPct((tangentNextIdx / totalSteps) * 100);
 
-      // Laser-lock the plane directly onto the EXACT same screen-space (ptA.x, ptA.y - planeLiftPx) coordinate
-      // as the elevated flight path ribbon — 0.0px drift across mountains, globe tilts, and playback!
-      const ptA = map.project(pCoord);
-      const ptPrev = map.project(tangentPrevCoord);
-      const ptNext = map.project(tangentNextCoord);
+      // Laser-lock the plane directly onto the EXACT same smooth cruise-altitude (ptA.x, ptA.y - planeLiftPx) coordinate
+      // as the elevated flight path ribbon — 0.0px drift and NEVER dipping into Alpine valleys!
+      const ptA = projectCruisePoint(map, pCoord[0], pCoord[1], zoom, pitchDeg);
+      const ptPrev = projectCruisePoint(map, tangentPrevCoord[0], tangentPrevCoord[1], zoom, pitchDeg);
+      const ptNext = projectCruisePoint(map, tangentNextCoord[0], tangentNextCoord[1], zoom, pitchDeg);
       const planeOnFront =
         !is3DGlobe || isPointVisibleOnGlobe(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat, zoom);
       if (planeWrapperRef.current) {
@@ -1380,8 +1471,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
       }
 
-      const aheadD = projectToD(map, aheadCoords, is3DGlobe, aheadLift);
-      const flownD = projectToD(map, flownCoords, is3DGlobe, flownLift);
+      const aheadD = projectToD(map, aheadCoords, is3DGlobe, aheadLift, true);
+      const flownD = projectToD(map, flownCoords, is3DGlobe, flownLift, true);
       const estimatedD =
         estimatedBridgeCoords.length >= 2
           ? projectToD(map, estimatedBridgeCoords, is3DGlobe)
@@ -1936,6 +2027,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (map.getLayer('background')) {
         map.setPaintProperty('background', 'background-color', satelliteEnabled ? '#020306' : '#0E1117');
       }
+      if (map.getLayer('satellite-base-layer')) {
+        map.setLayoutProperty('satellite-base-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
+      }
       if (map.getLayer('satellite-layer')) {
         map.setLayoutProperty('satellite-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
       }
@@ -2104,16 +2198,29 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     }
 
+    const isSantaFlight = activeFlight.origin.iata === 'NP';
+    if (
+      planeWrapperRef.current &&
+      planeWrapperRef.current.dataset.isSanta !== (isSantaFlight ? '1' : '0')
+    ) {
+      planeWrapperRef.current.remove();
+      planeWrapperRef.current = null;
+      planeSvgRef.current = null;
+    }
+
     if (!planeWrapperRef.current && planeOverlayRef.current) {
       const wrapper = document.createElement('button');
       wrapper.type = 'button';
-      wrapper.setAttribute('aria-label', 'Toggle aircraft info label');
-      wrapper.title = 'Tap plane to toggle label (Off · Callsign · Altitude · Full)';
+      wrapper.dataset.isSanta = isSantaFlight ? '1' : '0';
+      wrapper.setAttribute('aria-label', isSantaFlight ? "Santa's Sleigh tracker" : 'Toggle aircraft info label');
+      wrapper.title = isSantaFlight
+        ? "Santa's Sleigh — tap to toggle label"
+        : 'Tap plane to toggle label (Off · Callsign · Altitude · Full)';
       wrapper.className =
-        'pointer-events-auto absolute top-0 left-0 w-8 h-8 flex items-center justify-center cursor-pointer select-none will-change-transform';
+        'pointer-events-auto absolute top-0 left-0 w-9 h-9 flex items-center justify-center cursor-pointer select-none will-change-transform';
       wrapper.style.zIndex = '15';
 
-      // Optional tethered dark-glass label positioned cleanly ABOVE the centered plane icon
+      // Optional tethered dark-glass label positioned cleanly ABOVE the centered plane/sleigh icon
       const pill = document.createElement('div');
       pill.className =
         'hidden absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#111318]/92 border border-white/20 text-white shadow-[0_6px_18px_rgba(0,0,0,0.75)] items-center gap-1.5 whitespace-nowrap backdrop-blur-md';
@@ -2133,18 +2240,72 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       svg.setAttribute('viewBox', '0 0 28 28');
       svg.setAttribute(
         'class',
-        'w-8 h-8 block drop-shadow-[0_3px_10px_rgba(0,0,0,0.85)]'
+        isSantaFlight
+          ? 'w-9 h-9 block drop-shadow-[0_3px_12px_rgba(239,68,68,0.75)]'
+          : 'w-8 h-8 block drop-shadow-[0_3px_10px_rgba(0,0,0,0.85)]'
       );
 
-      const path = document.createElementNS(svgNS, 'path');
-      path.setAttribute(
-        'd',
-        'M14 2 L16.4 10.2 L25 14.2 L25 16.8 L16.3 14.3 L15.5 21.8 L19.2 24.4 L19.2 26.2 L14 24.8 L8.8 26.2 L8.8 24.4 L12.5 21.8 L11.7 14.3 L3 16.8 L3 14.2 L11.6 10.2 Z'
-      );
-      path.setAttribute('fill', '#FFFFFF');
-      path.setAttribute('stroke', 'rgba(0,0,0,0.6)');
-      path.setAttribute('stroke-width', '0.7');
-      svg.appendChild(path);
+      if (isSantaFlight) {
+        // Festive top-down Santa's Sleigh + Gold Runners + Reindeer & Glowing Red Rudolph Nose (points UP = heading 0°)
+        const reins = document.createElementNS(svgNS, 'path');
+        reins.setAttribute('d', 'M14 5.5 L11.5 14 M14 5.5 L16.5 14');
+        reins.setAttribute('stroke', '#FACC15');
+        reins.setAttribute('stroke-width', '1.1');
+        reins.setAttribute('fill', 'none');
+        svg.appendChild(reins);
+
+        const reindeer = document.createElementNS(svgNS, 'ellipse');
+        reindeer.setAttribute('cx', '14');
+        reindeer.setAttribute('cy', '7.2');
+        reindeer.setAttribute('rx', '2.1');
+        reindeer.setAttribute('ry', '3.3');
+        reindeer.setAttribute('fill', '#B45309');
+        reindeer.setAttribute('stroke', '#FEF3C7');
+        reindeer.setAttribute('stroke-width', '0.6');
+        svg.appendChild(reindeer);
+
+        const nose = document.createElementNS(svgNS, 'circle');
+        nose.setAttribute('cx', '14');
+        nose.setAttribute('cy', '3.2');
+        nose.setAttribute('r', '1.6');
+        nose.setAttribute('fill', '#EF4444');
+        svg.appendChild(nose);
+
+        const runners = document.createElementNS(svgNS, 'path');
+        runners.setAttribute('d', 'M9 13.5 L9 24.5 M19 13.5 L19 24.5');
+        runners.setAttribute('stroke', '#FACC15');
+        runners.setAttribute('stroke-width', '1.8');
+        runners.setAttribute('stroke-linecap', 'round');
+        svg.appendChild(runners);
+
+        const sleigh = document.createElementNS(svgNS, 'rect');
+        sleigh.setAttribute('x', '10');
+        sleigh.setAttribute('y', '14');
+        sleigh.setAttribute('width', '8');
+        sleigh.setAttribute('height', '10');
+        sleigh.setAttribute('rx', '3');
+        sleigh.setAttribute('fill', '#DC2626');
+        sleigh.setAttribute('stroke', '#FFFFFF');
+        sleigh.setAttribute('stroke-width', '1');
+        svg.appendChild(sleigh);
+
+        const hat = document.createElementNS(svgNS, 'circle');
+        hat.setAttribute('cx', '14');
+        hat.setAttribute('cy', '18.5');
+        hat.setAttribute('r', '2.4');
+        hat.setAttribute('fill', '#FFFFFF');
+        svg.appendChild(hat);
+      } else {
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute(
+          'd',
+          'M14 2 L16.4 10.2 L25 14.2 L25 16.8 L16.3 14.3 L15.5 21.8 L19.2 24.4 L19.2 26.2 L14 24.8 L8.8 26.2 L8.8 24.4 L12.5 21.8 L11.7 14.3 L3 16.8 L3 14.2 L11.6 10.2 Z'
+        );
+        path.setAttribute('fill', '#FFFFFF');
+        path.setAttribute('stroke', 'rgba(0,0,0,0.6)');
+        path.setAttribute('stroke-width', '0.7');
+        svg.appendChild(path);
+      }
 
       const sunDot = document.createElementNS(svgNS, 'circle');
       sunDot.setAttribute('r', '1.8');
@@ -2699,8 +2860,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const activeCoords = tracksByIdRef.current[curFlight.id] ?? [];
     let targetCenter: [number, number] = [poi.lon, poi.lat];
     let targetBearing = map.getBearing();
-    const targetZoom = isUrban3D ? 13.6 : isCoastal3D ? 13.2 : 13.0;
-    const targetPitch = use3D ? (isUrban3D ? 60 : 64) : 0;
+    // Cap zoom in remote Arctic/polar/open-ocean regions so Esri World Imagery NEVER hits "Map data not yet available" tiles!
+    const isRemotePolar = Math.abs(poi.lat) >= 65 || poi.category === 'Aurora';
+    const targetZoom = isRemotePolar ? 7.8 : isUrban3D ? 13.6 : isCoastal3D ? 13.2 : 12.8;
+    const targetPitch = use3D ? (isRemotePolar ? 48 : isUrban3D ? 60 : 64) : 0;
 
     if (activeCoords.length >= 2) {
       const anchorPct =
