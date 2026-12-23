@@ -1415,11 +1415,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                           }`}
                         />
                       )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[12.5px] font-semibold text-white leading-snug">
-                          {compactDisplayName}
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
                           <span
                             className={
                               poi.side === 'LEFT'
@@ -1430,14 +1427,20 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                             }
                           >
                             {poi.side === 'LEFT'
-                              ? '◀ Left'
+                              ? 'Left'
                               : poi.side === 'RIGHT'
-                              ? 'Right ▶'
-                              : '◀ Both ▶'}
+                              ? 'Right'
+                              : 'Both'}
                           </span>
                           <span className="text-white/35 font-normal normal-case">·</span>
                           <span className="text-white/50 font-mono-tabular font-normal normal-case">
                             {timingLabel}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <PoiCategoryIcon category={poi.category} className="w-3.5 h-3.5 shrink-0" />
+                          <span className="text-[12.5px] font-semibold text-white leading-snug">
+                            {compactDisplayName}
                           </span>
                         </div>
                       </div>

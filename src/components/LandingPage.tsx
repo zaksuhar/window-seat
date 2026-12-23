@@ -124,7 +124,7 @@ function aerialTileUrl(lat: number, lon: number, zoom = 11): string {
 const ICONIC_LANDMARKS = [
   {
     name: 'Matterhorn',
-    subtitle: 'Swiss–Italian Alps',
+    subtitle: 'Swiss and Italian Alps',
     routeLabel: 'GVA → MXP',
     origin: 'GVA',
     dest: 'MXP',
@@ -143,6 +143,17 @@ const ICONIC_LANDMARKS = [
     lat: -49.2712,
     lon: -73.0432,
     zoom: 11,
+  },
+  {
+    name: 'Sydney Opera House',
+    subtitle: 'Sydney Harbour, Australia',
+    routeLabel: 'SYD → AKL',
+    origin: 'SYD',
+    dest: 'AKL',
+    side: 'Left',
+    lat: -33.8568,
+    lon: 151.2153,
+    zoom: 14,
   },
   {
     name: 'Mount Fuji',
@@ -183,21 +194,10 @@ const ICONIC_LANDMARKS = [
     routeLabel: 'JFK → YVR',
     origin: 'JFK',
     dest: 'YVR',
-    side: 'Right',
+    side: 'Both',
     lat: 40.7549,
     lon: -73.984,
     zoom: 12,
-  },
-  {
-    name: 'Sydney Opera House',
-    subtitle: 'Sydney Harbour, Australia',
-    routeLabel: 'SYD → AKL',
-    origin: 'SYD',
-    dest: 'AKL',
-    side: 'Right',
-    lat: -33.8568,
-    lon: 151.2153,
-    zoom: 14,
   },
   {
     name: "🎄 Santa's Sleigh Route",
@@ -239,7 +239,7 @@ const COMPARE_ROWS: Array<{
 const FAQ_ITEMS: Array<{ q: string; a: React.ReactNode }> = [
   {
     q: 'How does Left vs Right scoring work?',
-    a: 'We compute the great-circle route, runway departure and arrival geometry, 3D terrain elevation, landmark visibility windows, live cloud cover, and exact solar and lunar azimuth along every minute of your flight — giving separate scores for Sights and Low-Glare Sleep.',
+    a: 'We compute the great-circle route, runway departure and arrival geometry, 3D terrain elevation, landmark visibility windows, live cloud cover, and exact solar and lunar azimuth along every minute of your flight, giving separate scores for Sights and Low-Glare Sleep.',
   },
   {
     q: 'Does Window Seat work at 35,000 ft?',
@@ -247,7 +247,7 @@ const FAQ_ITEMS: Array<{ q: string; a: React.ReactNode }> = [
   },
   {
     q: 'Is Window Seat free and private?',
-    a: 'Completely free for now with zero accounts required — so test it out while you can! Your flights, seat choices, and preferences stay privately on your device and are never sold or shared.',
+    a: 'Completely free for now with zero accounts required, so test it out while you can! Your flights, seat choices, and preferences stay privately on your device and are never sold or shared.',
   },
   {
     q: 'Is the app missing something?',
@@ -348,6 +348,28 @@ const AGENT_LINKS: Array<{ name: string; url: string; renderIcon: () => React.Re
       </svg>
     ),
   },
+  {
+    name: 'Muse',
+    url: 'https://muse.ai',
+    renderIcon: () => (
+      <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="lpMuseBlue" x1="2" y1="6" x2="22" y2="18" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#0044EE" />
+            <stop offset="55%" stopColor="#0066FF" />
+            <stop offset="100%" stopColor="#0A84FF" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M3.2 11.4C4.7 8.4 6.1 6.3 6.9 6.5C7.6 6.7 6.3 16.5 6.8 16.9C7.4 17.3 10.7 7.6 11.6 7.8C12.4 8.0 11.3 16.7 11.9 17.0C12.6 17.4 15.8 9.2 16.7 9.4C17.5 9.6 16.5 16.9 17.2 17.1C18.0 17.3 19.6 14.2 20.8 12.6"
+          stroke="url(#lpMuseBlue)"
+          strokeWidth="2.45"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
+  },
 ];
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -392,8 +414,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       scrollRafRef.current = requestAnimationFrame(() => {
         scrollRafRef.current = null;
         const y = el.scrollTop;
-        // Unhurried 760px scroll span so the Left vs. Right -> Sunset Peak logo morph feels cinematic on desktop & mobile
-        const t = Math.max(0, Math.min(1, (y - 20) / 760));
+        // Crisp 520px scroll span so the Left vs Right to Sunset Peak morph feels snappy yet impactful
+        const t = Math.max(0, Math.min(1, (y - 20) / 520));
         setScrollMorphT(t);
       });
     };
@@ -727,7 +749,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <button
                 type="submit"
-                className="w-full h-10 px-4 rounded-full bg-[#38BDF8]/[0.12] hover:bg-[#38BDF8]/[0.22] active:scale-[0.98] border-[1.5px] border-[#38BDF8] text-[#38BDF8] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="w-full h-10 px-4 rounded-full bg-[#14161B] hover:bg-[#38BDF8]/[0.12] active:bg-[#38BDF8]/[0.18] active:scale-[0.98] border border-white/[0.14] hover:border-[#38BDF8] active:border-[#38BDF8] focus-visible:border-[#38BDF8] text-white hover:text-[#38BDF8] active:text-[#38BDF8] focus-visible:text-[#38BDF8] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <span>Check Side</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -938,21 +960,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             strokeDasharray="320"
                             strokeDashoffset={(1 - peakDraw) * 320}
                           />
-                          {peakDraw >= 0.94 && (
+                          {peakDraw >= 0.92 && (
                             <g>
                               <circle
                                 cx="256"
                                 cy="244"
-                                r="24"
+                                r="56"
+                                fill="#FACC15"
+                                className="ws-sun-burst"
+                              />
+                              <circle
+                                cx="256"
+                                cy="244"
+                                r="26"
                                 fill="none"
                                 stroke="#FDE047"
                                 strokeWidth="6"
                                 className="ws-peak-ring"
                               />
                               <g className="ws-peak-pop">
-                                <circle cx="256" cy="244" r="30" fill="#FACC15" opacity="0.38" />
+                                <circle cx="256" cy="244" r="30" fill="#FACC15" opacity="0.42" />
                                 <circle cx="256" cy="244" r="16" fill="#FEF08A" opacity="0.98" />
-                                <circle cx="256" cy="244" r="7" fill="#FFFFFF" opacity="0.95" />
+                                <circle cx="256" cy="244" r="7.5" fill="#FFFFFF" opacity="0.96" />
                               </g>
                             </g>
                           )}
@@ -1213,8 +1242,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <p className="text-[12px] text-[#9CA3AF] text-center leading-relaxed max-w-2xl mx-auto">
-            We use Flighty App ourselves for FAA delay predictions, gate changes, and inbound aircraft tracking.
-            Window Seat is built to pair right alongside it — answering which side of the plane to sit on and what you&apos;ll see in 3D.
+            The makers love and use Flighty App for FAA delay predictions, gate changes, and inbound aircraft tracking. Window Seat is built to pair right alongside it, answering which side of the plane to sit on and 3D previews of what to see on the route.
           </p>
         </div>
       </section>
@@ -1232,8 +1260,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Guidance with AI Agents
               </h2>
               <p className="text-[13px] text-[#9CA3AF] leading-relaxed">
-                Copy one prompt so Gemini, ChatGPT, Claude, Perplexity, or Grok checks Window Seat
-                before you book or board.
+                Copy one prompt so your preferred Agent automatically checks Window Seat before you book or board.
               </p>
             </div>
           </div>
@@ -1253,15 +1280,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <ExternalLink className="w-3 h-3 text-white/40" />
               </a>
             ))}
-            <button
-              type="button"
-              onClick={handleCopyPrompt}
-              className="rounded-2xl bg-white hover:bg-white/90 border border-white px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12.5px] font-bold text-black transition cursor-pointer"
-            >
-              {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedPrompt ? 'Copied Prompt' : 'Copy Prompt'}</span>
-            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleCopyPrompt}
+            className="w-full rounded-2xl bg-[#38BDF8] hover:bg-[#38BDF8]/90 border border-[#38BDF8] px-4 py-2.5 flex items-center justify-center gap-2 text-[12.5px] font-bold text-black transition cursor-pointer"
+          >
+            {copiedPrompt ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            <span>{copiedPrompt ? 'Copied Prompt' : 'Copy Prompt'}</span>
+          </button>
         </div>
       </section>
 
@@ -1277,7 +1305,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Install Window Seat
             </h2>
             <p className="text-[13px] text-[#9CA3AF] leading-relaxed">
-              Add Window Seat to your Home Screen or Dock for instant full-screen launch and offline Airplane-Mode maps — no App Store download needed.
+              Add Window Seat to your Home Screen or Dock for instant full-screen launch and offline Airplane-Mode maps, with no App Store download needed.
             </p>
           </div>
 

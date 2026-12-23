@@ -1880,7 +1880,7 @@ export default function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 440, damping: 32, mass: 0.8 }}
-            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 w-[min(320px,calc(100vw-78px))] sm:left-1/2 sm:-translate-x-1/2 sm:w-[360px] lg:top-4 lg:left-auto lg:right-[76px] lg:translate-x-0 z-50"
+            className="fixed top-[calc(14px+env(safe-area-inset-top))] left-3 w-[min(340px,calc(100vw-78px))] sm:left-1/2 sm:-translate-x-1/2 sm:w-[392px] lg:top-4 lg:left-auto lg:right-[76px] lg:translate-x-0 z-50"
           >
             <div
               onClick={() => {
@@ -1907,7 +1907,7 @@ export default function App() {
               }}
               role="button"
               tabIndex={0}
-              className="bg-[#12141A]/95 backdrop-blur-2xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.72)] rounded-[18px] px-3 py-2 flex items-center gap-2.5 cursor-pointer hover:bg-[#171A22]/95 transition"
+              className="bg-[#12141A]/95 backdrop-blur-2xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.72)] rounded-[20px] px-3.5 py-2.5 flex items-center gap-3 cursor-pointer hover:bg-[#171A22]/95 transition"
             >
               <div
                 className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
@@ -1921,10 +1921,10 @@ export default function App() {
                 <Bell className="w-3.5 h-3.5" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-[11.5px] font-bold text-white leading-tight whitespace-nowrap truncate">
+                <div className="text-[12px] font-bold text-white leading-tight whitespace-nowrap truncate">
                   {scenicToast.title}
                 </div>
-                <p className="text-[10.5px] text-white/70 leading-snug line-clamp-2 mt-0.5">
+                <p className="text-[11px] text-white/75 leading-[1.35] line-clamp-2 mt-0.5 text-pretty">
                   {scenicToast.subtitle}
                   {scenicToast.actionUrl && scenicToast.actionLabel && (
                     <>

@@ -10,6 +10,7 @@ interface HeroMini3DPreviewProps {
 interface LandmarkCardSpec {
   id: 'manhattan' | 'glacier';
   title: string;
+  stopLabel: string;
   side: 'LEFT' | 'RIGHT';
   center: [number, number];
   pin: [number, number];
@@ -17,34 +18,35 @@ interface LandmarkCardSpec {
   pitch: number;
   bearing: number;
   orbitDelta: number;
-  exaggeration: number;
+  isUrbanBuildings: boolean;
 }
 
 const LANDMARK_CARDS: LandmarkCardSpec[] = [
   {
     id: 'manhattan',
     title: 'Midtown Manhattan Skyline',
+    stopLabel: 'Manhattan Skyline · 8,200 ft',
     side: 'RIGHT',
-    center: [-73.984, 40.7549],
-    pin: [-73.984, 40.7549],
-    zoom: 12.5,
-    pitch: 62,
+    center: [-73.9857, 40.7484],
+    pin: [-73.9857, 40.7484],
+    zoom: 14.3,
+    pitch: 64,
     bearing: 28,
-    orbitDelta: 14,
-    // Keep urban riverbanks smooth (no Hudson stairstep artifacts) while preserving subtle skyline depth
-    exaggeration: 1.05,
+    orbitDelta: 16,
+    isUrbanBuildings: true,
   },
   {
     id: 'glacier',
     title: 'Glacier National Park',
+    stopLabel: 'Glacier National Park · 36,000 ft',
     side: 'LEFT',
     center: [-113.7825, 48.9408],
     pin: [-113.7825, 48.9408],
-    zoom: 11.4,
-    pitch: 65,
+    zoom: 11.2,
+    pitch: 64,
     bearing: 306,
     orbitDelta: 16,
-    exaggeration: 1.85,
+    isUrbanBuildings: false,
   },
 ];
 
@@ -109,22 +111,19 @@ const DarkEarthLandmarkCard: React.FC<{
           bearing: spec.bearing,
           style: {
             version: 8,
+            glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
             sources: {
-              'sat-base': {
+              'dark-basemap': {
                 type: 'raster',
                 tiles: [
-                  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-                ],
-                tileSize: 256,
-                maxzoom: 8,
-              },
-              'sat-hi': {
-                type: 'raster',
-                tiles: [
-                  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
                 ],
                 tileSize: 256,
                 maxzoom: 16,
+              },
+              'openfreemap-vector': {
+                type: 'vector',
+                url: 'https://tiles.openfreemap.org/planet',
               },
               'terrain-dem': {
                 type: 'raster-dem',
@@ -139,28 +138,91 @@ const DarkEarthLandmarkCard: React.FC<{
               },
             },
             layers: [
-              { id: 'bg', type: 'background', paint: { 'background-color': '#03050A' } },
-              // Moody Dark-Mode Google Earth color grading on Esri World Imagery
+              { id: 'bg', type: 'background', paint: { 'background-color': '#090D14' } },
               {
-                id: 'sat-base-layer',
+                id: 'dark-base-layer',
                 type: 'raster',
-                source: 'sat-base',
+                source: 'dark-basemap',
                 paint: {
-                  'raster-brightness-max': 0.62,
-                  'raster-brightness-min': 0.0,
-                  'raster-contrast': 0.24,
-                  'raster-saturation': -0.22,
+                  'raster-opacity': 0.92,
+                  'raster-brightness-min': 0.02,
+                  'raster-brightness-max': 0.45,
+                  'raster-contrast': 0.25,
                 },
               },
               {
-                id: 'sat-hi-layer',
-                type: 'raster',
-                source: 'sat-hi',
+                id: 'dark-water',
+                type: 'fill',
+                source: 'openfreemap-vector',
+                'source-layer': 'water',
                 paint: {
-                  'raster-brightness-max': 0.62,
-                  'raster-brightness-min': 0.0,
-                  'raster-contrast': 0.24,
-                  'raster-saturation': -0.22,
+                  'fill-color': '#040811',
+                },
+              },
+              {
+                id: 'dark-park',
+                type: 'fill',
+                source: 'openfreemap-vector',
+                'source-layer': 'park',
+                paint: {
+                  'fill-color': '#0E1C1A',
+                  'fill-opacity': 0.65,
+                },
+              },
+              {
+                id: 'dark-roads',
+                type: 'line',
+                source: 'openfreemap-vector',
+                'source-layer': 'transportation',
+                minzoom: 9,
+                paint: {
+                  'line-color': '#1F2B3E',
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 14, 1.4],
+                  'line-opacity': 0.72,
+                },
+              },
+              {
+                id: 'terrain-hillshade',
+                type: 'hillshade',
+                source: 'terrain-dem',
+                layout: {
+                  visibility: spec.isUrbanBuildings ? 'none' : 'visible',
+                },
+                paint: {
+                  'hillshade-illumination-direction': 315,
+                  'hillshade-exaggeration': 0.78,
+                  'hillshade-shadow-color': '#02050A',
+                  'hillshade-highlight-color': '#3A536B',
+                  'hillshade-accent-color': '#182A3A',
+                },
+              },
+              {
+                id: 'city-3d-buildings',
+                type: 'fill-extrusion',
+                source: 'openfreemap-vector',
+                'source-layer': 'building',
+                minzoom: 12.5,
+                layout: {
+                  visibility: spec.isUrbanBuildings ? 'visible' : 'none',
+                },
+                paint: {
+                  'fill-extrusion-color': [
+                    'interpolate',
+                    ['linear'],
+                    ['coalesce', ['get', 'render_height'], 12],
+                    0,
+                    '#171E2B',
+                    60,
+                    '#263143',
+                    180,
+                    '#3B4A62',
+                    350,
+                    '#556887',
+                  ],
+                  'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 12],
+                  'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+                  'fill-extrusion-opacity': 0.95,
+                  'fill-extrusion-vertical-gradient': true,
                 },
               },
               {
@@ -171,7 +233,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 paint: {
                   'line-color': '#38BDF8',
                   'line-width': 9,
-                  'line-opacity': 0.34,
+                  'line-opacity': 0.36,
                   'line-blur': 4,
                 },
               },
@@ -195,7 +257,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 paint: {
                   'circle-radius': 9,
                   'circle-color': pinColor,
-                  'circle-opacity': 0.3,
+                  'circle-opacity': 0.34,
                 },
               },
               {
@@ -207,7 +269,7 @@ const DarkEarthLandmarkCard: React.FC<{
                   'circle-radius': 4.5,
                   'circle-color': pinColor,
                   'circle-stroke-color': '#FFFFFF',
-                  'circle-stroke-width': 1.6,
+                  'circle-stroke-width': 1.8,
                 },
               },
             ],
@@ -219,7 +281,9 @@ const DarkEarthLandmarkCard: React.FC<{
         map.on('load', () => {
           if (cancelled || !map) return;
           try {
-            map.setTerrain({ source: 'terrain-dem', exaggeration: spec.exaggeration });
+            if (!spec.isUrbanBuildings) {
+              map.setTerrain({ source: 'terrain-dem', exaggeration: 2.2 });
+            }
           } catch {
             // ignore if terrain unsupported
           }
@@ -255,10 +319,21 @@ const DarkEarthLandmarkCard: React.FC<{
     <button
       type="button"
       onClick={onLaunchRoute}
-      className="group relative w-full h-[210px] sm:h-[235px] rounded-[24px] bg-[#06080D] border border-white/[0.1] hover:border-white/[0.24] overflow-hidden shadow-[0_20px_54px_rgba(0,0,0,0.82)] transition cursor-pointer text-left"
+      className="group relative w-full h-[215px] sm:h-[245px] rounded-[24px] bg-[#080C13] border border-white/[0.1] hover:border-white/[0.24] overflow-hidden shadow-[0_20px_54px_rgba(0,0,0,0.85)] transition cursor-pointer text-left"
     >
       <div ref={containerRef} className="absolute inset-0 w-full h-full pointer-events-none" />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/25 z-10" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-transparent to-black/25 z-10" />
+
+      {/* Floating Scenic Stop Pill Centered Above Landmark */}
+      <div className="pointer-events-none absolute top-3.5 left-4 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 border border-white/[0.14] backdrop-blur-md text-[10.5px] font-semibold text-white/90">
+        <span
+          className={`w-2 h-2 rounded-full ${
+            spec.side === 'LEFT' ? 'bg-[#38BDF8]' : 'bg-[#FF9F0A]'
+          }`}
+        />
+        <span>{spec.stopLabel}</span>
+      </div>
+
       <div className="absolute bottom-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2">
         <span className="text-[14px] sm:text-[15px] font-bold text-white tracking-tight group-hover:text-[#38BDF8] transition">
           {spec.title}

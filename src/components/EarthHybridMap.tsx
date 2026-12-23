@@ -2952,8 +2952,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (!poi) return;
 
     // Pure Google Earth 3D landmark framing:
-    // - Always keep AWS Terrarium 3D DEM terrain + sculpted hillshade active on Satellite (no translucent grey boxes!)
-    // - Keep globe projection on Satellite so coastlines, mountains & skylines never clip black tiles
+    // - On Satellite close-ups of waterfront monuments/skylines (e.g. Sydney Opera House, Manhattan),
+    //   disable DEM exaggeration so low-res coastal DSM data NEVER melts buildings into brown mounds!
+    // - Keep dramatic 2.2x-2.6x AWS Terrarium 3D relief on Mountains, Volcanoes, Glaciers & Canyons!
     const isUrban3D =
       poi.category === 'Skyline' || poi.category === 'Monument' || poi.category === 'Waterway';
     const isCoastal3D = poi.category === 'Coastline' || poi.category === 'Island';
@@ -2961,11 +2962,25 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (use3D) {
       try {
         map.setProjection({ type: satelliteRef.current ? 'globe' : 'mercator' });
-        map.setTerrain({
-          source: 'terrain-dem',
-          exaggeration: isUrban3D ? 1.8 : isSideBySide ? 2.7 : 2.4,
-        });
-        terrainActiveRef.current = true;
+        if (satelliteRef.current && isUrban3D) {
+          map.setTerrain(null);
+          terrainActiveRef.current = false;
+          terrainExagRef.current = 0;
+        } else {
+          const poiExag = isUrban3D
+            ? 0.9
+            : isCoastal3D
+            ? 1.15
+            : isSideBySide
+            ? 2.5
+            : 2.2;
+          map.setTerrain({
+            source: 'terrain-dem',
+            exaggeration: poiExag,
+          });
+          terrainActiveRef.current = true;
+          terrainExagRef.current = poiExag;
+        }
         if (map.getLayer('city-3d-buildings')) {
           map.setLayoutProperty(
             'city-3d-buildings',
@@ -2974,7 +2989,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           );
         }
         if (map.getLayer('terrain-hillshade')) {
-          map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
+          map.setLayoutProperty(
+            'terrain-hillshade',
+            'visibility',
+            satelliteRef.current && isUrban3D ? 'none' : 'visible'
+          );
         }
       } catch {
         // ignore if style mid-load
@@ -3102,10 +3121,25 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
 
       try {
-        if (enableTerrain) {
+        // When zoomed tight into an urban/harbor landmark (e.g. Sydney Opera House) on Satellite,
+        // keep terrain flat so coastal DSM noise never distorts waterfront buildings!
+        const activePoiObj =
+          activeFlightRef.current && selectedPoiId
+            ? activeFlightRef.current.pois.find((p) => p.id === selectedPoiId)
+            : null;
+        const isTightUrbanSat =
+          satelliteEnabled &&
+          z >= 12.6 &&
+          Boolean(
+            activePoiObj &&
+              (activePoiObj.category === 'Skyline' ||
+                activePoiObj.category === 'Monument' ||
+                activePoiObj.category === 'Waterway')
+          );
+        if (enableTerrain && !isTightUrbanSat) {
           // Smoothly taper DEM exaggeration when zoomed right into coastal/river cities (z13.5+) so rivers
           // like the Hudson never show jagged stairstep walls, while mountain ranges stay dramatic at flight zoom!
-          const exag = z >= 13.5 ? 1.15 : z >= 11.5 ? 1.55 : isSideBySide ? 2.2 : 1.95;
+          const exag = z >= 13.5 ? 1.0 : z >= 11.5 ? 1.45 : isSideBySide ? 2.2 : 1.95;
           if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - exag) > 0.05) {
             terrainActiveRef.current = true;
             terrainExagRef.current = exag;
@@ -3178,7 +3212,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     return () => {
       map.off('zoomend', applySkyAndTerrain);
     };
-  }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, tracksById, isSideBySide]);
+  }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, selectedPoiId, tracksById, isSideBySide]);
 
   const prevWindowModeRef = useRef<Camera3DMode>(null);
   const prevWindowPoiRef = useRef<string | null>(null);

@@ -250,12 +250,12 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
           <div className="relative isolate flex items-center h-6">
             {(() => {
               const phaseColor = (p: SunSample['phase']) =>
-                p === 'day' ? '#38BDF8' : p === 'twilight' ? '#FF9F0A' : '#1E293B';
+                p === 'day' ? '#38BDF8' : p === 'twilight' ? '#FF9F0A' : '#4F46E5';
               const isAllNight = samples.length > 0 && samples.every((s) => s.phase === 'night');
               const bgGradient =
                 samples.length >= 2
                   ? isAllNight
-                    ? 'linear-gradient(90deg, #1E1B4B 0%, #312E81 50%, #1E1B4B 100%)'
+                    ? 'linear-gradient(90deg, #3730A3 0%, #4F46E5 50%, #3730A3 100%)'
                     : `linear-gradient(90deg, ${samples
                         .map((s) => `${phaseColor(s.phase)} ${s.progressPct.toFixed(1)}%`)
                         .join(', ')})`

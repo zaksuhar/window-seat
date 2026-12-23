@@ -163,6 +163,24 @@ export const KNOWN_LANDMARKS: CorridorLandmarkSpec[] = [
     photographyTip: 'Low winter polar sun casts dramatic pink and violet tones across the frozen bay.',
   },
   {
+    name: 'Sydney Harbour Bridge',
+    category: 'Monument',
+    lat: -33.8523,
+    lon: 151.2108,
+    litAtNight: true,
+    summary: 'The iconic steel arch of Sydney Harbour Bridge spans the deep-blue harbour right beside Circular Quay and the Opera House.',
+    photographyTip: 'Keep your camera ready right after climb-out or on harbour final approach.',
+  },
+  {
+    name: 'Verrazzano-Narrows Bridge',
+    category: 'Monument',
+    lat: 40.6066,
+    lon: -74.0447,
+    litAtNight: true,
+    summary: 'Twin steel suspension towers guard the entrance to New York Harbor between Staten Island and Brooklyn.',
+    photographyTip: 'Clearly framed during low-altitude climb-out or approach across New York Harbor.',
+  },
+  {
     name: 'Statue of Liberty & New York Harbor',
     category: 'Monument',
     lat: 40.6892,
@@ -811,47 +829,47 @@ function pointToGreatCircleSide(
  * window sides are computed via true spherical cross-track geometry (never hardcoded guesses!).
  */
 const HUB_DOWNTOWN_COORDS: Record<string, { lat: number; lon: number; landmarkLabel?: string }> = {
-  JFK: { lat: 40.7484, lon: -73.9857, landmarkLabel: 'Jamaica Bay, Verrazzano Bridge & Manhattan Skyline' },
-  LGA: { lat: 40.7549, lon: -73.9840, landmarkLabel: 'Midtown Manhattan & Hudson River Skyline' },
-  EWR: { lat: 40.7128, lon: -74.0060, landmarkLabel: 'Statue of Liberty & Lower Manhattan Skyline' },
+  JFK: { lat: 40.7484, lon: -73.9857, landmarkLabel: 'Manhattan Skyline' },
+  LGA: { lat: 40.7549, lon: -73.9840, landmarkLabel: 'Midtown Manhattan Skyline' },
+  EWR: { lat: 40.7128, lon: -74.0060, landmarkLabel: 'Lower Manhattan Skyline' },
   MKE: { lat: 43.0389, lon: -87.8980, landmarkLabel: 'Milwaukee Lakefront & Hoan Bridge' },
-  ORD: { lat: 41.8781, lon: -87.6298, landmarkLabel: 'Chicago Loop Skyline & Lake Michigan' },
-  MDW: { lat: 41.8781, lon: -87.6298, landmarkLabel: 'Chicago Loop Skyline & Lake Michigan' },
-  SFO: { lat: 37.7897, lon: -122.4014, landmarkLabel: 'San Francisco Bay, Golden Gate & Skyline' },
-  LAX: { lat: 34.0522, lon: -118.2437, landmarkLabel: 'Santa Monica Bay, Hollywood Hills & LA Basin' },
-  SEA: { lat: 47.6062, lon: -122.3321, landmarkLabel: 'Puget Sound, Elliott Bay & Seattle Skyline' },
-  HNL: { lat: 21.2619, lon: -157.8059, landmarkLabel: 'Waikīkī Coastline & Diamond Head Crater' },
+  ORD: { lat: 41.8781, lon: -87.6298, landmarkLabel: 'Chicago Loop Skyline' },
+  MDW: { lat: 41.8781, lon: -87.6298, landmarkLabel: 'Chicago Loop Skyline' },
+  SFO: { lat: 37.8199, lon: -122.4783, landmarkLabel: 'Golden Gate Bridge' },
+  LAX: { lat: 34.0522, lon: -118.2437, landmarkLabel: 'Santa Monica Bay & LA Skyline' },
+  SEA: { lat: 47.6062, lon: -122.3321, landmarkLabel: 'Puget Sound & Seattle Skyline' },
+  HNL: { lat: 21.2619, lon: -157.8059, landmarkLabel: 'Diamond Head & Waikīkī' },
   OGG: { lat: 20.7097, lon: -156.2533, landmarkLabel: 'Haleakalā Slopes & Maui North Shore' },
-  KOA: { lat: 19.8207, lon: -155.4681, landmarkLabel: 'Kona Lava Flows & Kohala Coastline' },
-  ITO: { lat: 19.7297, lon: -155.0900, landmarkLabel: 'Hilo Bay, Rainbow Falls & Mauna Kea Slopes' },
-  LIH: { lat: 22.0964, lon: -159.5261, landmarkLabel: 'Nā Pali Ridges & Kauaʻi Emerald Coast' },
-  MIA: { lat: 25.7825, lon: -80.1304, landmarkLabel: 'Biscayne Bay, South Beach & Miami Skyline' },
-  BOS: { lat: 42.3601, lon: -71.0589, landmarkLabel: 'Boston Harbor Islands & Back Bay Skyline' },
-  DCA: { lat: 38.8893, lon: -77.0502, landmarkLabel: 'Potomac River, National Mall & Monuments' },
-  DEN: { lat: 39.7392, lon: -104.9903, landmarkLabel: 'Front Range Foothills & Denver Skyline' },
-  SLC: { lat: 40.7608, lon: -111.8910, landmarkLabel: 'Wasatch Mountain Wall & Great Salt Lake' },
-  SAN: { lat: 32.7157, lon: -117.1611, landmarkLabel: 'Coronado Bridge, San Diego Bay & Pacific Surf' },
-  LAS: { lat: 36.1147, lon: -115.1728, landmarkLabel: 'Las Vegas Strip & Red Rock Canyon Rim' },
-  ANC: { lat: 61.2181, lon: -149.9003, landmarkLabel: 'Cook Inlet, Chugach Peaks & Turnagain Arm' },
-  YVR: { lat: 49.2827, lon: -123.1207, landmarkLabel: 'Stanley Park, Burrard Inlet & North Shore Peaks' },
-  YYZ: { lat: 43.6426, lon: -79.3871, landmarkLabel: 'CN Tower, Toronto Skyline & Lake Ontario' },
-  LHR: { lat: 51.5074, lon: -0.1278, landmarkLabel: 'River Thames, Windsor Castle & Central London' },
-  CDG: { lat: 48.8584, lon: 2.2945, landmarkLabel: 'Seine Valley, Eiffel Tower & Paris Skyline' },
-  AMS: { lat: 52.3676, lon: 4.9041, landmarkLabel: 'North Sea Coast, Polders & Amsterdam Canals' },
-  ZRH: { lat: 47.3769, lon: 8.5417, landmarkLabel: 'Lake Zurich & Snow-Capped Swiss Alps' },
-  KEF: { lat: 64.1466, lon: -21.9426, landmarkLabel: 'Reykjanes Lava Fields & Faxaflói Bay' },
-  BOO: { lat: 67.2804, lon: 14.4049, landmarkLabel: 'Bodø Harbor & Saltfjorden Coastline' },
-  SVJ: { lat: 68.2342, lon: 14.5683, landmarkLabel: 'Svolvær Harbor & Lofoten Granite Peaks' },
-  HND: { lat: 35.6329, lon: 139.7753, landmarkLabel: 'Tokyo Bay, Rainbow Bridge & Mount Fuji Horizon' },
-  NRT: { lat: 35.4437, lon: 139.8800, landmarkLabel: 'Bōsō Coastline & Tokyo Bay Approach' },
-  SYD: { lat: -33.8568, lon: 151.2153, landmarkLabel: 'Sydney Harbour Bridge, Opera House & Botany Bay' },
-  AKL: { lat: -36.8485, lon: 174.7633, landmarkLabel: 'Manukau Harbour, Rangitoto Cone & Auckland Skyline' },
-  ZQN: { lat: -45.0312, lon: 168.6626, landmarkLabel: 'The Remarkables & Lake Wakatipu Alpine Basin' },
-  GVA: { lat: 46.2088, lon: 6.1559, landmarkLabel: 'Lake Geneva & Mont Blanc Horizon' },
-  MXP: { lat: 45.8835, lon: 8.5364, landmarkLabel: 'Lake Maggiore & Italian Alpine Foothills' },
-  VCE: { lat: 45.4342, lon: 12.3388, landmarkLabel: 'Venice Lagoon, Grand Canal & Adriatic Coast' },
-  SCL: { lat: -33.4172, lon: -70.6067, landmarkLabel: 'Santiago Skyline & High Andes Wall' },
-  FTE: { lat: -50.3380, lon: -72.2648, landmarkLabel: 'Lago Argentino & Patagonia Glacier Basin' },
+  KOA: { lat: 19.8207, lon: -155.4681, landmarkLabel: 'Kona Lava Flows & Kohala Coast' },
+  ITO: { lat: 19.7297, lon: -155.0900, landmarkLabel: 'Hilo Bay & Mauna Kea Slopes' },
+  LIH: { lat: 22.0964, lon: -159.5261, landmarkLabel: 'Nā Pali Coast & Kauaʻi Ridges' },
+  MIA: { lat: 25.7825, lon: -80.1304, landmarkLabel: 'Biscayne Bay & Miami Skyline' },
+  BOS: { lat: 42.3601, lon: -71.0589, landmarkLabel: 'Boston Harbor & Back Bay Skyline' },
+  DCA: { lat: 38.8893, lon: -77.0502, landmarkLabel: 'National Mall & Potomac River' },
+  DEN: { lat: 39.7392, lon: -104.9903, landmarkLabel: 'Front Range & Denver Skyline' },
+  SLC: { lat: 40.7608, lon: -111.8910, landmarkLabel: 'Wasatch Range & Great Salt Lake' },
+  SAN: { lat: 32.7157, lon: -117.1611, landmarkLabel: 'Coronado Bridge & San Diego Bay' },
+  LAS: { lat: 36.1147, lon: -115.1728, landmarkLabel: 'Las Vegas Strip & Red Rock Canyon' },
+  ANC: { lat: 61.2181, lon: -149.9003, landmarkLabel: 'Cook Inlet & Chugach Peaks' },
+  YVR: { lat: 49.2827, lon: -123.1207, landmarkLabel: 'Stanley Park & North Shore Peaks' },
+  YYZ: { lat: 43.6426, lon: -79.3871, landmarkLabel: 'CN Tower & Toronto Skyline' },
+  LHR: { lat: 51.5074, lon: -0.1278, landmarkLabel: 'River Thames & Central London' },
+  CDG: { lat: 48.8584, lon: 2.2945, landmarkLabel: 'Eiffel Tower & Paris Skyline' },
+  AMS: { lat: 52.3676, lon: 4.9041, landmarkLabel: 'Amsterdam Canals & North Sea' },
+  ZRH: { lat: 47.3769, lon: 8.5417, landmarkLabel: 'Lake Zurich & Swiss Alps' },
+  KEF: { lat: 64.1466, lon: -21.9426, landmarkLabel: 'Reykjanes Lava Fields' },
+  BOO: { lat: 67.2804, lon: 14.4049, landmarkLabel: 'Bodø Harbor & Saltfjorden' },
+  SVJ: { lat: 68.2342, lon: 14.5683, landmarkLabel: 'Svolvær Harbor & Lofoten Peaks' },
+  HND: { lat: 35.6329, lon: 139.7753, landmarkLabel: 'Tokyo Bay & Rainbow Bridge' },
+  NRT: { lat: 35.4437, lon: 139.8800, landmarkLabel: 'Bōsō Coastline & Tokyo Bay' },
+  SYD: { lat: -33.8568, lon: 151.2153, landmarkLabel: 'Sydney Opera House' },
+  AKL: { lat: -36.8485, lon: 174.7633, landmarkLabel: 'Auckland Harbour & Rangitoto' },
+  ZQN: { lat: -45.0312, lon: 168.6626, landmarkLabel: 'The Remarkables & Lake Wakatipu' },
+  GVA: { lat: 46.2088, lon: 6.1559, landmarkLabel: 'Lake Geneva' },
+  MXP: { lat: 45.8835, lon: 8.5364, landmarkLabel: 'Lake Maggiore' },
+  VCE: { lat: 45.4342, lon: 12.3388, landmarkLabel: 'Venice Lagoon & Grand Canal' },
+  SCL: { lat: -33.4172, lon: -70.6067, landmarkLabel: 'Santiago Skyline & High Andes' },
+  FTE: { lat: -50.3380, lon: -72.2648, landmarkLabel: 'Lago Argentino & Patagonia Basin' },
   NP: { lat: 82.5018, lon: -62.3481, landmarkLabel: 'Polar Ice Cap & Santa’s Sleigh Launch' },
   WIN: { lat: 42.1081, lon: -87.7359, landmarkLabel: 'Winnetka & McCallister Rooftop (Home Alone)' },
 };
@@ -892,12 +910,12 @@ function describeDepartureView(origin: AirportInfo, dest: AirportInfo, bearingDe
   if (origin.iata === 'JFK') {
     const side = computeHubLandmarkSide(origin, bearingDeg, 'RIGHT');
     return {
-      name: 'Jamaica Bay, Verrazzano Bridge & NYC Skyline',
+      name: 'Manhattan Skyline',
       category: 'Skyline',
       side,
       litAtNight: true,
-      summary: `Climbing out of JFK sweeps over Jamaica Bay and Rockaway Peninsula, framing New York Harbor, the Verrazzano-Narrows Bridge, and Lower Manhattan off the ${side.toLowerCase()} wing.`,
-      photographyTip: 'Sit ahead of the wing right after liftoff — initial turns reveal the full skyline before cruise clouds.',
+      summary: `Climbing out of JFK opens sweeping views of Midtown and Lower Manhattan towers across New York Harbor off the ${side.toLowerCase()} wing.`,
+      photographyTip: 'Sit ahead of the wing right after liftoff for crisp skyline silhouettes.',
     };
   }
   if (origin.iata === 'LGA') {
@@ -1129,27 +1147,38 @@ export function buildRouteGuideFlight(params: {
   const climbSpec = describeDepartureView(o, d, bearing);
   const arrivalSpec = describeArrivalView(o, d, bearing);
 
-  // Find up to 8 real-world landmarks strictly within altitude- & scale-aware aerial line-of-sight
+  // Find up to 9 real-world landmarks strictly within altitude- & scale-aware aerial line-of-sight.
+  // Allow dense iconic hubs (like NYC or Sydney) to surface 2-3 individual sights (e.g. Statue of Liberty + Manhattan Skyline)
+  // rather than collapsing everything into one bundled label!
+  const climbBaseName = climbSpec.name.toLowerCase();
+  const arrivalBaseName = arrivalSpec.name.toLowerCase();
   const corridorCandidates = KNOWN_LANDMARKS.map((lm) => {
     const geom = pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, lm.lat, lm.lon);
     const altAtAbeam = estimateCorridorAltitudeFt(cruiseAlt, geom.progressPct);
     const maxVisibleMiles = computeMaxVisibleDistanceMiles(lm.category, altAtAbeam);
     return { lm, ...geom, maxVisibleMiles };
   })
-    .filter(
-      (item) =>
+    .filter((item) => {
+      const lmLower = item.lm.name.toLowerCase();
+      const dupTerminal =
+        lmLower.includes(climbBaseName) ||
+        climbBaseName.includes(lmLower.split('&')[0].trim()) ||
+        lmLower.includes(arrivalBaseName) ||
+        arrivalBaseName.includes(lmLower.split('&')[0].trim());
+      return (
         item.distMiles <= item.maxVisibleMiles &&
-        item.progressPct >= 4 &&
-        item.progressPct <= 96 &&
-        !item.lm.name.toLowerCase().includes(o.city.toLowerCase()) &&
-        !item.lm.name.toLowerCase().includes(d.city.toLowerCase())
-    )
+        item.progressPct >= 0.4 &&
+        item.progressPct <= 99.6 &&
+        !dupTerminal
+      );
+    })
     .sort((a, b) => a.distMiles / a.maxVisibleMiles - b.distMiles / b.maxVisibleMiles);
 
   const corridorHits: typeof corridorCandidates = [];
-  const minSpacingMi = miles < 140 ? 4 : 12;
   for (const cand of corridorCandidates) {
-    if (corridorHits.length >= 8) break;
+    if (corridorHits.length >= 9) break;
+    const isNearHub = cand.progressPct <= 14 || cand.progressPct >= 86;
+    const minSpacingMi = isNearHub ? 2.0 : miles < 140 ? 4 : 12;
     const tooClose = corridorHits.some(
       (ex) => haversineMiles(ex.lm.lat, ex.lm.lon, cand.lm.lat, cand.lm.lon) < minSpacingMi
     );
