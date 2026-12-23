@@ -1183,6 +1183,7 @@ export default function App() {
       (!isWideScreen && dockDetent === 'full')
   );
   const backGuardPushedRef = useRef(false);
+  const prevTabBeforeSettingsRef = useRef<NavTab>('search');
 
   const dismissTopOverlay = useRef<() => boolean>(() => false);
   dismissTopOverlay.current = () => {
@@ -1763,6 +1764,9 @@ export default function App() {
 
   const openSettings = () => {
     userInteractedRef.current = true;
+    if (activeTab !== 'settings') {
+      prevTabBeforeSettingsRef.current = activeTab;
+    }
     setIsSimulating(false);
     setFollowPlane(false);
     setSelectedPoiId(null);
@@ -1771,6 +1775,21 @@ export default function App() {
     setScenicToast(null);
     setActiveTab('settings');
     setDockDetent('half');
+  };
+
+  const closeSettings = () => {
+    userInteractedRef.current = true;
+    const prev = prevTabBeforeSettingsRef.current;
+    if (prev === 'detail' && activeFlight) {
+      setActiveTab('detail');
+      setDockDetent(isWideScreen ? 'full' : 'pill');
+    } else if (prev === 'flights') {
+      setActiveTab('flights');
+      setDockDetent(isWideScreen ? 'full' : 'half');
+    } else {
+      setActiveTab('search');
+      setDockDetent(isWideScreen ? 'full' : 'half');
+    }
   };
 
   const closeMyFlights = () => {
@@ -2166,7 +2185,7 @@ export default function App() {
                     onExpandToHalf={() => setDockDetent('half')}
                     onStartOnboarding={() => setShowOnboarding(true)}
                     onGoHome={() => handleGoHome('overview')}
-                    onClose={returnToActiveFlightPill}
+                    onClose={closeSettings}
                   />
                 </Suspense>
               ) : activeTab === 'search' ? (
@@ -3211,8 +3230,10 @@ export default function App() {
                       : selectedPoi
                       ? `${
                           selectedPoi.side === 'BOTH'
-                            ? 'Both Windows'
-                            : `${selectedPoi.side === 'LEFT' ? 'Left' : 'Right'} Window`
+                            ? '↔ Both Windows'
+                            : selectedPoi.side === 'LEFT'
+                            ? '← Left Window'
+                            : 'Right Window →'
                         } · ${formatEtaHoursMin(selectedPoi.etaMinutes)} · ${
                           estimateFlightAltitude(activeFlight, selectedPoi.progressPct).formattedFt
                         }`

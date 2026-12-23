@@ -1130,8 +1130,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 ...(userSide
                   ? [{ id: 'mine', label: `Mine (${userSide === 'LEFT' ? 'L' : 'R'})` }]
                   : []),
-                { id: 'LEFT', label: 'Left' },
-                { id: 'RIGHT', label: 'Right' },
+                { id: 'LEFT', label: '← Left' },
+                { id: 'RIGHT', label: 'Right →' },
               ].map((tab) => {
                 const isActiveTab = poiFilter === tab.id;
                 return (
@@ -1283,7 +1283,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 if (entry.kind === 'celestial') {
                   const m = entry.moment;
                   const sideTag =
-                    m.side === 'LEFT' ? '◀ Left' : m.side === 'RIGHT' ? 'Right ▶' : 'Ahead';
+                    m.side === 'LEFT' ? '← Left' : m.side === 'RIGHT' ? 'Right →' : 'Ahead';
                   return (
                     <React.Fragment key={m.id}>
                       {showCompactGap && (
@@ -1449,10 +1449,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                             }
                           >
                             {poi.side === 'LEFT'
-                              ? 'Left'
+                              ? '← Left'
                               : poi.side === 'RIGHT'
-                              ? 'Right'
-                              : 'Both'}
+                              ? 'Right →'
+                              : '↔ Both'}
                           </span>
                           <span className="text-white/35 font-normal normal-case">·</span>
                           <span className="text-white/50 font-mono-tabular font-normal normal-case">
@@ -1528,10 +1528,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                           }`}
                         >
                           {poi.side === 'BOTH'
-                            ? 'Both Windows'
+                            ? '↔ Both Windows'
                             : poi.side === 'LEFT'
-                            ? 'Left Window'
-                            : 'Right Window'}
+                            ? '← Left Window'
+                            : 'Right Window →'}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span
