@@ -50,7 +50,7 @@ function poiWeight(poi: ScenicPOI): number {
     poi.category === 'Aurora'
   ) {
     base = 0.92;
-  } else if (poi.category === 'Coastline' || poi.category === 'Island' || poi.category === 'Waterfall') {
+  } else if (poi.category === 'Coastline' || poi.category === 'Island' || poi.category === 'Waterway') {
     base = 0.82;
   }
   const distBonus = poi.distanceNm <= 25 ? 1.08 : poi.distanceNm <= 55 ? 0.95 : 0.78;
