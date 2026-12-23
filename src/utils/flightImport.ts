@@ -1,10 +1,10 @@
 import { AIRPORTS, findAirport } from '../data/airports';
 import type { AirportInfo } from '../types/flight';
 import {
-  resolveAirportTimezone,
   resolveYearlessDate,
   resolveYearlessJulianDay,
 } from './flightTime';
+import { resolveFlightNumber } from './flightNumberResolver';
 
 export interface ParsedFlightImport {
   flightNumber?: string;
@@ -16,28 +16,6 @@ export interface ParsedFlightImport {
   bookingCode?: string;
   sourceLabel: string;
 }
-
-const AIRLINE_ICAO_PREFIX: Record<string, string> = {
-  AS: 'ASA',
-  DL: 'DAL',
-  AA: 'AAL',
-  UA: 'UAL',
-  WN: 'SWA',
-  HA: 'HAL',
-  B6: 'JBU',
-  BA: 'BAW',
-  LH: 'DLH',
-  AF: 'AFR',
-  LX: 'SWR',
-  AC: 'ACA',
-  NZ: 'ANZ',
-  QF: 'QFA',
-  SQ: 'SIA',
-  NH: 'ANA',
-  JL: 'JAL',
-  EK: 'UAE',
-  WF: 'WIF',
-};
 
 const KNOWN_IATA_SET = new Set(AIRPORTS.map((a) => a.iata.toUpperCase()));
 
@@ -193,7 +171,7 @@ export function parsePastedFlightText(
 /**
  * Decodes an IATA Bar Coded Boarding Pass (BCBP M1 standard) string directly into
  * Flight #, Origin, Destination, Date, Booking Code, and exact Seat Number!
- * Example: M1SUHAR/ZAK           ECPWLHQ KOAHNLAS 1067 355Y014F0042 100
+ * Example: M1DOE/JANE            ETEST01 KOAHNLAS 1067 355Y014F0042 100
  */
 export function parseIataBcbpString(
   raw: string,
@@ -235,56 +213,149 @@ export function parseIataBcbpString(
   };
 }
 
+export interface BarcodeLike {
+  rawValue?: string;
+}
+
+export interface BarcodeDetectorLike {
+  detect: (source: ImageBitmap | HTMLImageElement | HTMLCanvasElement | Blob | ImageData) => Promise<BarcodeLike[]>;
+}
+
+let cachedPonyfillDetector: BarcodeDetectorLike | null = null;
+
+async function getBarcodeDetectorInstance(): Promise<BarcodeDetectorLike> {
+  // Prefer native BarcodeDetector only when it exists and supports Aztec boarding passes
+  const NativeCtor =
+    typeof window !== 'undefined'
+      ? (
+          window as unknown as {
+            BarcodeDetector?: {
+              new (opts?: { formats?: string[] }): BarcodeDetectorLike;
+              getSupportedFormats?: () => Promise<string[]>;
+            };
+          }
+        ).BarcodeDetector
+      : undefined;
+
+  if (NativeCtor) {
+    try {
+      const supported =
+        typeof NativeCtor.getSupportedFormats === 'function'
+          ? await NativeCtor.getSupportedFormats()
+          : ['aztec', 'pdf417', 'qr_code'];
+      if (supported.includes('aztec')) {
+        return new NativeCtor({
+          formats: ['aztec', 'pdf417', 'qr_code', 'data_matrix'],
+        });
+      }
+    } catch {
+      // Fall through to WASM ponyfill
+    }
+  }
+
+  if (cachedPonyfillDetector) return cachedPonyfillDetector;
+
+  // Lazily load barcode-detector/ponyfill only when scanning is triggered (keeps initial load fast)
+  const ponyfill = await import('barcode-detector/ponyfill');
+  const rawBase =
+    typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+      ? import.meta.env.BASE_URL
+      : '/';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  ponyfill.prepareZXingModule({
+    overrides: {
+      locateFile: (filePath: string, prefix: string) =>
+        filePath.endsWith('.wasm') ? `${base}wasm/zxing_reader.wasm` : `${prefix}${filePath}`,
+    },
+  });
+
+  cachedPonyfillDetector = new ponyfill.BarcodeDetector({
+    formats: ['aztec', 'pdf417', 'qr_code', 'data_matrix'],
+  }) as unknown as BarcodeDetectorLike;
+  return cachedPonyfillDetector;
+}
+
+async function prepareScanSource(file: File): Promise<{
+  source: ImageBitmap | HTMLCanvasElement | File;
+  cleanup: () => void;
+}> {
+  if (typeof createImageBitmap !== 'function') {
+    return { source: file, cleanup: () => undefined };
+  }
+  const bitmap = await createImageBitmap(file);
+  const maxDim = 1600;
+  if (
+    typeof document !== 'undefined' &&
+    (bitmap.width > maxDim || bitmap.height > maxDim)
+  ) {
+    const scale = maxDim / Math.max(bitmap.width, bitmap.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      return { source: canvas, cleanup: () => undefined };
+    }
+  }
+  return { source: bitmap, cleanup: () => bitmap.close() };
+}
+
 /**
- * Scans an uploaded boarding pass photo/screenshot (Aztec, PDF417, QR) using the browser's
- * native BarcodeDetector API and decodes IATA BCBP flight & seat details!
+ * Decodes an image source using a supplied BarcodeDetector instance (testable in Node & browsers).
+ */
+export async function decodeBoardingPassWithDetector(
+  source: ImageBitmap | HTMLImageElement | HTMLCanvasElement | Blob | ImageData,
+  detector: BarcodeDetectorLike,
+  referenceDate: Date = new Date()
+): Promise<{
+  flight: ParsedFlightImport | null;
+  rawValue?: string;
+  error?: string;
+}> {
+  const codes = await detector.detect(source);
+  for (const code of codes) {
+    const val = code.rawValue?.trim();
+    if (!val) continue;
+    const parsed = parseIataBcbpString(val, referenceDate) ?? parsePastedFlightText(val, referenceDate);
+    if (parsed) {
+      return {
+        flight: { ...parsed, sourceLabel: 'Boarding Pass Scan' },
+        rawValue: val,
+      };
+    }
+  }
+  return {
+    flight: null,
+    error:
+      'No boarding pass barcode detected in that image. Try cropping closer to the square Aztec/QR code.',
+  };
+}
+
+/**
+ * Scans an uploaded boarding pass photo/screenshot (Aztec, PDF417, QR) on iPhone Safari,
+ * Android, and desktop using native BarcodeDetector when available or lazy-loaded
+ * barcode-detector/ponyfill backed by a self-hosted WASM decoder.
  */
 export async function scanBoardingPassImage(file: File): Promise<{
   flight: ParsedFlightImport | null;
   error?: string;
 }> {
-  const BarcodeDetectorCtor = (
-    window as unknown as {
-      BarcodeDetector?: new (opts?: { formats?: string[] }) => {
-        detect: (source: ImageBitmap | HTMLImageElement) => Promise<Array<{ rawValue?: string }>>;
-      };
-    }
-  ).BarcodeDetector;
-
-  if (!BarcodeDetectorCtor) {
-    return {
-      flight: null,
-      error:
-        'Your browser does not support native barcode scanning yet — paste your confirmation text or flight # into the search bar above instead!',
-    };
-  }
-
   try {
-    const detector = new BarcodeDetectorCtor({
-      formats: ['aztec', 'pdf417', 'qr_code', 'data_matrix'],
-    });
-    const bitmap = await createImageBitmap(file);
+    const detector = await getBarcodeDetectorInstance();
+    const { source, cleanup } = await prepareScanSource(file);
     try {
-      const codes = await detector.detect(bitmap);
-      for (const code of codes) {
-        const val = code.rawValue?.trim();
-        if (!val) continue;
-        const parsed = parseIataBcbpString(val) ?? parsePastedFlightText(val);
-        if (parsed) {
-          return { flight: { ...parsed, sourceLabel: 'Boarding Pass Scan' } };
-        }
-      }
+      const res = await decodeBoardingPassWithDetector(source, detector);
+      return { flight: res.flight, error: res.error };
     } finally {
-      bitmap.close();
+      cleanup();
     }
-    return {
-      flight: null,
-      error: 'No boarding pass barcode detected in that image. Try cropping closer to the square Aztec/QR code.',
-    };
   } catch {
     return {
       flight: null,
-      error: 'Could not read that image. Try a crisp screenshot of your Apple Wallet or airline boarding pass.',
+      error:
+        'Could not read that image. Try a crisp screenshot of your Apple Wallet or airline boarding pass, or paste your confirmation text above.',
     };
   }
 }
@@ -407,9 +478,8 @@ export function parseCalendarIcs(icsText: string): ParsedFlightImport[] {
 }
 
 /**
- * Keyless live flight number route & airline lookup via adsbdb (primary, planelive.com stack)
- * with adsb.lol routeset fallback for the Smart Search bar.
- * Resolves any real commercial flight # (e.g. "DL 650", "AS 1067", "UA 837") automatically!
+ * Resolves a commercial flight number (e.g. "DL 650", "AS 1067", "UA 837") via the
+ * unified 4-source flightNumberResolver (adsb.lol history -> VRS -> US DOT -> adsbdb).
  */
 export async function lookupLiveFlightCallsign(rawQuery: string): Promise<{
   flightNumber: string;
@@ -417,119 +487,17 @@ export async function lookupLiveFlightCallsign(rawQuery: string): Promise<{
   destination: AirportInfo;
   airlineName?: string;
   sourceLabel?: string;
+  usualDepartureLocal?: string;
 } | null> {
-  const m = rawQuery.trim().toUpperCase().match(/^([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})$/);
-  if (!m) return null;
-  const iataPrefix = m[1];
-  const num = m[2];
-  const icaoPrefix = AIRLINE_ICAO_PREFIX[iataPrefix] ?? iataPrefix;
-  const callsign = `${icaoPrefix}${num}`;
-
-  const toAirportFromAdsbdb = (a?: {
-    iata_code?: string;
-    icao_code?: string;
-    name?: string;
-    municipality?: string;
-    country_iso_name?: string;
-    latitude?: number;
-    longitude?: number;
-  }): AirportInfo | undefined => {
-    if (!a?.iata_code) return undefined;
-    const known = findAirport(a.iata_code);
-    if (known) return known;
-    if (typeof a.latitude !== 'number' || typeof a.longitude !== 'number') return undefined;
-    return {
-      iata: a.iata_code.toUpperCase(),
-      icao: (a.icao_code || a.iata_code).toUpperCase(),
-      name: a.name || a.iata_code.toUpperCase(),
-      city: a.municipality || a.name || a.iata_code.toUpperCase(),
-      country: a.country_iso_name || '',
-      lat: a.latitude,
-      lon: a.longitude,
-      timezone: resolveAirportTimezone(a.latitude, a.longitude),
-    };
+  const result = await resolveFlightNumber(rawQuery);
+  const top = result.candidates[0];
+  if (!top) return null;
+  return {
+    flightNumber: top.flightNumber,
+    origin: top.origin,
+    destination: top.destination,
+    airlineName: top.airlineName,
+    sourceLabel: top.confidenceLabel,
+    usualDepartureLocal: top.usualDepartureLocal,
   };
-
-  // 1. Primary: free keyless adsbdb callsign route & airline lookup
-  try {
-    const ctrl = new AbortController();
-    const t = window.setTimeout(() => ctrl.abort(), 3500);
-    const res = await fetch(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(callsign)}`, {
-      signal: ctrl.signal,
-    });
-    window.clearTimeout(t);
-    if (res.ok) {
-      const json = (await res.json()) as {
-        response?: {
-          flightroute?: {
-            airline?: { name?: string };
-            origin?: {
-              iata_code?: string;
-              icao_code?: string;
-              name?: string;
-              municipality?: string;
-              country_iso_name?: string;
-              latitude?: number;
-              longitude?: number;
-            };
-            destination?: {
-              iata_code?: string;
-              icao_code?: string;
-              name?: string;
-              municipality?: string;
-              country_iso_name?: string;
-              latitude?: number;
-              longitude?: number;
-            };
-          };
-        };
-      };
-      const fr = json.response?.flightroute;
-      const origin = toAirportFromAdsbdb(fr?.origin);
-      const destination = toAirportFromAdsbdb(fr?.destination);
-      if (origin && destination && origin.iata !== destination.iata) {
-        return {
-          flightNumber: `${iataPrefix} ${num}`,
-          origin,
-          destination,
-          airlineName: fr?.airline?.name,
-          sourceLabel: 'Live Route (adsbdb)',
-        };
-      }
-    }
-  } catch {
-    // Fall through to adsb.lol routeset
-  }
-
-  // 2. Fallback: adsb.lol routeset API
-  try {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 3500);
-    const res = await fetch('https://api.adsb.lol/api/0/routeset', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ planes: [{ callsign, lat: 0, lng: 0 }] }),
-      signal: controller.signal,
-    });
-    window.clearTimeout(timer);
-    if (!res.ok) return null;
-    const data = (await res.json()) as Array<{
-      _airport_codes_iata?: string;
-      airport_codes?: string;
-    }>;
-    const routeStr = data?.[0]?._airport_codes_iata || data?.[0]?.airport_codes || '';
-    const codes = routeStr.split('-').map((c) => c.trim()).filter(Boolean);
-    if (codes.length < 2) return null;
-    const origin = findAirport(codes[0]);
-    const destination = findAirport(codes[codes.length - 1]);
-    if (!origin || !destination || origin.iata === destination.iata) return null;
-    return {
-      flightNumber: `${iataPrefix} ${num}`,
-      origin,
-      destination,
-      sourceLabel: 'Live Route (adsb.lol)',
-    };
-  } catch {
-    return null;
-  }
 }

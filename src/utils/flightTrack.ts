@@ -11,6 +11,27 @@ export function shortestAngleDiff(from: number, to: number): number {
   return ((((to - from + 180) % 360) + 360) % 360) - 180;
 }
 
+/**
+ * Unwraps a target longitude into the continuous coordinate branch nearest to referenceLon
+ * so routes, markers, and bounding boxes crossing the +/-180 Pacific date line stay contiguous.
+ */
+export function unwrapLongitudeNear(lon: number, referenceLon: number): number {
+  return referenceLon + shortestAngleDiff(referenceLon, lon);
+}
+
+/**
+ * Keeps longitudes continuous across the antimeridian (+/-180) along a track.
+ */
+export function unwrapTrackLongitudes(coords: Array<[number, number]>): Array<[number, number]> {
+  if (coords.length <= 1) return coords;
+  const out: Array<[number, number]> = [[coords[0][0], coords[0][1]]];
+  for (let i = 1; i < coords.length; i++) {
+    const prevLon = out[i - 1][0];
+    out.push([prevLon + shortestAngleDiff(prevLon, coords[i][0]), coords[i][1]]);
+  }
+  return out;
+}
+
 function toVec3(lon: number, lat: number): [number, number, number] {
   const phi = lat * DEG;
   const lam = lon * DEG;
@@ -223,8 +244,10 @@ export function buildFlightTrackCoords(flight: FlightRecord): Array<[number, num
 
   if (totalLen < 1e-6) return smoothPts;
 
-  // 160 uniformly spaced spherical great-circle samples along the entire route
-  const totalSamples = 160;
+  // Adaptive uniformly spaced spherical samples so ultra-long-haul routes stay smooth
+  // and runway climb/approach legs are never undersampled.
+  const totalNm = totalLen * 3440.065;
+  const totalSamples = totalNm > 4000 ? 320 : totalNm > 1200 ? 240 : 160;
   const dense: Array<[number, number]> = [];
   let segIdx = 0;
 
@@ -266,13 +289,22 @@ export function getPlanePosition(
   const exactIdx = (Math.max(0, Math.min(100, progressPct)) / 100) * (coords.length - 1);
   const floorIdx = Math.max(0, Math.min(coords.length - 2, Math.floor(exactIdx)));
   const pos = sampleSplineAt(coords, exactIdx);
-  const lookAheadIdx = Math.min(coords.length - 1, exactIdx + 2.5);
+
+  // Physical arc-length look-ahead (~12 nm at cruise, clamped to [1.0, 2.2] indices) so heading
+  // stays crisp on short hops and glides smoothly across runway turns without snapping at 100%.
+  const localStepNm = Math.max(
+    0.2,
+    angularDistRad(coords[floorIdx], coords[Math.min(coords.length - 1, floorIdx + 1)]) * 3440.065
+  );
+  const lookAheadSteps = Math.max(1.0, Math.min(2.2, 12.0 / localStepNm));
+  const lookAheadIdx = Math.min(coords.length - 1, exactIdx + lookAheadSteps);
   let nextPos: [number, number];
   if (lookAheadIdx > exactIdx + 0.05) {
     nextPos = sampleSplineAt(coords, lookAheadIdx);
   } else {
     // At/near 100%, extend forward along the final approach heading instead of looking backwards
-    const prevPos = sampleSplineAt(coords, Math.max(0, exactIdx - 1.5));
+    const prevIdx = Math.max(0, exactIdx - lookAheadSteps);
+    const prevPos = sampleSplineAt(coords, prevIdx);
     const finalHeading = computeBearingDeg(prevPos, pos);
     const stepNm = Math.max(0.5, angularDistRad(prevPos, pos) * 3440.065);
     nextPos = destinationPointNm(pos, finalHeading, stepNm);

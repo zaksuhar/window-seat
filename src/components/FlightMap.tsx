@@ -39,6 +39,7 @@ import type { PoiVisibilityEvaluation } from '../utils/visibility';
 import { PassportIcon } from './PassportIcon';
 import { MorphIcon } from './MorphIcon';
 import { loadGeodataManifest, type GeodataManifest } from '../utils/geoDataLoader';
+import { flightPlaybackStore } from '../utils/flightPlaybackStore';
 
 const LazyEarthHybridMap = React.lazy(() => import('./EarthHybridMap'));
 
@@ -415,6 +416,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   }, []);
 
   const loadedTopoHighDetailRef = useRef<boolean | null>(null);
+
   useEffect(() => {
     if (showEarthHybrid) return;
     if (landGeo && loadedTopoHighDetailRef.current === useHighDetailOffline) return;
@@ -658,6 +660,21 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     onZoomSpeedFactorChange,
   ]);
 
+  const [offlineCanvasPct, setOfflineCanvasPct] = useState<number>(flightProgressPct);
+
+  useEffect(() => {
+    setOfflineCanvasPct(flightProgressPct);
+  }, [flightProgressPct]);
+
+  useEffect(() => {
+    if (showEarthHybrid || !activeFlight) return;
+    return flightPlaybackStore.subscribe((evt) => {
+      if (evt.flightId === activeFlight.id) {
+        setOfflineCanvasPct(evt.progressPct);
+      }
+    });
+  }, [showEarthHybrid, activeFlight?.id]);
+
   useEffect(() => {
     if (showEarthHybrid) return;
     const canvas = canvasRef.current;
@@ -805,7 +822,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
 
       const { pos: planeCoord, nextPos: planeNextCoord, floorIdx } = getPlanePosition(
         allCoords,
-        flightProgressPct
+        offlineCanvasPct
       );
       const flownCoords = [...allCoords.slice(0, floorIdx + 1), planeCoord];
       const aheadCoords = [planeCoord, ...allCoords.slice(floorIdx + 1)];
@@ -822,12 +839,17 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         ctx.setLineDash([]);
       }
 
-      if (flownCoords.length >= 2 && flightProgressPct > 0) {
+      if (flownCoords.length >= 2 && offlineCanvasPct > 0) {
         const startPt = projection(flownCoords[0]);
         const endPt = projection(flownCoords[flownCoords.length - 1]);
         ctx.beginPath();
         pathGen({ type: 'LineString', coordinates: flownCoords });
-        if (startPt && endPt && (startPt[0] !== endPt[0] || startPt[1] !== endPt[1])) {
+        const canUseGradient =
+          startPt &&
+          endPt &&
+          (startPt[0] !== endPt[0] || startPt[1] !== endPt[1]) &&
+          Math.hypot(endPt[0] - startPt[0], endPt[1] - startPt[1]) < width * 0.88;
+        if (canUseGradient && startPt && endPt) {
           const grad = ctx.createLinearGradient(startPt[0], startPt[1], endPt[0], endPt[1]);
           grad.addColorStop(0, '#FACC15');
           grad.addColorStop(0.5, '#38BDF8');
@@ -841,6 +863,22 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         ctx.lineJoin = 'round';
         ctx.stroke();
       }
+
+      const placedCanvasLabels: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      const tryReserveLabelBox = (
+        x1: number,
+        y1: number,
+        x2: number,
+        y2: number,
+        force = false
+      ): boolean => {
+        const overlaps = placedCanvasLabels.some(
+          (b) => !(x2 < b.x1 || x1 > b.x2 || y2 < b.y1 || y1 > b.y2)
+        );
+        if (overlaps && !force) return false;
+        placedCanvasLabels.push({ x1, y1, x2, y2 });
+        return true;
+      };
 
       for (const apt of [flight.origin, flight.destination]) {
         const pt = projection([apt.lon, apt.lat]);
@@ -858,16 +896,28 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         const tw = ctx.measureText(label).width;
         const bx = pt[0] + 9;
         const by = pt[1] - 11;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 12, 20, 6);
-        ctx.fill();
-        ctx.fillStyle = '#000000';
-        ctx.fillText(label, bx + 6, by + 13.5);
+        if (tryReserveLabelBox(bx - 2, by - 2, bx + tw + 14, by + 22, true)) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.roundRect(bx, by, tw + 12, 20, 6);
+          ctx.fill();
+          ctx.fillStyle = '#000000';
+          ctx.fillText(label, bx + 6, by + 13.5);
+        }
       }
 
       const userSide = flight.seat?.confirmedBeforeTakeoff ? flight.seat.side : null;
-      for (const poi of flight.pois) {
+      // Draw selected & nearby POIs last so they get top label priority without overlapping
+      const orderedPois = [...flight.pois].sort((a, b) => {
+        const aPrio =
+          (a.id === selectedPoiId ? 3 : 0) +
+          (Math.abs(a.progressPct - flightProgressPct) <= 9 ? 2 : 0);
+        const bPrio =
+          (b.id === selectedPoiId ? 3 : 0) +
+          (Math.abs(b.progressPct - flightProgressPct) <= 9 ? 2 : 0);
+        return aPrio - bPrio;
+      });
+      for (const poi of orderedPois) {
         const pt = projection([poi.lon, poi.lat]);
         if (!pt) continue;
         hitPois.push({ x: pt[0], y: pt[1], poi });
@@ -924,17 +974,19 @@ export const FlightMap: React.FC<FlightMapProps> = ({
           const tw = ctx.measureText(labelText).width;
           const lx = pt[0] - tw / 2 - 7;
           const ly = pt[1] - 24;
-          ctx.fillStyle = isSelected ? '#FFFFFF' : 'rgba(24, 24, 28, 0.9)';
-          ctx.beginPath();
-          ctx.roundRect(lx, ly, tw + 14, 18, 6);
-          ctx.fill();
-          if (!isSelected) {
-            ctx.strokeStyle = isNearby ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.16)';
-            ctx.lineWidth = 0.8;
-            ctx.stroke();
+          if (tryReserveLabelBox(lx - 3, ly - 3, lx + tw + 17, ly + 21, isSelected)) {
+            ctx.fillStyle = isSelected ? '#FFFFFF' : 'rgba(24, 24, 28, 0.9)';
+            ctx.beginPath();
+            ctx.roundRect(lx, ly, tw + 14, 18, 6);
+            ctx.fill();
+            if (!isSelected) {
+              ctx.strokeStyle = isNearby ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.16)';
+              ctx.lineWidth = 0.8;
+              ctx.stroke();
+            }
+            ctx.fillStyle = isSelected ? '#000000' : '#FFFFFF';
+            ctx.fillText(labelText, lx + 7, ly + 12.5);
           }
-          ctx.fillStyle = isSelected ? '#000000' : '#FFFFFF';
-          ctx.fillText(labelText, lx + 7, ly + 12.5);
         }
 
         ctx.restore();
@@ -983,7 +1035,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     showEarthHybrid,
     flights,
     activeFlight,
-    flightProgressPct,
+    offlineCanvasPct,
     selectedPoiId,
     mode,
     landGeo,
@@ -1484,7 +1536,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                       <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Open-Meteo</a> &amp; <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NOAA</a> · Clouds, DEM &amp; METAR/Aurora
                     </div>
                     <div>
-                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> · Airplanes.live · <a href="https://adsb.fi/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.fi</a> · <a href="https://adsb.one/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.one</a> · <a href="https://wingbits.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Wingbits</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a>
+                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> (ODbL) · <a href="https://vrs-standing-data.adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">VRS</a> · <a href="https://www.transtats.bts.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">US DOT</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · Flight Routes
                     </div>
                     <div className="pt-1.5 mt-1 border-t border-white/[0.08] text-[9.5px] text-white/45 leading-snug">
                       Privacy: Opt-in GPS &amp; flight logs stay strictly on your device — never uploaded or sold.
@@ -1507,13 +1559,34 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                 aria-label="Data providers and attribution"
                 aria-expanded={showMapMenu}
                 title="Data Providers & Attribution"
-                className={`w-10 h-10 rounded-full ios-glass-rail flex items-center justify-center transition active:scale-95 ${
+                className={`w-11 h-11 rounded-full ios-glass-rail flex items-center justify-center transition active:scale-95 ${
                   showMapMenu
                     ? 'bg-white/24 text-white ring-1 ring-white/25'
                     : 'text-white/75 hover:text-white hover:bg-white/12'
                 }`}
               >
                 <Info className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Always-Visible Compact Map Source Credits */}
+          {!isMobileExpanded && (isSideBySide || !hasOpenMapCard) && (
+            <div
+              style={isSideBySide ? undefined : { bottom: controlsBottomOffset }}
+              className="absolute left-3 lg:bottom-4 z-20 max-w-[calc(100vw-88px)] pointer-events-auto"
+            >
+              <button
+                type="button"
+                onClick={() => setShowMapMenu((v) => !v)}
+                className="px-2 py-0.5 rounded-md bg-black/55 backdrop-blur-sm border border-white/10 text-[9.5px] leading-tight text-white/70 hover:text-white transition text-left truncate max-w-full cursor-pointer"
+                title="View full map & data credits"
+              >
+                {useMapLibreGlobe
+                  ? satelliteEnabled
+                    ? '© Esri · © OpenFreeMap / © OSM · AWS Terrain · adsb.lol'
+                    : '© OpenFreeMap / © OpenStreetMap · AWS Terrain · adsb.lol'
+                  : 'Natural Earth · OurAirports · Offline Map'}
               </button>
             </div>
           )}

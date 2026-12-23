@@ -19,3 +19,9 @@ jobs:
       - run: bun install
       - name: Type-check TypeScript
         run: bun run lint
+      - name: Run unit tests
+        run: bun run test
+      - name: Build static PWA
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+        run: bun run build

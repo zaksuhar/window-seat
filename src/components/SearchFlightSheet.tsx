@@ -35,13 +35,13 @@ import { DarkDatePicker } from './DarkDatePicker';
 import { FEELING_LUCKY_ROUTES, REAL_POPULAR_SCENIC_ROUTES } from '../data/realPopularRoutes';
 import { formatLocalDateISO } from '../utils/flightTime';
 import { loadGlobalAirports } from '../utils/geoDataLoader';
-import { buildRouteGuideFlight } from '../utils/routePlanner';
+import { tryBuildRouteGuideFlight } from '../utils/routePlanner';
 import {
   getRatingBadgeStyle,
   optimizeFlightOverviewLive,
   scoreFlightUnified,
 } from '../utils/liveRouteIntelligence';
-import { fetchLiveFlightTelemetry, type AuroraForecast } from '../utils/liveTelemetry';
+import type { AuroraForecast } from '../utils/liveTelemetry';
 import {
   buildOfflineFallbackWeather,
   computeRouteSunGlare,
@@ -50,18 +50,25 @@ import {
 import type { DockDetent } from './FlightDetailSheet';
 import { scanGmailForFlights, type ExtractedGmailFlight } from '../utils/gmailScanner';
 import {
-  lookupLiveFlightCallsign,
   parseCalendarIcs,
   parseFlightyCsv,
   parsePastedFlightText,
   scanBoardingPassImage,
   type ParsedFlightImport,
 } from '../utils/flightImport';
+import {
+  resolveFlightNumber,
+  suggestDateForUsualTime,
+  type FlightNumberLookupResult,
+  type ResolvedFlightRouteCandidate,
+} from '../utils/flightNumberResolver';
 
 interface SearchFlightSheetProps {
   dockDetent: DockDetent;
   isOffline: boolean;
   auroraForecast?: AuroraForecast | null;
+  initialFlightQuery?: string | null;
+  onConsumeInitialFlightQuery?: () => void;
   gmailUser: User | null;
   gmailToken: string | null;
   isConnectingGmail: boolean;
@@ -77,34 +84,14 @@ interface SearchFlightSheetProps {
 
 const POPULAR_ROUTES = REAL_POPULAR_SCENIC_ROUTES;
 
-const FLIGHT_NUMBER_CATALOG = [
-  { flightNo: 'AS 1067', airline: 'Alaska Airlines', origin: 'KOA', dest: 'HNL', depTime: '11:20' },
-  { flightNo: 'AS 1068', airline: 'Alaska Airlines', origin: 'HNL', dest: 'KOA', depTime: '09:15' },
-  { flightNo: 'AS 1129', airline: 'Alaska Airlines', origin: 'OGG', dest: 'ITO', depTime: '17:39' },
-  { flightNo: 'AS 95', airline: 'Alaska Airlines', origin: 'SEA', dest: 'ANC', depTime: '08:00' },
-  { flightNo: 'AS 810', airline: 'Alaska Airlines', origin: 'LIH', dest: 'SEA', depTime: '13:15' },
-  { flightNo: 'DL 650', airline: 'Delta Air Lines', origin: 'HNL', dest: 'JFK', depTime: '18:00' },
-  { flightNo: 'DL 5780', airline: 'Delta Connection', origin: 'LGA', dest: 'MKE', depTime: '20:59' },
-  { flightNo: 'DL 1', airline: 'Delta Air Lines', origin: 'JFK', dest: 'LHR', depTime: '19:30' },
-  { flightNo: 'DL 401', airline: 'Delta Air Lines', origin: 'JFK', dest: 'LAX', depTime: '08:30' },
-  { flightNo: 'UA 1', airline: 'United Airlines', origin: 'SFO', dest: 'SIN', depTime: '22:45' },
-  { flightNo: 'UA 837', airline: 'United Airlines', origin: 'SFO', dest: 'NRT', depTime: '11:15' },
-  { flightNo: 'UA 363', airline: 'United Airlines', origin: 'DEN', dest: 'KOA', depTime: '10:30' },
-  { flightNo: 'AA 100', airline: 'American Airlines', origin: 'JFK', dest: 'LHR', depTime: '18:15' },
-  { flightNo: 'AA 1', airline: 'American Airlines', origin: 'JFK', dest: 'LAX', depTime: '07:00' },
-  { flightNo: 'HA 11', airline: 'Hawaiian Airlines', origin: 'SFO', dest: 'HNL', depTime: '09:00' },
-  { flightNo: 'HA 24', airline: 'Hawaiian Airlines', origin: 'HNL', dest: 'OGG', depTime: '14:20' },
-  { flightNo: 'BA 112', airline: 'British Airways', origin: 'JFK', dest: 'LHR', depTime: '18:30' },
-  { flightNo: 'BA 175', airline: 'British Airways', origin: 'LHR', dest: 'JFK', depTime: '09:45' },
-  { flightNo: 'LX 17', airline: 'SWISS', origin: 'JFK', dest: 'ZRH', depTime: '17:55' },
-  { flightNo: 'B6 23', airline: 'JetBlue', origin: 'JFK', dest: 'LAX', depTime: '08:00' },
-  { flightNo: 'WN 1245', airline: 'Southwest', origin: 'LAS', dest: 'SFO', depTime: '12:30' },
-];
+const FLIGHT_NUMBER_INPUT_RE = /^(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{2,3}\s?\d{1,4}$/;
 
 export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   dockDetent,
   isOffline,
   auroraForecast = null,
+  initialFlightQuery = null,
+  onConsumeInitialFlightQuery,
   gmailUser,
   gmailToken,
   isConnectingGmail,
@@ -123,6 +110,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [showUniversalAc, setShowUniversalAc] = useState(false);
   const [showOriginAc, setShowOriginAc] = useState(false);
   const [showDestAc, setShowDestAc] = useState(false);
+  const [originActiveIdx, setOriginActiveIdx] = useState(0);
+  const [destActiveIdx, setDestActiveIdx] = useState(0);
 
   const [flightNumber, setFlightNumber] = useState('');
   const [seatCode, setSeatCode] = useState('');
@@ -131,6 +120,15 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   );
   const [departureTime, setDepartureTime] = useState('12:30');
   const universalInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (initialFlightQuery && initialFlightQuery.trim()) {
+      setUniversalQuery(initialFlightQuery.trim());
+      setShowUniversalAc(true);
+      setErrorMsg(null);
+      onConsumeInitialFlightQuery?.();
+    }
+  }, [initialFlightQuery, onConsumeInitialFlightQuery]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -142,8 +140,9 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [liveCallsignMatch, setLiveCallsignMatch] = useState<ParsedFlightImport | null>(null);
-  const [loadingLiveCallsign, setLoadingLiveCallsign] = useState(false);
+  const [flightLookupResult, setFlightLookupResult] =
+    useState<FlightNumberLookupResult | null>(null);
+  const [loadingFlightLookup, setLoadingFlightLookup] = useState(false);
 
   const [scanningBoardingPass, setScanningBoardingPass] = useState(false);
   const [importingFile, setImportingFile] = useState(false);
@@ -174,6 +173,14 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const originSuggestions = useMemo(() => searchAirports(originQuery, 8), [originQuery, airportsRev]);
   const destSuggestions = useMemo(() => searchAirports(destinationQuery, 8), [destinationQuery, airportsRev]);
 
+  useEffect(() => {
+    setOriginActiveIdx(0);
+  }, [originQuery, showOriginAc]);
+
+  useEffect(() => {
+    setDestActiveIdx(0);
+  }, [destinationQuery, showDestAc]);
+
   // Universal smart parser: supports pasted confirmation emails/texts, IATA BCBP, "JFK LAX", "AS 1067", or cities/airports
   const universalResults = useMemo(() => {
     const raw = universalQuery.trim();
@@ -181,10 +188,12 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       return {
         pastedFlight: null as ParsedFlightImport | null,
         parsedRoute: null as { origin: AirportInfo; dest: AirportInfo } | null,
-        flights: [] as typeof FLIGHT_NUMBER_CATALOG,
         airports: [] as AirportInfo[],
+        looksLikeFlightNumber: false,
       };
     }
+
+    const looksLikeFlightNumber = FLIGHT_NUMBER_INPUT_RE.test(raw);
 
     // 0. Smart Paste Detection (confirmation emails, texts, boarding pass payloads, multi-token itineraries)
     const parsedPaste = parsePastedFlightText(raw);
@@ -217,83 +226,66 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       if (o && d && o.iata !== d.iata) parsedRoute = { origin: o, dest: d };
     }
 
-    // 2. Match flight numbers & airlines
-    const qCompact = raw.replace(/\s+/g, '').toUpperCase();
-    const matchedFlights = FLIGHT_NUMBER_CATALOG.filter((item) => {
-      const compact = item.flightNo.replace(/\s+/g, '').toUpperCase();
-      return (
-        compact.includes(qCompact) ||
-        item.airline.toUpperCase().includes(raw.toUpperCase()) ||
-        (parsedRoute
-          ? item.origin === parsedRoute.origin.iata && item.dest === parsedRoute.dest.iata
-          : item.origin === qCompact || item.dest === qCompact)
-      );
-    }).slice(0, 5);
+    // 2. Match global airports/cities (skip while entering a flight number)
+    const matchedAirports =
+      parsedRoute || pastedFlight || looksLikeFlightNumber ? [] : searchAirports(raw, 6);
 
-    // 3. Match global airports/cities (large, medium & small commercial airports)
-    const matchedAirports = parsedRoute || pastedFlight ? [] : searchAirports(raw, 6);
-
-    return { pastedFlight, parsedRoute, flights: matchedFlights, airports: matchedAirports };
+    return { pastedFlight, parsedRoute, airports: matchedAirports, looksLikeFlightNumber };
   }, [universalQuery, airportsRev]);
 
-  // Live keyless flight-number route autocomplete via adsb.lol for any airborne/recent flight #
+  // Unified 4-source flight-number resolver (adsb.lol history -> VRS -> US DOT -> adsbdb tie-breaker)
   useEffect(() => {
     const raw = universalQuery.trim();
-    if (isOffline || !/^[A-Za-z]{2,3}\s?\d{1,4}$/.test(raw)) {
-      setLiveCallsignMatch(null);
-      setLoadingLiveCallsign(false);
-      return;
-    }
-    const qCompact = raw.replace(/\s+/g, '').toUpperCase();
-    const alreadyInCatalog = FLIGHT_NUMBER_CATALOG.some(
-      (item) => item.flightNo.replace(/\s+/g, '').toUpperCase() === qCompact
-    );
-    if (alreadyInCatalog) {
-      setLiveCallsignMatch(null);
-      setLoadingLiveCallsign(false);
+    if (!FLIGHT_NUMBER_INPUT_RE.test(raw)) {
+      setFlightLookupResult(null);
+      setLoadingFlightLookup(false);
       return;
     }
 
     let cancelled = false;
-    setLoadingLiveCallsign(true);
+    setLoadingFlightLookup(true);
     const timer = window.setTimeout(async () => {
       try {
-        const res = await lookupLiveFlightCallsign(raw);
+        const res = await resolveFlightNumber(raw, { isOffline });
         if (!cancelled) {
-          setLiveCallsignMatch(
-            res
-              ? {
-                  flightNumber: res.flightNumber,
-                  origin: res.origin,
-                  destination: res.destination,
-                  sourceLabel: res.sourceLabel || 'Live Route (adsbdb)',
-                }
-              : null
-          );
+          setFlightLookupResult(res);
         }
       } catch {
-        if (!cancelled) setLiveCallsignMatch(null);
+        if (!cancelled) {
+          setFlightLookupResult({
+            status: 'source-error',
+            query: raw,
+            parsed: null,
+            candidates: [],
+            message: 'Flight route sources did not respond.',
+            nextStep: 'Enter your From and To airports below to score your flight right away.',
+            sourcesAttempted: [],
+            sourcesFailed: [],
+          });
+        }
       } finally {
-        if (!cancelled) setLoadingLiveCallsign(false);
+        if (!cancelled) setLoadingFlightLookup(false);
       }
-    }, 350);
+    }, 240);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [universalQuery, isOffline]);
+  }, [universalQuery, isOffline, airportsRev]);
 
   const baseInstantPreview = useMemo(() => {
     const o = findAirport(originQuery);
     const d = findAirport(destinationQuery);
     if (!o || !d || o.iata === d.iata) return null;
-    const rawFlight = buildRouteGuideFlight({
+    const built = tryBuildRouteGuideFlight({
       originQuery: o.iata,
       destinationQuery: d.iata,
       departureDate: departureDate || undefined,
       departureTime,
     });
+    if (!built.ok) return null;
+    const rawFlight = built.flight;
     const weather = buildOfflineFallbackWeather(rawFlight);
     const unifiedOverview = optimizeFlightOverviewLive(rawFlight, rawFlight.pois, weather, null);
     const previewFlight: FlightRecord = { ...rawFlight, aiOverview: unifiedOverview };
@@ -392,7 +384,24 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     setErrorMsg(null);
   };
 
-  const createFlightFromParams = async (params: {
+  const handleSelectResolvedCandidate = (cand: ResolvedFlightRouteCandidate) => {
+    setFlightNumber(cand.flightNumber);
+    setOriginQuery(`${cand.origin.iata} · ${cand.origin.city}`);
+    setDestinationQuery(`${cand.destination.iata} · ${cand.destination.city}`);
+    if (cand.usualDepartureLocal) {
+      setDepartureTime(cand.usualDepartureLocal);
+      setDepartureDate(
+        suggestDateForUsualTime(cand.usualDepartureLocal, cand.origin.timezone)
+      );
+    }
+    setUniversalQuery('');
+    setShowUniversalAc(false);
+    setErrorMsg(null);
+  };
+
+  // Synchronous local route creation (<50ms) — never blocks on network weather or telemetry!
+  // App.tsx refines Wikipedia sights, weather & wind asynchronously after the sheet opens.
+  const createFlightFromParams = (params: {
     flightNumber?: string;
     originQuery: string;
     destinationQuery: string;
@@ -401,45 +410,23 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     seatCode?: string;
     bookingCode?: string;
   }) => {
-    let flight = buildRouteGuideFlight(params);
-    // Run the exact same scoreFlightUnified() cache as Search Preview & App.tsx so scores match 100% 1:1
-    try {
-      const scored = await scoreFlightUnified(flight, isOffline, auroraForecast);
-      flight = {
-        ...flight,
-        pois: scored.pois,
-        aiOverview: scored.aiOverview,
-      };
-    } catch {
-      const weather = buildOfflineFallbackWeather(flight);
-      flight = {
-        ...flight,
-        aiOverview: optimizeFlightOverviewLive(flight, flight.pois, weather, auroraForecast),
-      };
+    const built = tryBuildRouteGuideFlight(params);
+    if (!built.ok) {
+      throw new Error(built.error);
     }
-    const trimmedNo = (params.flightNumber || '').trim().toUpperCase();
-
-    if (!isOffline && trimmedNo) {
-      const live = await fetchLiveFlightTelemetry(trimmedNo, isOffline);
-      if (live && live.isAirborne) {
-        flight.status = 'In Flight';
-        if (live.altitudeFt > 1000) {
-          flight.cruiseAltitudeFt = Math.max(flight.cruiseAltitudeFt, live.altitudeFt);
-        }
-        if (live.groundSpeedMph > 120) {
-          flight.cruiseSpeedMph = live.groundSpeedMph;
-        }
-      }
-    }
-
+    const rawFlight = built.flight;
+    const weather = buildOfflineFallbackWeather(rawFlight);
+    const flight: FlightRecord = {
+      ...rawFlight,
+      aiOverview: optimizeFlightOverviewLive(rawFlight, rawFlight.pois, weather, auroraForecast),
+    };
     onAddFlight(flight);
   };
 
-  const handleImportParsedFlight = async (parsed: ParsedFlightImport) => {
-    setLoading(true);
+  const handleImportParsedFlight = (parsed: ParsedFlightImport) => {
     setErrorMsg(null);
     try {
-      await createFlightFromParams({
+      createFlightFromParams({
         flightNumber: parsed.flightNumber,
         originQuery: parsed.origin.iata,
         destinationQuery: parsed.destination.iata,
@@ -452,8 +439,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       setShowUniversalAc(false);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to import parsed flight.');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -474,7 +459,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
         });
         return;
       }
-      await createFlightFromParams({
+      createFlightFromParams({
         flightNumber: parsed.flightNumber,
         originQuery: parsed.origin.iata,
         destinationQuery: parsed.destination.iata,
@@ -519,8 +504,9 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
         });
         return;
       }
-      const builtFlights = parsedList.slice(0, 60).map((item) =>
-        buildRouteGuideFlight({
+      const builtFlights: FlightRecord[] = [];
+      for (const item of parsedList.slice(0, 60)) {
+        const res = tryBuildRouteGuideFlight({
           flightNumber: item.flightNumber,
           originQuery: item.origin.iata,
           destinationQuery: item.destination.iata,
@@ -528,8 +514,16 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
           departureTime: item.departureTime,
           seatCode: item.seatCode,
           bookingCode: item.bookingCode,
-        })
-      );
+        });
+        if (res.ok) builtFlights.push(res.flight);
+      }
+      if (builtFlights.length === 0) {
+        setImportFeedback({
+          type: 'error',
+          text: 'Could not match valid airport pairs in that file.',
+        });
+        return;
+      }
       if (onAddFlights) {
         onAddFlights(builtFlights);
       } else if (builtFlights[0]) {
@@ -551,14 +545,18 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     const hasAirports = Boolean(originQuery.trim() && destinationQuery.trim());
     const hasFlightNo = Boolean(flightNumber.trim());
 
-    if (!hasAirports && !hasFlightNo) {
-      setErrorMsg('Choose both a From and To airport (or enter a flight number).');
+    if (!hasAirports) {
+      if (hasFlightNo) {
+        setErrorMsg(`Pick your From and To airports below for ${flightNumber.trim().toUpperCase()}.`);
+      } else {
+        setErrorMsg('Enter a flight number above or choose both a From and To airport.');
+      }
       return;
     }
 
@@ -576,7 +574,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
           id: `preview-${Date.now()}`,
         });
       } else {
-        await createFlightFromParams({
+        createFlightFromParams({
           flightNumber,
           originQuery,
           destinationQuery,
@@ -725,16 +723,16 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   setShowUniversalAc(true);
                   setErrorMsg(null);
                 }}
-                placeholder="Paste flight # or route"
+                placeholder="Flight # (AS 1067), route (JFK SEA), or paste ticket"
                 autoComplete="off"
-                className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-9 rounded-xl bg-white/[0.08] border border-white/14 text-[16px] sm:text-sm text-white placeholder:text-[12.5px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
+                className="block w-full min-w-0 box-border min-h-[44px] pl-10 pr-10 rounded-xl bg-white/[0.08] border border-white/14 text-[16px] sm:text-sm text-white placeholder:text-[13px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
               {universalQuery && (
                 <button
                   type="button"
                   onClick={() => setUniversalQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-2.5 w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/55"
+                  className="absolute right-1 w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center text-white/55"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -743,38 +741,12 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
 
             {showUniversalAc &&
               (universalResults.pastedFlight ||
-                liveCallsignMatch ||
-                loadingLiveCallsign ||
+                loadingFlightLookup ||
+                flightLookupResult ||
                 universalResults.parsedRoute ||
-                universalResults.flights.length > 0 ||
                 universalResults.airports.length > 0 ||
-                /^[A-Za-z]{2,3}\s?\d{1,4}$/.test(universalQuery.trim())) && (
+                universalResults.looksLikeFlightNumber) && (
                 <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-2xl bg-[#111319] border border-white/18 shadow-[0_18px_50px_rgba(0,0,0,0.95)] overflow-hidden divide-y divide-white/[0.07]">
-                  {/^[A-Za-z]{2,3}\s?\d{1,4}$/.test(universalQuery.trim()) &&
-                    !loadingLiveCallsign &&
-                    !liveCallsignMatch &&
-                    universalResults.flights.length === 0 && (
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setFlightNumber(universalQuery.trim().toUpperCase());
-                          setUniversalQuery('');
-                          setShowUniversalAc(false);
-                        }}
-                        className="w-full px-3.5 py-3 text-left bg-white/[0.04] hover:bg-white/[0.09] flex items-center justify-between gap-2 transition"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-bold text-white">
-                            Use {universalQuery.trim().toUpperCase()} &amp; pick From → To below
-                          </div>
-                          <div className="text-[10.5px] text-white/55 mt-0.5">
-                            Flight not currently airborne on live ADS-B — choose airports to score instantly
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                      </button>
-                    )}
                   {universalResults.pastedFlight && (
                     <button
                       type="button"
@@ -815,35 +787,97 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     </button>
                   )}
 
-                  {loadingLiveCallsign && !liveCallsignMatch && (
-                    <div className="px-3.5 py-2.5 flex items-center gap-2 text-xs text-white/60">
+                  {loadingFlightLookup && (
+                    <div className="px-3.5 py-3 flex items-center gap-2 text-xs text-white/65">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-[#38BDF8]" />
-                      <span>Checking live schedule for {universalQuery.trim().toUpperCase()}</span>
+                      <span>
+                        Checking flown routes for {universalQuery.trim().toUpperCase()}…
+                      </span>
                     </div>
                   )}
 
-                  {liveCallsignMatch && (
-                    <button
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        handleImportParsedFlight(liveCallsignMatch);
-                      }}
-                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#30D158]">
-                          {liveCallsignMatch.sourceLabel || 'Live Flight Match · adsbdb'}
+                  {!loadingFlightLookup &&
+                    flightLookupResult &&
+                    flightLookupResult.candidates.length > 0 && (
+                      <>
+                        {flightLookupResult.candidates.map((cand) => {
+                          const badgeCls =
+                            cand.confidenceLabel.startsWith('Flew ') ||
+                            cand.confidenceLabel === 'Sources agree'
+                              ? 'bg-[#30D158]/18 text-[#86EFAC] border-[#30D158]/35'
+                              : cand.confidenceLabel === 'Likely'
+                              ? 'bg-[#38BDF8]/18 text-[#7DD3FC] border-[#38BDF8]/35'
+                              : 'bg-[#FF9F0A]/18 text-[#FDE68A] border-[#FF9F0A]/35';
+                          return (
+                            <button
+                              key={cand.id}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                handleSelectResolvedCandidate(cand);
+                              }}
+                              className="w-full min-h-[48px] px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-bold font-mono-tabular text-white">
+                                    {cand.flightNumber}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-full border text-[10px] font-semibold ${badgeCls}`}
+                                  >
+                                    {cand.confidenceLabel}
+                                  </span>
+                                  {cand.usualDepartureLocal && (
+                                    <span className="text-[10.5px] font-mono-tabular text-white/60">
+                                      Usual {cand.usualDepartureLocal}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-white/55 truncate">
+                                  {cand.origin.city} → {cand.destination.city}
+                                  {cand.onTimePct !== undefined
+                                    ? ` · ${Math.round(cand.onTimePct)}% on-time`
+                                    : ''}
+                                </div>
+                              </div>
+                              <span className="font-mono-tabular text-xs font-bold text-[#38BDF8] bg-white/10 px-2.5 py-1 rounded-full shrink-0">
+                                {cand.origin.iata} → {cand.destination.iata}
+                              </span>
+                            </button>
+                          );
+                        })}
+                        <div className="px-3.5 py-1.5 bg-white/[0.02] text-[10px] text-white/45 flex items-center justify-between gap-2">
+                          <span>Confirm route &amp; date below</span>
+                          <span>Data: adsb.lol (ODbL) · VRS · US DOT</span>
                         </div>
-                        <div className="text-xs font-bold font-mono-tabular text-white mt-0.5">
-                          {liveCallsignMatch.flightNumber}
+                      </>
+                    )}
+
+                  {!loadingFlightLookup &&
+                    flightLookupResult &&
+                    flightLookupResult.candidates.length === 0 && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setFlightNumber(universalQuery.trim().toUpperCase());
+                          setUniversalQuery('');
+                          setShowUniversalAc(false);
+                        }}
+                        className="w-full min-h-[48px] px-3.5 py-3 text-left bg-white/[0.03] hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-bold text-white">
+                            {flightLookupResult.message}
+                          </div>
+                          <div className="text-[10.5px] text-white/55 mt-0.5">
+                            {flightLookupResult.nextStep}
+                          </div>
                         </div>
-                      </div>
-                      <span className="font-mono-tabular text-xs font-bold text-[#38BDF8] bg-white/10 px-2.5 py-1 rounded-full shrink-0">
-                        {liveCallsignMatch.origin.iata} → {liveCallsignMatch.destination.iata}
-                      </span>
-                    </button>
-                  )}
+                        <ArrowRight className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                      </button>
+                    )}
 
                   {universalResults.parsedRoute && !universalResults.pastedFlight && (
                     <button
@@ -858,7 +892,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                         setShowUniversalAc(false);
                         setErrorMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
                     >
                       <div className="min-w-0">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-[#30D158]">
@@ -876,36 +910,6 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     </button>
                   )}
 
-                  {universalResults.flights.map((item) => (
-                    <button
-                      key={item.flightNo}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setFlightNumber(item.flightNo);
-                        setOriginQuery(item.origin);
-                        setDestinationQuery(item.dest);
-                        setDepartureTime(item.depTime);
-                        setUniversalQuery('');
-                        setShowUniversalAc(false);
-                        setErrorMsg(null);
-                      }}
-                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold font-mono-tabular text-white truncate">
-                          {item.flightNo}{' '}
-                          <span className="font-sans font-normal text-white/55">
-                            · {item.airline}
-                          </span>
-                        </div>
-                      </div>
-                      <span className="font-mono-tabular text-[11px] font-semibold text-[#38BDF8] shrink-0">
-                        {item.origin} → {item.dest}
-                      </span>
-                    </button>
-                  ))}
-
                   {universalResults.airports.map((a) => (
                     <button
                       key={a.iata}
@@ -920,7 +924,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                         setUniversalQuery('');
                         setShowUniversalAc(false);
                       }}
-                      className="w-full px-3.5 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
+                      className="w-full min-h-[44px] px-3.5 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-white truncate">
@@ -1009,13 +1013,17 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     const pick =
                       candidates[Math.floor(Math.random() * candidates.length)] ??
                       FEELING_LUCKY_ROUTES[0];
-                    const luckyFlight = buildRouteGuideFlight({
+                    const built = tryBuildRouteGuideFlight({
                       originQuery: pick.origin,
                       destinationQuery: pick.dest,
                       departureDate: departureDate || undefined,
                       departureTime,
                     });
-                    onAddFlight(luckyFlight);
+                    if (built.ok) {
+                      onAddFlight(built.flight);
+                    } else {
+                      setErrorMsg(built.error);
+                    }
                   }}
                   title="Jump to a high-scoring 8.8+ scenic route"
                   className="min-h-[38px] sm:min-h-[34px] px-2.5 sm:px-2 rounded-full bg-[#38BDF8]/12 hover:bg-[#38BDF8]/22 border border-[#38BDF8]/30 text-[12px] sm:text-[11px] font-semibold text-[#7DD3FC] hover:text-white flex items-center justify-center gap-1.5 sm:gap-1 min-w-0 overflow-hidden transition whitespace-nowrap cursor-pointer"
@@ -1237,12 +1245,35 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               </label>
               <input
                 type="text"
+                role="combobox"
+                aria-expanded={showOriginAc && originSuggestions.length > 0}
+                aria-autocomplete="list"
                 value={originQuery}
                 onFocus={() => {
                   setShowOriginAc(true);
                   setShowDestAc(false);
                 }}
                 onBlur={() => window.setTimeout(() => setShowOriginAc(false), 140)}
+                onKeyDown={(e) => {
+                  if (!showOriginAc || originSuggestions.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setOriginActiveIdx((i) => (i + 1) % originSuggestions.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setOriginActiveIdx(
+                      (i) => (i - 1 + originSuggestions.length) % originSuggestions.length
+                    );
+                  } else if (e.key === 'Enter') {
+                    const pick = originSuggestions[originActiveIdx];
+                    if (pick) {
+                      e.preventDefault();
+                      handleSelectAirport('origin', pick);
+                    }
+                  } else if (e.key === 'Escape') {
+                    setShowOriginAc(false);
+                  }
+                }}
                 onChange={(e) => {
                   setOriginQuery(e.target.value);
                   setShowOriginAc(true);
@@ -1261,7 +1292,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 onClick={handleSwapAirports}
                 aria-label="Swap origin and destination airports"
                 title="Swap airports"
-                className="w-10 h-[44px] rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 flex items-center justify-center text-white/80 active:scale-95 transition"
+                className="w-11 h-[44px] rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 flex items-center justify-center text-white/80 active:scale-95 transition"
               >
                 <ArrowLeftRight className="w-4 h-4" />
               </button>
@@ -1274,12 +1305,35 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               </label>
               <input
                 type="text"
+                role="combobox"
+                aria-expanded={showDestAc && destSuggestions.length > 0}
+                aria-autocomplete="list"
                 value={destinationQuery}
                 onFocus={() => {
                   setShowDestAc(true);
                   setShowOriginAc(false);
                 }}
                 onBlur={() => window.setTimeout(() => setShowDestAc(false), 140)}
+                onKeyDown={(e) => {
+                  if (!showDestAc || destSuggestions.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setDestActiveIdx((i) => (i + 1) % destSuggestions.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setDestActiveIdx(
+                      (i) => (i - 1 + destSuggestions.length) % destSuggestions.length
+                    );
+                  } else if (e.key === 'Enter') {
+                    const pick = destSuggestions[destActiveIdx];
+                    if (pick) {
+                      e.preventDefault();
+                      handleSelectAirport('destination', pick);
+                    }
+                  } else if (e.key === 'Escape') {
+                    setShowDestAc(false);
+                  }
+                }}
                 onChange={(e) => {
                   setDestinationQuery(e.target.value);
                   setShowDestAc(true);
@@ -1294,18 +1348,30 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             {/* Full-Width Clean Airport Dropdown (Zero cramped mobile wrapping) */}
             {((showOriginAc && originSuggestions.length > 0) ||
               (showDestAc && destSuggestions.length > 0)) && (
-              <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[260px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.94)] divide-y divide-white/[0.06]">
-                {(showOriginAc ? originSuggestions : destSuggestions).map((a) => {
+              <div
+                role="listbox"
+                className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[260px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.94)] divide-y divide-white/[0.06]"
+              >
+                {(showOriginAc ? originSuggestions : destSuggestions).map((a, idx) => {
                   const cc = normalizeCountryCode(a.country);
+                  const isHighlighted =
+                    idx === (showOriginAc ? originActiveIdx : destActiveIdx);
                   return (
                     <button
                       key={a.iata}
                       type="button"
+                      role="option"
+                      aria-selected={isHighlighted}
+                      onMouseEnter={() =>
+                        showOriginAc ? setOriginActiveIdx(idx) : setDestActiveIdx(idx)
+                      }
                       onMouseDown={(e) => {
                         e.preventDefault();
                         handleSelectAirport(showOriginAc ? 'origin' : 'destination', a);
                       }}
-                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/[0.08] flex items-center justify-between gap-3 transition"
+                      className={`w-full min-h-[44px] px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition ${
+                        isHighlighted ? 'bg-white/[0.12]' : 'hover:bg-white/[0.08]'
+                      }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="text-[12.5px] font-bold text-white leading-tight whitespace-nowrap">
@@ -1351,7 +1417,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     key={preset.label}
                     type="button"
                     onClick={() => setDepartureDate(iso)}
-                    className={`min-h-[40px] px-2 sm:px-3 shrink-0 rounded-xl border text-[11px] sm:text-[11.5px] font-semibold transition whitespace-nowrap ${
+                    className={`min-h-[44px] px-2.5 sm:px-3 shrink-0 rounded-xl border text-[11.5px] font-semibold transition whitespace-nowrap ${
                       active
                         ? 'bg-white/22 text-white border-white/30'
                         : 'bg-white/[0.06] text-white/65 border-white/10 hover:text-white hover:bg-white/[0.1]'
@@ -1365,10 +1431,10 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 type="text"
                 value={seatCode}
                 onChange={(e) => setSeatCode(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 4))}
-                placeholder="Seat 14F"
+                placeholder="Seat"
                 aria-label="Seat number (optional)"
                 autoComplete="off"
-                className="w-[68px] sm:w-[84px] shrink-0 min-h-[40px] px-2 sm:px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[11.5px] sm:text-[12px] font-mono-tabular font-semibold text-white placeholder:text-white/40 placeholder:font-sans focus:outline-none focus:border-[#38BDF8]"
+                className="w-[74px] sm:w-[88px] shrink-0 min-h-[44px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-xs font-mono-tabular font-semibold text-white placeholder:text-[12px] placeholder:text-white/40 placeholder:font-sans focus:outline-none focus:border-[#38BDF8]"
               />
               <DarkDatePicker
                 value={departureDate}
@@ -1378,9 +1444,26 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </div>
           </div>
 
-          {/* Time of Day Window (Scroll-locked CSS transition — zero iOS Safari scroll drift) */}
-          <div className="min-w-0">
-            <div className="text-[11px] font-medium text-white/50 mb-1.5">Departure Window (for Sun &amp; Lighting)</div>
+          {/* Exact Departure Time + Quick Sun Windows */}
+          <div className="min-w-0 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="ws-exact-dep-time"
+                className="text-[11px] font-medium text-white/50"
+              >
+                Departure Time (for Sun &amp; Lighting)
+              </label>
+              <input
+                id="ws-exact-dep-time"
+                type="time"
+                value={departureTime}
+                onChange={(e) => {
+                  if (e.target.value) setDepartureTime(e.target.value);
+                }}
+                aria-label="Exact departure time"
+                className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.07] border border-white/14 text-[16px] sm:text-xs font-mono-tabular font-semibold text-white [color-scheme:dark] focus:outline-none focus:border-[#38BDF8]"
+              />
+            </div>
             <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
               {(
                 [
@@ -1397,7 +1480,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     key={slot.time}
                     type="button"
                     onClick={() => setDepartureTime(slot.time)}
-                    className={`min-h-[36px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 border transition-all duration-200 active:scale-[0.97] ${
+                    className={`min-h-[44px] sm:min-h-[38px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 border transition-all duration-200 active:scale-[0.97] ${
                       active
                         ? 'bg-white/[0.18] border-white/25 text-white shadow-sm'
                         : 'bg-transparent border-transparent text-white/60 hover:text-white hover:bg-white/[0.06]'

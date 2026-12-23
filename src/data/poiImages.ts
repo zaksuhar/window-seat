@@ -6,32 +6,32 @@ import { BAD_AERIAL_IMAGE_RX } from '../utils/aerialCuration';
 // Vite copies src/assets -> dist/src/assets during production builds via copy-unbundled-src-assets.
 const PRESET_POI_THUMBNAILS: Record<string, string> = {
   // AS 1129 (OGG -> ITO)
-  'haleakala-crater': '/src/assets/images/poi_haleakala_crater_1797495043574.jpg',
-  'hana-sea-cliffs': '/src/assets/images/poi_hana_cliffs_1797495042033.jpg',
-  'alenuiahaha-channel': '/src/assets/images/poi_alenuihaha_channel_1797495065118.jpg',
-  'kohala-valleys': '/src/assets/images/poi_waipio_cliffs_1797495043432.jpg',
-  'mauna-kea-approach': '/src/assets/images/poi_mauna_kea_1797495041707.jpg',
+  'haleakala-crater': '/src/assets/images/poi_haleakala_crater_1797495043574.webp',
+  'hana-sea-cliffs': '/src/assets/images/poi_hana_cliffs_1797495042033.webp',
+  'alenuiahaha-channel': '/src/assets/images/poi_alenuihaha_channel_1797495065118.webp',
+  'kohala-valleys': '/src/assets/images/poi_waipio_cliffs_1797495043432.webp',
+  'mauna-kea-approach': '/src/assets/images/poi_mauna_kea_1797495041707.webp',
 
   // AS 1067 (KOA -> HNL)
-  'koa-kohala-coast': '/src/assets/images/poi_kohala_lava_1797495065174.jpg',
-  'koa-molokini-makena': '/src/assets/images/poi_molokini_maui_1797495065516.jpg',
-  'koa-haleakala-crater': '/src/assets/images/poi_haleakala_crater_1797495043574.jpg',
-  'koa-haleakala-maui': '/src/assets/images/poi_molokini_maui_1797495065516.jpg',
-  'koa-lanai-channel': '/src/assets/images/poi_lanai_channel_1797495064987.jpg',
-  'koa-diamond-head': '/src/assets/images/poi_diamond_head_1797495041947.jpg',
+  'koa-kohala-coast': '/src/assets/images/poi_kohala_lava_1797495065174.webp',
+  'koa-molokini-makena': '/src/assets/images/poi_molokini_maui_1797495065516.webp',
+  'koa-haleakala-crater': '/src/assets/images/poi_haleakala_crater_1797495043574.webp',
+  'koa-haleakala-maui': '/src/assets/images/poi_molokini_maui_1797495065516.webp',
+  'koa-lanai-channel': '/src/assets/images/poi_lanai_channel_1797495064987.webp',
+  'koa-diamond-head': '/src/assets/images/poi_diamond_head_1797495041947.webp',
 
   // DL 650 (HNL -> JFK)
-  'dl650-diamond-head': '/src/assets/images/poi_waikiki_dusk_1797495065284.jpg',
-  'dl650-golden-gate': '/src/assets/images/poi_golden_gate_1797495043511.jpg',
-  'dl650-lake-tahoe': '/src/assets/images/poi_lake_tahoe_1797495069117.jpg',
-  'dl650-chicago-lake': '/src/assets/images/poi_chicago_sunrise_1797495089601.jpg',
-  'dl650-manhattan': '/src/assets/images/poi_manhattan_harbor_1797495092706.jpg',
+  'dl650-diamond-head': '/src/assets/images/poi_waikiki_dusk_1797495065284.webp',
+  'dl650-golden-gate': '/src/assets/images/poi_golden_gate_1797495043511.webp',
+  'dl650-lake-tahoe': '/src/assets/images/poi_lake_tahoe_1797495069117.webp',
+  'dl650-chicago-lake': '/src/assets/images/poi_chicago_sunrise_1797495089601.webp',
+  'dl650-manhattan': '/src/assets/images/poi_manhattan_harbor_1797495092706.webp',
 
   // DL 5780 (LGA -> MKE)
-  'dl5780-midtown-nyc': '/src/assets/images/poi_midtown_night_1797495088038.jpg',
-  'dl5780-niagara': '/src/assets/images/poi_niagara_night_1797495091872.jpg',
-  'dl5780-detroit-river': '/src/assets/images/poi_detroit_river_1797495091895.jpg',
-  'dl5780-milwaukee-harbor': '/src/assets/images/poi_milwaukee_harbor_1797495089252.jpg',
+  'dl5780-midtown-nyc': '/src/assets/images/poi_midtown_night_1797495088038.webp',
+  'dl5780-niagara': '/src/assets/images/poi_niagara_night_1797495091872.webp',
+  'dl5780-detroit-river': '/src/assets/images/poi_detroit_river_1797495091895.webp',
+  'dl5780-milwaukee-harbor': '/src/assets/images/poi_milwaukee_harbor_1797495089252.webp',
 };
 
 const BASE = import.meta.env.BASE_URL || '/';

@@ -1,6 +1,7 @@
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
 import { PRESET_FLIGHTS } from '../data/presetFlights';
-import { AIRPORTS, findAirport } from '../data/airports';
+import { findAirport } from '../data/airports';
+import { getAirlineByCode } from '../data/airlines';
 import { estimateFlightAltitude } from './altitude';
 import {
   buildFlightTrackCoords,
@@ -1091,7 +1092,22 @@ function estimateCorridorAltitudeFt(
   ).altitudeFt;
 }
 
-export function buildRouteGuideFlight(params: {
+export type RouteLookupErrorCode =
+  | 'UNKNOWN_ORIGIN'
+  | 'UNKNOWN_DESTINATION'
+  | 'IDENTICAL_AIRPORTS';
+
+export class RouteLookupError extends Error {
+  readonly code: RouteLookupErrorCode;
+
+  constructor(code: RouteLookupErrorCode, message: string) {
+    super(message);
+    this.name = 'RouteLookupError';
+    this.code = code;
+  }
+}
+
+export interface BuildRouteGuideParams {
   flightNumber?: string;
   originQuery: string;
   destinationQuery: string;
@@ -1099,13 +1115,88 @@ export function buildRouteGuideFlight(params: {
   departureTime?: string;
   seatCode?: string;
   bookingCode?: string;
-}): FlightRecord {
-  const o = findAirport(params.originQuery) ?? AIRPORTS[0];
-  const d = findAirport(params.destinationQuery) ?? AIRPORTS[8];
+  aircraftType?: string;
+  aircraftCode?: string;
+  airlineName?: string;
+  routeSourceLabel?: string;
+}
+
+export type RouteGuideBuildResult =
+  | { ok: true; flight: FlightRecord; error?: undefined; code?: undefined }
+  | { ok: false; flight?: undefined; error: string; code: RouteLookupErrorCode };
+
+export function tryBuildRouteGuideFlight(
+  params: BuildRouteGuideParams
+): RouteGuideBuildResult {
+  try {
+    return { ok: true, flight: buildRouteGuideFlight(params) };
+  } catch (err: unknown) {
+    if (err instanceof RouteLookupError) {
+      return { ok: false, error: err.message, code: err.code };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to build route guide.',
+      code: 'UNKNOWN_ORIGIN',
+    };
+  }
+}
+
+function formatDepartureLocalLabel(time24: string): string {
+  const m = time24.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return time24;
+  const h24 = Number(m[1]);
+  const min = m[2];
+  if (!Number.isFinite(h24) || h24 < 0 || h24 > 23) return time24;
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${min} ${ampm}`;
+}
+
+export function buildRouteGuideFlight(params: BuildRouteGuideParams): FlightRecord {
+  const originTrimmed = (params.originQuery || '').trim();
+  const destTrimmed = (params.destinationQuery || '').trim();
+  const o = findAirport(originTrimmed);
+  if (!o) {
+    throw new RouteLookupError(
+      'UNKNOWN_ORIGIN',
+      originTrimmed
+        ? `Could not find departure airport "${originTrimmed}". Try a 3-letter IATA code like JFK or SEA.`
+        : 'Enter a departure airport (for example, JFK or Seattle).'
+    );
+  }
+  const d = findAirport(destTrimmed);
+  if (!d) {
+    throw new RouteLookupError(
+      'UNKNOWN_DESTINATION',
+      destTrimmed
+        ? `Could not find arrival airport "${destTrimmed}". Try a 3-letter IATA code like SEA or LHR.`
+        : 'Enter a destination airport (for example, SEA or London).'
+    );
+  }
+  if (o.iata.toUpperCase() === d.iata.toUpperCase()) {
+    throw new RouteLookupError(
+      'IDENTICAL_AIRPORTS',
+      `Departure and arrival cannot both be ${o.iata}. Choose two different airports.`
+    );
+  }
+
   const trimmedFlightNo = (params.flightNumber || '').trim().toUpperCase();
   const hasRealNo = Boolean(trimmedFlightNo);
+  const dateToUse = params.departureDate?.trim() || formatLocalDateISO();
+  const timeToUse = params.departureTime?.trim() || '10:30';
+  const originTz = resolveAirportTimezone(o.lat, o.lon, o.timezone);
+  const destTz = resolveAirportTimezone(d.lat, d.lon, d.timezone);
+  const depMs =
+    parseFlightIsoTimestamp(`${dateToUse}T${timeToUse}:00`, { ...o, timezone: originTz }) ??
+    Date.now();
+  const userSeat = parseSeatCode(params.seatCode || '');
+  const userBookingCode = params.bookingCode?.trim() || undefined;
+  const airlineCode = hasRealNo ? trimmedFlightNo.slice(0, 2).toUpperCase() : 'WS';
+  const matchedAirline = hasRealNo ? getAirlineByCode(airlineCode) : undefined;
 
-  // Check if user's search matches an exact preset flight (when no conflicting flight number given or exact match)
+  // Check if user's search matches a curated preset corridor for richer POIs/waypoints,
+  // while ALWAYS honoring the user's own date, time, seat, booking code, and flight number.
   const matchingPreset = PRESET_FLIGHTS.find(
     (p) =>
       p.origin.iata === o.iata &&
@@ -1114,13 +1205,40 @@ export function buildRouteGuideFlight(params: {
   );
 
   if (matchingPreset) {
-    const userSeat = parseSeatCode(params.seatCode || '') ?? matchingPreset.seat;
+    const presetArrMs = depMs + matchingPreset.durationMinutes * 60_000;
+    const departureTimeISO = formatIsoInTimezone(depMs, originTz);
+    const arrivalTimeISO = formatIsoInTimezone(presetArrMs, destTz);
+    const arrivalLocalLabel = formatLocalTimeEstimate(presetArrMs, destTz, dateToUse);
+    const departureLocalLabel = params.departureTime?.trim()
+      ? formatDepartureLocalLabel(timeToUse)
+      : params.departureDate?.trim()
+      ? 'Anytime'
+      : 'Today';
+    const daysUntil = Math.max(0, Math.round((depMs - Date.now()) / 86_400_000));
+
     if (hasRealNo) {
       return {
         ...matchingPreset,
         id: `route-${Date.now()}`,
+        flightNumber: trimmedFlightNo,
+        airlineName: params.airlineName || matchedAirline?.name || matchingPreset.airlineName,
+        airlineCode,
+        brandColor: matchedAirline?.color ?? matchingPreset.brandColor,
+        aircraftType: params.aircraftType || '',
+        aircraftCode: params.aircraftCode || '',
+        registration: undefined,
+        origin: o,
+        destination: d,
+        departureTimeISO,
+        arrivalTimeISO,
+        departureLocalLabel,
+        arrivalLocalLabel,
+        dateLabel: params.departureDate?.trim() || formatLocalDateISO(),
+        daysUntil,
+        bookingCode: userBookingCode,
+        delayIndex: undefined,
         seat: userSeat,
-        bookingCode: params.bookingCode || matchingPreset.bookingCode,
+        isRoutePreview: false,
       };
     }
     return {
@@ -1130,11 +1248,21 @@ export function buildRouteGuideFlight(params: {
       airlineName: 'Route Preview',
       airlineCode: 'WS',
       brandColor: '#FACC15',
-      dateLabel: 'Route Preview',
+      aircraftType: params.aircraftType || '',
+      aircraftCode: params.aircraftCode || '',
+      origin: o,
+      destination: d,
+      departureTimeISO,
+      arrivalTimeISO,
+      departureLocalLabel,
+      arrivalLocalLabel,
+      dateLabel: params.departureDate?.trim() || 'Route Preview',
+      daysUntil,
       isRoutePreview: true,
       registration: undefined,
-      bookingCode: params.bookingCode || undefined,
-      seat: parseSeatCode(params.seatCode || '') ?? null,
+      bookingCode: userBookingCode,
+      delayIndex: undefined,
+      seat: userSeat,
     };
   }
 
@@ -1493,36 +1621,12 @@ export function buildRouteGuideFlight(params: {
     { lat: d.lat, lon: d.lon, label: d.iata },
   ];
 
-  const dateToUse = params.departureDate?.trim() || formatLocalDateISO();
-  const timeToUse = params.departureTime?.trim() || '10:30';
   const durationLabel = `${Math.floor(mins / 60)}h ${mins % 60}m`;
-  const originTz = resolveAirportTimezone(o.lat, o.lon, o.timezone);
-  const destTz = resolveAirportTimezone(d.lat, d.lon, d.timezone);
-  const depMs =
-    parseFlightIsoTimestamp(`${dateToUse}T${timeToUse}:00`, { ...o, timezone: originTz }) ??
-    Date.now();
   const arrMs = depMs + mins * 60_000;
   const departureTimeISO = formatIsoInTimezone(depMs, originTz);
   const arrivalTimeISO = formatIsoInTimezone(arrMs, destTz);
   const arrivalLocalLabel = formatLocalTimeEstimate(arrMs, destTz, dateToUse);
-
-  const airlineCode = hasRealNo ? trimmedFlightNo.slice(0, 2).toUpperCase() : 'WS';
-  const AIRLINE_INFO: Record<string, { name: string; color: string }> = {
-    AS: { name: 'Alaska Airlines', color: '#0065A4' },
-    DL: { name: 'Delta Air Lines', color: '#C8102E' },
-    AA: { name: 'American Airlines', color: '#0078D2' },
-    UA: { name: 'United Airlines', color: '#005DAA' },
-    WN: { name: 'Southwest Airlines', color: '#304CB2' },
-    HA: { name: 'Hawaiian Airlines', color: '#6B2D7B' },
-    B6: { name: 'JetBlue', color: '#003876' },
-    NK: { name: 'Spirit Airlines', color: '#FACC15' },
-    F9: { name: 'Frontier Airlines', color: '#15803D' },
-    AF: { name: 'Air France', color: '#002157' },
-    BA: { name: 'British Airways', color: '#075AAA' },
-    LH: { name: 'Lufthansa', color: '#05164D' },
-    AC: { name: 'Air Canada', color: '#D8292F' },
-  };
-  const matchedAirline = hasRealNo ? AIRLINE_INFO[airlineCode] : undefined;
+  const daysUntil = Math.max(0, Math.round((depMs - Date.now()) / 86_400_000));
 
   const flightSlug = hasRealNo ? trimmedFlightNo.replace(/\s+/g, '') : '';
   const trustedSources = [
@@ -1551,33 +1655,33 @@ export function buildRouteGuideFlight(params: {
   return {
     id: `${hasRealNo ? 'flight' : 'preview'}-${Date.now()}`,
     flightNumber: hasRealNo ? trimmedFlightNo : '',
-    airlineName: hasRealNo ? matchedAirline?.name ?? `${airlineCode} Airlines` : 'Route Preview',
+    airlineName: hasRealNo ? params.airlineName || matchedAirline?.name || `${airlineCode} Airlines` : 'Route Preview',
     airlineCode,
     brandColor: hasRealNo ? matchedAirline?.color ?? '#0A84FF' : '#FACC15',
-    aircraftType: miles < 300 ? 'Regional / Narrowbody' : miles > 1800 ? 'Widebody Jet' : 'Narrowbody Jet',
-    aircraftCode: miles < 300 ? 'B738' : miles > 1800 ? 'B789' : 'A321',
+    aircraftType: params.aircraftType || '',
+    aircraftCode: params.aircraftCode || '',
     isRoutePreview: !hasRealNo,
     origin: o,
     destination: d,
     departureTimeISO,
     arrivalTimeISO,
-    departureLocalLabel: params.departureTime
-      ? timeToUse
-      : params.departureDate
+    departureLocalLabel: params.departureTime?.trim()
+      ? formatDepartureLocalLabel(timeToUse)
+      : params.departureDate?.trim()
       ? 'Anytime'
       : 'Today',
     arrivalLocalLabel,
-    dateLabel: params.departureDate ? params.departureDate : 'Explore Route',
-    daysUntil: 1,
+    dateLabel: params.departureDate?.trim() || 'Route Preview',
+    daysUntil,
     durationMinutes: mins,
     distanceMiles: miles,
     cruiseAltitudeFt: cruiseAlt,
     cruiseSpeedMph: 515,
-    bookingCode: params.bookingCode || undefined,
+    bookingCode: userBookingCode,
     status: 'Scheduled',
     airwaySummary: `${o.iata} → ${d.iata} · ${miles.toLocaleString()} mi`,
     trustedSources,
-    seat: parseSeatCode(params.seatCode || ''),
+    seat: userSeat,
     waypoints,
     pois,
     aiOverview: {

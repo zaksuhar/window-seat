@@ -1,0 +1,75 @@
+name: Update Daily Flight Routes
+
+on:
+  schedule:
+    # Run daily at 06:15 UTC after adsb.lol publishes the prior UTC day archive
+    - cron: '15 6 * * *'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Number of recent days to backfill'
+        required: false
+        default: '4'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: flight-routes-update
+  cancel-in-progress: false
+
+jobs:
+  build-routes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore rolling 30-day route state from Actions cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .route-cache
+            .route-out
+          key: flight-routes-${{ github.run_id }}
+          restore-keys: |
+            flight-routes-
+      - name: Stream adsb.lol daily history & optional US DOT schedules
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DAYS="${{ github.event.inputs.days || '1' }}"
+          python3 scripts/build_flight_routes.py \
+            --airports public/data/airports-runways.json \
+            --state-dir .route-cache \
+            --out-dir .route-out \
+            --days "$DAYS" \
+            --include-dot
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+      - name: Build static PWA with fresh flight-route tables
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+        run: |
+          bun run build
+          mkdir -p dist/data/flight-routes
+          if [ -d .route-out ]; then
+            cp -R .route-out/. dist/data/flight-routes/
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build-routes
+    steps:
+      - name: Deploy updated Pages site with daily route tables
+        id: deployment
+        uses: actions/deploy-pages@v4

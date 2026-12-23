@@ -44,6 +44,27 @@ export function getRealRegistration(flight: FlightRecord): string | null {
   return reg;
 }
 
+export function hasKnownAircraft(flight: FlightRecord): boolean {
+  const code = `${flight.aircraftCode || ''} ${flight.aircraftType || ''}`.trim().toUpperCase();
+  if (!code) return false;
+  if (/^(REGIONAL \/ NARROWBODY|NARROWBODY JET|WIDEBODY JET|AIRCRAFT)$/.test(code)) {
+    return false;
+  }
+  return /(B7\d\d|A22|A3\d\d|CRJ|E17|E19|E75|E90|ERJ|DH8|DASH|ATR|AT7|Q400|737|747|757|767|777|787|717|319|320|321|330|350|380|220)/.test(
+    code
+  );
+}
+
+/**
+ * Returns window seat letters ONLY when the aircraft family is known; returns null otherwise.
+ */
+export function getKnownAircraftWindowLetters(
+  flight: FlightRecord
+): { left: string; right: string } | null {
+  if (!hasKnownAircraft(flight)) return null;
+  return getAircraftWindowLetters(flight);
+}
+
 /**
  * Returns the accurate left & right window seat letters for the flight's actual aircraft type:
  * - Regional 2-2 (CRJ, E175, E190, Dash 8, ATR): A & D

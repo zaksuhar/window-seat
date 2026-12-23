@@ -17,7 +17,10 @@ import {
   computeBearingDeg,
   getPlanePosition,
   shortestAngleDiff,
+  unwrapLongitudeNear,
+  unwrapTrackLongitudes,
 } from '../utils/flightTrack';
+import { flightPlaybackStore, smoothstep } from '../utils/flightPlaybackStore';
 import type { LiveTrackState } from '../utils/liveTrackEngine';
 import { getMapCallsign } from '../utils/flightDisplay';
 import { buildNightTerminatorGeoJSON } from '../utils/solarTerminator';
@@ -100,14 +103,14 @@ const EMPTY_FC: GeoJSON.FeatureCollection = {
 
 /** Keep longitudes continuous across the antimeridian for GeoJSON lines. */
 function unwrapLineCoords(coords: Array<[number, number]>): Array<[number, number]> {
-  if (coords.length <= 1) return coords;
-  const out: Array<[number, number]> = [[coords[0][0], coords[0][1]]];
-  for (let i = 1; i < coords.length; i++) {
-    const prevLon = out[i - 1][0];
-    const nextLon = prevLon + shortestAngleDiff(prevLon, coords[i][0]);
-    out.push([nextLon, coords[i][1]]);
-  }
-  return out;
+  return unwrapTrackLongitudes(coords);
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  );
 }
 
 function buildHybridStyle(
@@ -1054,6 +1057,31 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     return rec;
   }, [flights]);
 
+  // Precompute normalized altitude ratios [0..1] once per flight (eliminates 322 estimateFlightAltitude calls/frame!)
+  const altRatiosById = useMemo(() => {
+    const rec: Record<string, Float32Array> = {};
+    for (const f of flights) {
+      const coords = tracksById[f.id] ?? [];
+      const arr = new Float32Array(coords.length);
+      const cruise = Math.max(10000, f.cruiseAltitudeFt || 35000);
+      const denom = Math.max(1000, cruise - 400);
+      const steps = Math.max(1, coords.length - 1);
+      for (let i = 0; i < coords.length; i++) {
+        const altFt = estimateFlightAltitude(f, (i / steps) * 100).altitudeFt;
+        arr[i] = Math.max(0, Math.min(1, (altFt - 400) / denom));
+      }
+      rec[f.id] = arr;
+    }
+    return rec;
+  }, [flights, tracksById]);
+
+  const altRatiosByIdRef = useRef(altRatiosById);
+  altRatiosByIdRef.current = altRatiosById;
+  const followPlaneRef = useRef(followPlane);
+  followPlaneRef.current = followPlane;
+  const lastPhaseColorRef = useRef<string>('');
+  const lastFollowTsRef = useRef<number>(0);
+
   const onUserPanRef = useRef(onUserPanMap);
   onUserPanRef.current = onUserPanMap;
   const onSelectPoiRef = useRef(onSelectPoi);
@@ -1110,10 +1138,18 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
   const redrawSvgRoutes = useMemo(() => {
     const DEG = Math.PI / 180;
-    // Pre-allocated scratch buffers & pose-deduplication key eliminate per-frame GC allocations
-    // and prevent MapLibre's paired move + render callbacks from projecting routes twice per frame!
-    let lastPoseSignature = '';
-    let scratchCap = 256;
+    // Decoupled camera-pose cache vs plane-tick cache:
+    // - Camera-pose changes recompute projected terrain, airport pills, explore dots, and POI label collisions.
+    // - Plane-only playback ticks reuse cached projected screen vertices in O(1) for locked 60/120fps smoothness!
+    let lastCameraPoseSig = '';
+    let lastPlanePoseSig = '';
+    let cachedActiveId: string | null = null;
+    let cachedRawTerrain: Array<[number, number] | null> = [];
+    let cachedSmoothedElevated: Array<[number, number] | null> = [];
+    let cachedMaxLiftPx = 0;
+    let cachedMaxJumpPx = 1200;
+    let cachedIs3DGlobe = true;
+    let scratchCap = 384;
     let bufAx = new Float64Array(scratchCap);
     let bufAy = new Float64Array(scratchCap);
     let bufBx = new Float64Array(scratchCap);
@@ -1148,14 +1184,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return cosC > Math.cos(maxDeg * DEG);
     };
 
-    // Project [lon, lat] onto MapLibre's true 3D terrain mesh via map.project([lon, lat]) so the flight
-    // ribbon & aircraft NEVER drop underground below mountain elevations or drift off-camera.
-    const projectCruisePoint = (
+    const projectGeoPoint = (
       map: MapLibreMap,
       lon: number,
-      lat: number
+      lat: number,
+      is3DGlobe: boolean,
+      centerLng: number
     ): { x: number; y: number } => {
-      return map.project([lon, lat]);
+      const projLon = is3DGlobe ? lon : unwrapLongitudeNear(lon, centerLng);
+      return map.project([projLon, lat]);
     };
 
     const isFrontHemisphere = (
@@ -1181,14 +1218,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       smoothCruise = false
     ): string => {
       if (coords.length < 2) return '';
-      const container = map.getContainer();
-      const maxJumpPx = Math.max(container.clientWidth, container.clientHeight, 600) * 1.6;
+      const maxJumpPx = Math.max(viewportSizeRef.current.w, viewportSizeRef.current.h, 600) * 1.6;
       const center = map.getCenter();
       const curZoom = map.getZoom();
-      const pitchDeg = map.getPitch();
 
-      // Collect continuous visible segments, then apply gentle 3-pass smoothing across interior cruise vertices
-      // so mountain terrain never causes jagged bends in the elevated flight ribbon.
       const segments: Array<Array<[number, number]>> = [];
       let currentSeg: Array<[number, number]> = [];
 
@@ -1199,9 +1232,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           currentSeg = [];
           continue;
         }
-        const pt = smoothCruise
-          ? projectCruisePoint(map, lon, lat)
-          : map.project([lon, lat]);
+        const pt = projectGeoPoint(map, lon, lat, checkGlobeFront, center.lng);
         if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
           if (currentSeg.length >= 2) segments.push(currentSeg);
           currentSeg = [];
@@ -1225,7 +1256,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       for (const seg of segments) {
         let pts = seg;
         if (smoothCruise && terrainActiveRef.current && pts.length >= 5) {
-          for (let pass = 0; pass < 3; pass++) {
+          for (let pass = 0; pass < 2; pass++) {
             const next: Array<[number, number]> = [pts[0]];
             for (let i = 1; i < pts.length - 1; i++) {
               next.push([
@@ -1244,6 +1275,27 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return d;
     };
 
+    const screenPtsToD = (pts: Array<[number, number] | null>, maxJumpPx: number): string => {
+      let d = '';
+      let penDown = false;
+      let prevX = 0;
+      let prevY = 0;
+      for (const p of pts) {
+        if (!p) {
+          penDown = false;
+          continue;
+        }
+        if (penDown && Math.hypot(p[0] - prevX, p[1] - prevY) > maxJumpPx) {
+          penDown = false;
+        }
+        d += `${penDown ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+        penDown = true;
+        prevX = p[0];
+        prevY = p[1];
+      }
+      return d;
+    };
+
     return () => {
       const map = mapRef.current;
       if (!map) return;
@@ -1256,155 +1308,160 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const curZoom = map.getZoom();
       const curPitch = map.getPitch();
       const curBearing = map.getBearing();
-      const poseSig = `${curActive?.id ?? 'none'}|${allFlights.length}|${mapCenter.lng.toFixed(5)}|${mapCenter.lat.toFixed(5)}|${curZoom.toFixed(3)}|${curPitch.toFixed(2)}|${curBearing.toFixed(2)}|${progressRef.current.toFixed(3)}|${terrainActiveRef.current ? 1 : 0}|${viewportSizeRef.current.w}x${viewportSizeRef.current.h}|${poiMarkersRef.current.size}|${exploreDomItemsRef.current.length}`;
-      if (poseSig === lastPoseSignature) {
+      const pct = progressRef.current;
+
+      const cameraPoseSig = `${curActive?.id ?? 'none'}|${allFlights.length}|${mapCenter.lng.toFixed(5)}|${mapCenter.lat.toFixed(5)}|${curZoom.toFixed(3)}|${curPitch.toFixed(2)}|${curBearing.toFixed(2)}|${terrainActiveRef.current ? 1 : 0}|${viewportSizeRef.current.w}x${viewportSizeRef.current.h}|${poiMarkersRef.current.size}|${exploreDomItemsRef.current.length}|${is3DGlobe ? 1 : 0}`;
+      const planePoseSig = `${cameraPoseSig}|${pct.toFixed(3)}`;
+      if (planePoseSig === lastPlanePoseSig) {
         return;
       }
-      lastPoseSignature = poseSig;
+      const cameraChanged = cameraPoseSig !== lastCameraPoseSig || cachedActiveId !== (curActive?.id ?? null);
+      lastPlanePoseSig = planePoseSig;
 
-      // Pixel-lock Airport Code Pills onto the exact same map.project() screen coordinates as route endpoints
-      const mapBounds = map.getBounds();
       const viewW = viewportSizeRef.current.w;
       const viewH = viewportSizeRef.current.h;
-      const hasActive = Boolean(curActive);
-      for (const item of airportDomItemsRef.current) {
-        const { apt, el, isPrimary } = item;
-        // When an active flight is loaded, hide surrounding non-route airports (e.g. EWR floating over Manhattan)
-        // during close-up 3D POI pans (zoom >= 11.2) or wide overviews (zoom < 7.5)
-        if (!isPrimary && (curZoom < (hasActive ? 7.5 : 6.0) || (hasActive && curZoom >= 11.2))) {
-          el.style.display = 'none';
-          continue;
-        }
-        // Strict zoom-aware spherical angular radius prevents far-side airports (e.g. HNL over JFK)
-        // from projecting onto the front of the tilted 3D globe!
-        if (is3DGlobe) {
-          const phi1 = mapCenter.lat * DEG;
-          const phi2 = apt.lat * DEG;
-          const dLam = (apt.lon - mapCenter.lng) * DEG;
-          const cosC =
-            Math.sin(phi1) * Math.sin(phi2) +
-            Math.cos(phi1) * Math.cos(phi2) * Math.cos(dLam);
-          const maxAngleDeg = isPrimary
-            ? curZoom <= 3.2
-              ? 74
-              : Math.min(78, 220 / Math.pow(2, Math.max(0, curZoom - 1)) + 14)
-            : Math.min(68, 220 / Math.pow(2, Math.max(0, curZoom - 1)) + 10);
-          if (cosC < Math.cos(maxAngleDeg * DEG)) {
+
+      if (cameraChanged) {
+        lastCameraPoseSig = cameraPoseSig;
+        cachedActiveId = curActive?.id ?? null;
+        cachedIs3DGlobe = is3DGlobe;
+
+        const hasActive = Boolean(curActive);
+        for (const item of airportDomItemsRef.current) {
+          const { apt, el, isPrimary } = item;
+          if (!isPrimary && (curZoom < (hasActive ? 7.5 : 6.0) || (hasActive && curZoom >= 11.2))) {
             el.style.display = 'none';
             continue;
           }
-        }
-        if (!isPrimary && !mapBounds.contains([apt.lon, apt.lat])) {
-          el.style.display = 'none';
-          continue;
-        }
-        const pt = map.project([apt.lon, apt.lat]);
-        if (
-          !Number.isFinite(pt.x) ||
-          !Number.isFinite(pt.y) ||
-          pt.x < -36 ||
-          pt.x > viewW + 36 ||
-          pt.y < -36 ||
-          pt.y > viewH + 36
-        ) {
-          el.style.display = 'none';
-          continue;
-        }
-        el.style.display = '';
-        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
-      }
-
-      // Clickable grey discovery dots (Google Maps-progressive: only shown when zoomed in >= 8.5)
-      for (const { item, el } of exploreDomItemsRef.current) {
-        if (curZoom < 8.5) {
-          el.style.display = 'none';
-          continue;
-        }
-        if (is3DGlobe && !isPointVisibleOnGlobe(item.lon, item.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
-          el.style.display = 'none';
-          continue;
-        }
-        const pt = map.project([item.lon, item.lat]);
-        if (
-          !Number.isFinite(pt.x) ||
-          !Number.isFinite(pt.y) ||
-          pt.x < -28 ||
-          pt.x > viewW + 28 ||
-          pt.y < -28 ||
-          pt.y > viewH + 28
-        ) {
-          el.style.display = 'none';
-          continue;
-        }
-        el.style.display = '';
-        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
-      }
-
-      // 3D Globe Backface Culling + Screen-Space Label Collision Avoidance for POI Pins
-      if (poiMarkersRef.current.size > 0) {
-        const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-        const entries = Array.from(poiMarkersRef.current.values()).sort(
-          (a, b) => Number(b.container.dataset.baseZ || '5') - Number(a.container.dataset.baseZ || '5')
-        );
-        for (const rec of entries) {
-          const { poi, container, label } = rec;
-          if (is3DGlobe && !isPointVisibleOnGlobe(poi.lon, poi.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
-            container.style.visibility = 'hidden';
+          if (is3DGlobe) {
+            const phi1 = mapCenter.lat * DEG;
+            const phi2 = apt.lat * DEG;
+            const dLam = (apt.lon - mapCenter.lng) * DEG;
+            const cosC =
+              Math.sin(phi1) * Math.sin(phi2) +
+              Math.cos(phi1) * Math.cos(phi2) * Math.cos(dLam);
+            const maxAngleDeg = isPrimary
+              ? curZoom <= 3.2
+                ? 74
+                : Math.min(78, 220 / Math.pow(2, Math.max(0, curZoom - 1)) + 14)
+              : Math.min(68, 220 / Math.pow(2, Math.max(0, curZoom - 1)) + 10);
+            if (cosC < Math.cos(maxAngleDeg * DEG)) {
+              el.style.display = 'none';
+              continue;
+            }
+          }
+          const pt = projectGeoPoint(map, apt.lon, apt.lat, is3DGlobe, mapCenter.lng);
+          if (
+            !Number.isFinite(pt.x) ||
+            !Number.isFinite(pt.y) ||
+            pt.x < -36 ||
+            pt.x > viewW + 36 ||
+            pt.y < -36 ||
+            pt.y > viewH + 36
+          ) {
+            el.style.display = 'none';
             continue;
           }
-          container.style.visibility = 'visible';
-          if (label.dataset.wantLabel !== '1') {
-            label.style.visibility = '';
+          el.style.display = '';
+          el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        }
+
+        for (const { item, el } of exploreDomItemsRef.current) {
+          if (curZoom < 8.5) {
+            el.style.display = 'none';
             continue;
           }
-          const pt = map.project([poi.lon, poi.lat]);
-          if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
-            label.style.visibility = 'hidden';
+          if (is3DGlobe && !isPointVisibleOnGlobe(item.lon, item.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
+            el.style.display = 'none';
             continue;
           }
-          const shortPinLabel = simplifyLandmarkName(poi.name);
-          const estW = Math.min(185, Math.max(72, shortPinLabel.length * 6.2 + 16));
-          const box = {
-            x1: pt.x - estW / 2 - 4,
-            y1: pt.y - 34,
-            x2: pt.x + estW / 2 + 4,
-            y2: pt.y - 8,
-          };
-          const isSelectedPin = Number(container.dataset.baseZ || '5') >= 20;
-          const collides =
-            !isSelectedPin &&
-            placedBoxes.some(
-              (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
-            );
-          if (collides) {
-            label.style.visibility = 'hidden';
-          } else {
-            label.style.visibility = 'visible';
-            placedBoxes.push(box);
+          const pt = projectGeoPoint(map, item.lon, item.lat, is3DGlobe, mapCenter.lng);
+          if (
+            !Number.isFinite(pt.x) ||
+            !Number.isFinite(pt.y) ||
+            pt.x < -28 ||
+            pt.x > viewW + 28 ||
+            pt.y < -28 ||
+            pt.y > viewH + 28
+          ) {
+            el.style.display = 'none';
+            continue;
+          }
+          el.style.display = '';
+          el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        }
+
+        // 3D Globe Backface Culling + 2D Date-Line Unwrapping + Label Collision Avoidance for POI Pins
+        if (poiMarkersRef.current.size > 0) {
+          const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+          const entries = Array.from(poiMarkersRef.current.values()).sort(
+            (a, b) => Number(b.container.dataset.baseZ || '5') - Number(a.container.dataset.baseZ || '5')
+          );
+          for (const rec of entries) {
+            const { poi, marker, container, label } = rec;
+            if (!is3DGlobe) {
+              const targetLng = unwrapLongitudeNear(poi.lon, mapCenter.lng);
+              const curMarkerLng = marker.getLngLat().lng;
+              if (Math.abs(curMarkerLng - targetLng) > 180) {
+                marker.setLngLat([targetLng, poi.lat]);
+              }
+            }
+            if (is3DGlobe && !isPointVisibleOnGlobe(poi.lon, poi.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
+              container.style.visibility = 'hidden';
+              continue;
+            }
+            container.style.visibility = 'visible';
+            if (label.dataset.wantLabel !== '1') {
+              label.style.visibility = '';
+              continue;
+            }
+            const pt = projectGeoPoint(map, poi.lon, poi.lat, is3DGlobe, mapCenter.lng);
+            if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
+              label.style.visibility = 'hidden';
+              continue;
+            }
+            const shortPinLabel = simplifyLandmarkName(poi.name);
+            const estW = Math.min(185, Math.max(72, shortPinLabel.length * 6.2 + 16));
+            const box = {
+              x1: pt.x - estW / 2 - 4,
+              y1: pt.y - 34,
+              x2: pt.x + estW / 2 + 4,
+              y2: pt.y - 8,
+            };
+            const isSelectedPin = Number(container.dataset.baseZ || '5') >= 20;
+            const collides =
+              !isSelectedPin &&
+              placedBoxes.some(
+                (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+              );
+            if (collides) {
+              label.style.visibility = 'hidden';
+            } else {
+              label.style.visibility = 'visible';
+              placedBoxes.push(box);
+            }
           }
         }
-      }
 
-      // On Passport / Home globe (no flight selected), draw glowing dotted lines for ALL flights.
-      // When one flight IS selected, isolate ONLY that flight cleanly.
-      let inactiveD = '';
-      if (!curActive) {
-        for (const f of allFlights) {
-          const c = allTracks[f.id] ?? [];
-          if (c.length >= 2) {
-            inactiveD += projectToD(map, c, is3DGlobe);
+        let inactiveD = '';
+        if (!curActive) {
+          for (const f of allFlights) {
+            const c = allTracks[f.id] ?? [];
+            if (c.length >= 2) {
+              inactiveD += projectToD(map, c, is3DGlobe);
+            }
           }
         }
-      }
 
-      if (svgInactiveGlowRef.current) {
-        svgInactiveGlowRef.current.setAttribute('d', inactiveD);
-        svgInactiveGlowRef.current.setAttribute('opacity', curActive ? '0' : '0.35');
-      }
-      if (svgInactiveLineRef.current) {
-        svgInactiveLineRef.current.setAttribute('d', inactiveD);
-        svgInactiveLineRef.current.setAttribute('opacity', curActive ? '0' : '0.92');
-        svgInactiveLineRef.current.setAttribute('stroke-width', '2.6');
+        if (svgInactiveGlowRef.current) {
+          svgInactiveGlowRef.current.setAttribute('d', inactiveD);
+          svgInactiveGlowRef.current.setAttribute('opacity', curActive ? '0' : '0.35');
+        }
+        if (svgInactiveLineRef.current) {
+          svgInactiveLineRef.current.setAttribute('d', inactiveD);
+          svgInactiveLineRef.current.setAttribute('opacity', curActive ? '0' : '0.92');
+          svgInactiveLineRef.current.setAttribute('stroke-width', '2.6');
+        }
       }
 
       if (!curActive) {
@@ -1424,95 +1481,62 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const activeCoords = allTracks[curActive.id] ?? [];
       if (activeCoords.length < 2) return;
-      const pct = progressRef.current;
-      const { pos: pCoord, floorIdx } = getPlanePosition(activeCoords, pct);
-      const exactIdx = (Math.max(0, Math.min(100, pct)) / 100) * (activeCoords.length - 1);
-      // Centered local tangent along the rendered SVG curve keeps the plane nose 0.0deg dead-straight on the line!
-      const tangentPrevIdx = Math.max(0, exactIdx - 0.35);
-      const tangentNextIdx = Math.min(activeCoords.length - 1, exactIdx + 0.35);
-
-      const curLive =
-        liveTrackRef.current && liveTrackRef.current.flightId === curActive.id
-          ? liveTrackRef.current
-          : null;
-      const hasConfirmedLive = Boolean(
-        curLive &&
-          curLive.confirmedPoints.length >= 2 &&
-          Math.abs(pct - curLive.progressPct) <= 2.5
-      );
-
-      const flownCoords: Array<[number, number]> = hasConfirmedLive
-        ? curLive!.confirmedPoints.map((pt) => [pt.lon, pt.lat] as [number, number])
-        : pct > 0
-        ? [...activeCoords.slice(0, floorIdx + 1), pCoord]
-        : [];
-      const estimatedBridgeCoords: Array<[number, number]> = hasConfirmedLive
-        ? curLive!.estimatedBridgePoints
-        : [];
-
-      // Elevated 3D Stratospheric Altitude Ribbon + Ground Shadow:
-      // Built atop MapLibre's true 3D terrain mesh (map.project) with generous stratospheric clearance,
-      // peak-to-peak valley bridging, and 36-pass Gaussian smoothing so cruise lines soar ruler-straight
-      // HIGH above 14,000+ ft mountain ranges while pinning 0.0px onto origin & destination runways.
-      const pitchDeg = map.getPitch();
-      const zoom = map.getZoom();
-      const maxLiftPx =
-        modeRef.current === '3d' && pitchDeg > 6
-          ? Math.sin(pitchDeg * DEG) * Math.min(134, Math.max(48, (zoom - 1.5) * 14.2))
-          : 0;
-
-      const liftAtPct = (routePct: number): number => {
-        if (maxLiftPx <= 0.5) return 0;
-        const altFt = estimateFlightAltitude(curActive, routePct).altitudeFt;
-        const cruise = Math.max(10000, curActive.cruiseAltitudeFt || 35000);
-        const ratio = Math.max(0, Math.min(1, (altFt - 400) / Math.max(1000, cruise - 400)));
-        return ratio * maxLiftPx;
-      };
-
       const totalSteps = Math.max(1, activeCoords.length - 1);
-      const containerEl = map.getContainer();
-      const maxSpan = Math.max(containerEl.clientWidth, containerEl.clientHeight, 700);
-      const maxJumpPx = maxSpan * 1.65;
-      const frustumClampPx = maxSpan * 3.4;
+      const altRatios = altRatiosByIdRef.current[curActive.id];
 
-      const rawTerrain: Array<[number, number] | null> = activeCoords.map(([lon, lat]) => {
-        if (is3DGlobe && !isFrontHemisphere(lon, lat, mapCenter.lng, mapCenter.lat)) {
-          return null;
-        }
-        const pt = projectCruisePoint(map, lon, lat);
-        if (
-          !Number.isFinite(pt.x) ||
-          !Number.isFinite(pt.y) ||
-          Math.abs(pt.x) > frustumClampPx ||
-          Math.abs(pt.y) > frustumClampPx
-        ) {
-          return null;
-        }
-        return [pt.x, pt.y];
-      });
+      if (cameraChanged || cachedSmoothedElevated.length !== activeCoords.length) {
+        const maxLiftPx =
+          modeRef.current === '3d' && curPitch > 6
+            ? Math.sin(curPitch * DEG) * Math.min(134, Math.max(48, (curZoom - 1.5) * 14.2))
+            : 0;
+        const maxSpan = Math.max(viewW, viewH, 700);
+        const maxJumpPx = maxSpan * 1.65;
+        const frustumClampPx = maxSpan * 3.4;
 
-      const rawElevated: Array<[number, number] | null> = rawTerrain.map((pt, i) => {
-        if (!pt) return null;
-        const routePct = (i / totalSteps) * 100;
-        return [pt[0], pt[1] - liftAtPct(routePct)];
-      });
+        cachedMaxLiftPx = maxLiftPx;
+        cachedMaxJumpPx = maxJumpPx;
 
-      const smoothedElevated: Array<[number, number] | null> = [...rawElevated];
-      if (modeRef.current === '3d' && pitchDeg > 6 && rawElevated.length >= 5) {
-        let segStart = -1;
-        const smoothSegment = (s: number, e: number) => {
-          const len = e - s + 1;
-          if (len < 5) return;
-          ensureScratch(len);
-          for (let idx = 0; idx < len; idx++) {
-            const p = smoothedElevated[s + idx]!;
-            bufAx[idx] = p[0];
-            bufAy[idx] = p[1];
+        const rawTerrain: Array<[number, number] | null> = new Array(activeCoords.length);
+        const rawElevated: Array<[number, number] | null> = new Array(activeCoords.length);
+
+        for (let i = 0; i < activeCoords.length; i++) {
+          const [lon, lat] = activeCoords[i];
+          if (is3DGlobe && !isFrontHemisphere(lon, lat, mapCenter.lng, mapCenter.lat)) {
+            rawTerrain[i] = null;
+            rawElevated[i] = null;
+            continue;
           }
+          const pt = projectGeoPoint(map, lon, lat, is3DGlobe, mapCenter.lng);
+          if (
+            !Number.isFinite(pt.x) ||
+            !Number.isFinite(pt.y) ||
+            Math.abs(pt.x) > frustumClampPx ||
+            Math.abs(pt.y) > frustumClampPx
+          ) {
+            rawTerrain[i] = null;
+            rawElevated[i] = null;
+            continue;
+          }
+          rawTerrain[i] = [pt.x, pt.y];
+          const lift = maxLiftPx > 0.5 && altRatios ? altRatios[i] * maxLiftPx : 0;
+          rawElevated[i] = [pt.x, pt.y - lift];
+        }
 
-          // Step 1: Zero-allocation 3-round symmetric upper-envelope valley-bridging (r = 1..14)
-          const maxR = Math.min(14, Math.floor((len - 1) / 2));
-          for (let round = 0; round < 3; round++) {
+        // Fast ~10x-lighter elevated ribbon smoothing (1-round 4-radius valley bridge + 6-pass Gaussian + 2 finishing)
+        const smoothedElevated: Array<[number, number] | null> = [...rawElevated];
+        if (modeRef.current === '3d' && curPitch > 6 && rawElevated.length >= 5) {
+          let segStart = -1;
+          const smoothSegment = (s: number, e: number) => {
+            const len = e - s + 1;
+            if (len < 5) return;
+            ensureScratch(len);
+            for (let idx = 0; idx < len; idx++) {
+              const p = smoothedElevated[s + idx]!;
+              bufAx[idx] = p[0];
+              bufAy[idx] = p[1];
+            }
+
+            const maxR = Math.min(4, Math.floor((len - 1) / 2));
             for (let r = 1; r <= maxR; r++) {
               for (let idx = 0; idx < len; idx++) bufBy[idx] = bufAy[idx];
               for (let idx = r; idx < len - r; idx++) {
@@ -1526,67 +1550,118 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
               }
               for (let idx = r; idx < len - r; idx++) bufAy[idx] = bufBy[idx];
             }
-          }
 
-          // Step 2: Zero-allocation 36-pass Gaussian spline (pinned at true airport endpoints)
-          const pinStart = s === 0;
-          const pinEnd = e === totalSteps;
-          const runGaussianFast = (passes: number) => {
-            for (let pass = 0; pass < passes; pass++) {
-              bufBx[0] = pinStart ? bufAx[0] : bufAx[0] * 0.75 + bufAx[1] * 0.25;
-              bufBy[0] = pinStart ? bufAy[0] : bufAy[0] * 0.75 + bufAy[1] * 0.25;
-              for (let idx = 1; idx < len - 1; idx++) {
-                bufBx[idx] = bufAx[idx - 1] * 0.25 + bufAx[idx] * 0.5 + bufAx[idx + 1] * 0.25;
-                bufBy[idx] = bufAy[idx - 1] * 0.25 + bufAy[idx] * 0.5 + bufAy[idx + 1] * 0.25;
+            const pinStart = s === 0;
+            const pinEnd = e === totalSteps;
+            const runGaussianFast = (passes: number) => {
+              for (let pass = 0; pass < passes; pass++) {
+                bufBx[0] = pinStart ? bufAx[0] : bufAx[0] * 0.75 + bufAx[1] * 0.25;
+                bufBy[0] = pinStart ? bufAy[0] : bufAy[0] * 0.75 + bufAy[1] * 0.25;
+                for (let idx = 1; idx < len - 1; idx++) {
+                  bufBx[idx] = bufAx[idx - 1] * 0.25 + bufAx[idx] * 0.5 + bufAx[idx + 1] * 0.25;
+                  bufBy[idx] = bufAy[idx - 1] * 0.25 + bufAy[idx] * 0.5 + bufAy[idx + 1] * 0.25;
+                }
+                bufBx[len - 1] = pinEnd
+                  ? bufAx[len - 1]
+                  : bufAx[len - 1] * 0.75 + bufAx[len - 2] * 0.25;
+                bufBy[len - 1] = pinEnd
+                  ? bufAy[len - 1]
+                  : bufAy[len - 1] * 0.75 + bufAy[len - 2] * 0.25;
+                for (let idx = 0; idx < len; idx++) {
+                  bufAx[idx] = bufBx[idx];
+                  bufAy[idx] = bufBy[idx];
+                }
               }
-              bufBx[len - 1] = pinEnd
-                ? bufAx[len - 1]
-                : bufAx[len - 1] * 0.75 + bufAx[len - 2] * 0.25;
-              bufBy[len - 1] = pinEnd
-                ? bufAy[len - 1]
-                : bufAy[len - 1] * 0.75 + bufAy[len - 2] * 0.25;
-              for (let idx = 0; idx < len; idx++) {
-                bufAx[idx] = bufBx[idx];
-                bufAy[idx] = bufBy[idx];
+            };
+            runGaussianFast(6);
+
+            for (let idx = 1; idx < len - 1; idx++) {
+              const globalK = s + idx;
+              const terr = rawTerrain[globalK];
+              if (!terr) continue;
+              const liftK = maxLiftPx > 0.5 && altRatios ? altRatios[globalK] * maxLiftPx : 0;
+              const ceilingY = terr[1] - liftK * 0.88;
+              if (bufAy[idx] > ceilingY) {
+                bufAy[idx] = ceilingY;
               }
+            }
+            runGaussianFast(2);
+
+            for (let idx = 0; idx < len; idx++) {
+              smoothedElevated[s + idx] = [bufAx[idx], bufAy[idx]];
             }
           };
-          runGaussianFast(36);
 
-          // Step 3: Hard summit clearance floor + 10 finishing passes
-          for (let idx = 1; idx < len - 1; idx++) {
-            const globalK = s + idx;
-            const terr = rawTerrain[globalK];
-            if (!terr) continue;
-            const pctK = (globalK / totalSteps) * 100;
-            const ceilingY = terr[1] - liftAtPct(pctK) * 0.88;
-            if (bufAy[idx] > ceilingY) {
-              bufAy[idx] = ceilingY;
+          for (let i = 0; i < rawElevated.length; i++) {
+            const cur = rawElevated[i];
+            const prev = i > 0 ? rawElevated[i - 1] : null;
+            const jumpTooBig =
+              cur && prev && Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) > maxJumpPx;
+            if (!cur || jumpTooBig) {
+              if (segStart >= 0) {
+                smoothSegment(segStart, i - 1);
+                segStart = -1;
+              }
+              if (cur) segStart = i;
+            } else if (segStart < 0) {
+              segStart = i;
             }
           }
-          runGaussianFast(10);
+          if (segStart >= 0) smoothSegment(segStart, rawElevated.length - 1);
+        }
 
-          for (let idx = 0; idx < len; idx++) {
-            smoothedElevated[s + idx] = [bufAx[idx], bufAy[idx]];
-          }
-        };
-        for (let i = 0; i < rawElevated.length; i++) {
-          const cur = rawElevated[i];
-          const prev = i > 0 ? rawElevated[i - 1] : null;
-          const jumpTooBig =
-            cur && prev && Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) > maxJumpPx;
-          if (!cur || jumpTooBig) {
-            if (segStart >= 0) {
-              smoothSegment(segStart, i - 1);
-              segStart = -1;
-            }
-            if (cur) segStart = i;
-          } else if (segStart < 0) {
-            segStart = i;
+        cachedRawTerrain = rawTerrain;
+        cachedSmoothedElevated = smoothedElevated;
+
+        const groundShadowD = maxLiftPx > 2 ? screenPtsToD(rawTerrain, maxJumpPx) : '';
+        svgGroundShadowRef.current?.setAttribute('d', groundShadowD);
+
+        if (svgAltGradRef.current && activeCoords.length >= 2) {
+          const startPt =
+            smoothedElevated[0] ??
+            (() => {
+              const p = projectGeoPoint(map, activeCoords[0][0], activeCoords[0][1], is3DGlobe, mapCenter.lng);
+              return [p.x, p.y] as [number, number];
+            })();
+          const lastCoord = activeCoords[activeCoords.length - 1];
+          const endPt =
+            smoothedElevated[smoothedElevated.length - 1] ??
+            (() => {
+              const p = projectGeoPoint(map, lastCoord[0], lastCoord[1], is3DGlobe, mapCenter.lng);
+              return [p.x, p.y] as [number, number];
+            })();
+          if (
+            Number.isFinite(startPt[0]) &&
+            Number.isFinite(startPt[1]) &&
+            Number.isFinite(endPt[0]) &&
+            Number.isFinite(endPt[1])
+          ) {
+            svgAltGradRef.current.setAttribute('x1', startPt[0].toFixed(1));
+            svgAltGradRef.current.setAttribute('y1', startPt[1].toFixed(1));
+            svgAltGradRef.current.setAttribute('x2', endPt[0].toFixed(1));
+            svgAltGradRef.current.setAttribute('y2', endPt[1].toFixed(1));
           }
         }
-        if (segStart >= 0) smoothSegment(segStart, rawElevated.length - 1);
       }
+
+      // Fast plane & ribbon split update (O(1) plane transform + ribbon split from cached vertices)
+      const maxLiftPx = cachedMaxLiftPx;
+      const maxJumpPx = cachedMaxJumpPx;
+      const smoothedElevated = cachedSmoothedElevated;
+      const { pos: pCoord, floorIdx } = getPlanePosition(activeCoords, pct);
+      const exactIdx = (Math.max(0, Math.min(100, pct)) / 100) * totalSteps;
+      const tangentPrevIdx = Math.max(0, exactIdx - 0.35);
+      const tangentNextIdx = Math.min(totalSteps, exactIdx + 0.35);
+
+      const curLive =
+        liveTrackRef.current && liveTrackRef.current.flightId === curActive.id
+          ? liveTrackRef.current
+          : null;
+      const hasConfirmedLive = Boolean(
+        curLive &&
+          curLive.confirmedPoints.length >= 2 &&
+          Math.abs(pct - curLive.progressPct) <= 2.5
+      );
 
       const sampleSmoothedAt = (idxFloat: number): [number, number] | null => {
         const clamped = Math.max(0, Math.min(totalSteps, idxFloat));
@@ -1602,35 +1677,27 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         return [p0[0] + (p1[0] - p0[0]) * frac, p0[1] + (p1[1] - p0[1]) * frac];
       };
 
-      const screenPtsToD = (pts: Array<[number, number] | null>): string => {
-        let d = '';
-        let penDown = false;
-        let prevX = 0;
-        let prevY = 0;
-        for (const p of pts) {
-          if (!p) {
-            penDown = false;
-            continue;
-          }
-          if (penDown && Math.hypot(p[0] - prevX, p[1] - prevY) > maxJumpPx) {
-            penDown = false;
-          }
-          d += `${penDown ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`;
-          penDown = true;
-          prevX = p[0];
-          prevY = p[1];
-        }
-        return d;
+      const sampleGroundAt = (idxFloat: number): [number, number] | null => {
+        const clamped = Math.max(0, Math.min(totalSteps, idxFloat));
+        const i0 = Math.min(totalSteps - 1, Math.floor(clamped));
+        const i1 = Math.min(totalSteps, i0 + 1);
+        const frac = clamped - i0;
+        const p0 = cachedRawTerrain[i0];
+        const p1 = cachedRawTerrain[i1];
+        if (!p0 || !p1) return null;
+        if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > maxJumpPx) return p0;
+        return [p0[0] + (p1[0] - p0[0]) * frac, p0[1] + (p1[1] - p0[1]) * frac];
       };
 
-      const planeLiftPx = liftAtPct(pct);
-      const ptGroundA = map.project(pCoord);
+      const ratioIdx = Math.max(0, Math.min(totalSteps, Math.round(exactIdx)));
+      const planeLiftPx = maxLiftPx > 0.5 && altRatios ? altRatios[ratioIdx] * maxLiftPx : 0;
       const smoothPlanePx = sampleSmoothedAt(exactIdx);
       const smoothPrevPx = sampleSmoothedAt(tangentPrevIdx);
       const smoothNextPx = sampleSmoothedAt(tangentNextIdx);
+      const smoothGroundPx = sampleGroundAt(exactIdx);
 
       const planeOnFront =
-        !is3DGlobe || isFrontHemisphere(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat);
+        !cachedIs3DGlobe || isFrontHemisphere(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat);
       if (planeWrapperRef.current) {
         if (!planeOnFront || !smoothPlanePx) {
           planeWrapperRef.current.style.display = 'none';
@@ -1648,25 +1715,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
       }
 
-      // Ground shadow path directly on terrain + vertical altitude drop tether at aircraft position
-      const groundShadowD = maxLiftPx > 2 ? screenPtsToD(rawTerrain) : '';
-      svgGroundShadowRef.current?.setAttribute('d', groundShadowD);
-
       if (svgPlaneDropRef.current && svgPlaneShadowDotRef.current) {
-        if (
-          planeLiftPx > 3 &&
-          smoothPlanePx &&
-          Number.isFinite(ptGroundA.x) &&
-          Number.isFinite(ptGroundA.y)
-        ) {
+        if (planeLiftPx > 3 && smoothPlanePx && smoothGroundPx) {
           svgPlaneDropRef.current.setAttribute('x1', smoothPlanePx[0].toFixed(1));
           svgPlaneDropRef.current.setAttribute('y1', smoothPlanePx[1].toFixed(1));
-          svgPlaneDropRef.current.setAttribute('x2', ptGroundA.x.toFixed(1));
-          svgPlaneDropRef.current.setAttribute('y2', ptGroundA.y.toFixed(1));
+          svgPlaneDropRef.current.setAttribute('x2', smoothGroundPx[0].toFixed(1));
+          svgPlaneDropRef.current.setAttribute('y2', smoothGroundPx[1].toFixed(1));
           svgPlaneDropRef.current.setAttribute('opacity', '0.45');
 
-          svgPlaneShadowDotRef.current.setAttribute('cx', ptGroundA.x.toFixed(1));
-          svgPlaneShadowDotRef.current.setAttribute('cy', ptGroundA.y.toFixed(1));
+          svgPlaneShadowDotRef.current.setAttribute('cx', smoothGroundPx[0].toFixed(1));
+          svgPlaneShadowDotRef.current.setAttribute('cy', smoothGroundPx[1].toFixed(1));
           svgPlaneShadowDotRef.current.setAttribute('opacity', '0.55');
         } else {
           svgPlaneDropRef.current.setAttribute('opacity', '0');
@@ -1679,37 +1737,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         const cruise = Math.max(10000, curActive.cruiseAltitudeFt || 35000);
         return maxLiftPx <= 0.5 ? 0 : Math.min(1, (pt?.altitudeFt ?? 0) / cruise) * maxLiftPx;
       };
-      const aheadD = screenPtsToD([smoothPlanePx, ...smoothedElevated.slice(floorIdx + 1)]);
+      const aheadD = screenPtsToD([smoothPlanePx, ...smoothedElevated.slice(floorIdx + 1)], maxJumpPx);
       const flownD = hasConfirmedLive
-        ? projectToD(map, flownCoords, is3DGlobe, flownLiftLive, true)
+        ? projectToD(
+            map,
+            curLive!.confirmedPoints.map((pt) => [pt.lon, pt.lat] as [number, number]),
+            cachedIs3DGlobe,
+            flownLiftLive,
+            true
+          )
         : pct > 0
-        ? screenPtsToD([...smoothedElevated.slice(0, floorIdx + 1), smoothPlanePx])
+        ? screenPtsToD([...smoothedElevated.slice(0, floorIdx + 1), smoothPlanePx], maxJumpPx)
         : '';
       const estimatedD =
-        estimatedBridgeCoords.length >= 2
-          ? projectToD(map, estimatedBridgeCoords, is3DGlobe)
+        hasConfirmedLive && curLive!.estimatedBridgePoints.length >= 2
+          ? projectToD(map, curLive!.estimatedBridgePoints, cachedIs3DGlobe)
           : '';
       svgEstimatedLineRef.current?.setAttribute('d', estimatedD);
-
-      if (svgAltGradRef.current && activeCoords.length >= 2) {
-        const startPt = smoothedElevated[0] ?? [map.project(activeCoords[0]).x, map.project(activeCoords[0]).y];
-        const endPt =
-          smoothedElevated[smoothedElevated.length - 1] ?? [
-            map.project(activeCoords[activeCoords.length - 1]).x,
-            map.project(activeCoords[activeCoords.length - 1]).y,
-          ];
-        if (
-          Number.isFinite(startPt[0]) &&
-          Number.isFinite(startPt[1]) &&
-          Number.isFinite(endPt[0]) &&
-          Number.isFinite(endPt[1])
-        ) {
-          svgAltGradRef.current.setAttribute('x1', startPt[0].toFixed(1));
-          svgAltGradRef.current.setAttribute('y1', startPt[1].toFixed(1));
-          svgAltGradRef.current.setAttribute('x2', endPt[0].toFixed(1));
-          svgAltGradRef.current.setAttribute('y2', endPt[1].toFixed(1));
-        }
-      }
 
       svgAheadCasingRef.current?.setAttribute('d', aheadD);
       svgAheadLineRef.current?.setAttribute('d', aheadD);
@@ -1747,8 +1791,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           bounds.extend(pt);
           hasPt = true;
         }
+        // Unwrap POI longitudes into the same antimeridian branch as the route so Pacific
+        // flights (LAX<->SYD, SFO<->NRT, AKL<->HNL) never wrap bounds across the whole world!
+        const refLon =
+          coords.length > 0 ? coords[Math.floor(coords.length / 2)][0] : f.origin.lon;
         for (const poi of f.pois) {
-          bounds.extend([poi.lon, poi.lat]);
+          bounds.extend([unwrapLongitudeNear(poi.lon, refLon), poi.lat]);
           hasPt = true;
         }
       }
@@ -1932,21 +1980,39 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     };
 
+    const cancelActiveCameraMotion = () => {
+      if (orbitRafRef.current !== null) {
+        cancelAnimationFrame(orbitRafRef.current);
+        orbitRafRef.current = null;
+      }
+      if (camDamperRafRef.current !== null) {
+        cancelAnimationFrame(camDamperRafRef.current);
+        camDamperRafRef.current = null;
+      }
+      camLiveRef.current = null;
+      isProgrammaticMoveRef.current = false;
+      try {
+        map.stop();
+      } catch {
+        // ignore
+      }
+    };
+
     const handleUserInteractStart = (e: { originalEvent?: unknown }) => {
       if (e.originalEvent) {
-        if (orbitRafRef.current !== null) {
-          cancelAnimationFrame(orbitRafRef.current);
-          orbitRafRef.current = null;
-        }
-        if (camDamperRafRef.current !== null) {
-          cancelAnimationFrame(camDamperRafRef.current);
-          camDamperRafRef.current = null;
-        }
-        camLiveRef.current = null;
-        isProgrammaticMoveRef.current = false;
+        cancelActiveCameraMotion();
         onUserPanRef.current();
       }
     };
+
+    // Interrupt any flyover/orbit immediately on first touch or mouse press (before drag threshold)
+    const handlePointerTouchCancel = () => {
+      if (orbitRafRef.current !== null || camDamperRafRef.current !== null || isProgrammaticMoveRef.current) {
+        cancelActiveCameraMotion();
+        onUserPanRef.current();
+      }
+    };
+    container.addEventListener('pointerdown', handlePointerTouchCancel, { passive: true });
 
     const fetchExploreGreyDots = async () => {
       const z = map.getZoom();
@@ -2114,7 +2180,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
 
     const syncTerrainForZoom = () => {
-      if (modeRef.current !== '3d' || terrainUnavailableRef.current) return;
+      if (modeRef.current !== '3d' || terrainUnavailableRef.current || isSimulatingRef.current) return;
       try {
         const z = map.getZoom();
         if (z >= 4.2 || Boolean(windowViewSideRef.current)) {
@@ -2175,10 +2241,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         return;
       }
 
-      if (e.sourceId === 'satellite-raster') {
+      if (e.sourceId === 'satellite-raster' || e.sourceId === 'satellite-base') {
         satErrorCount += 1;
-        if (satErrorCount >= 6) {
-          onFallbackRef.current?.('Satellite imagery unavailable; switched to 2D map.');
+        if (satErrorCount >= 5 || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+          onFallbackRef.current?.('Satellite imagery unavailable; switched to offline 2D map.');
         }
         return;
       }
@@ -2230,6 +2296,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
       camLiveRef.current = null;
       setMapReady(false);
+      container.removeEventListener('pointerdown', handlePointerTouchCancel);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       map.off('style.load', handleLoad);
       map.off('styledata', handleLoad);
@@ -2493,8 +2560,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : '';
     const brandMeta = getAirlineBrandMeta(activeFlight.airlineCode, activeFlight.brandColor);
 
-    // Sync Day/Night globe shadow only every >= 2% progress to keep mobile playback at 60fps
-    if (Math.abs(flightProgressPct - lastNightPctRef.current) >= 2) {
+    // Sync Day/Night globe shadow only when scrubbing/paused or every >= 10% during active playback (zero mid-flight hitches)
+    const nightDeltaThreshold = isSimulatingRef.current ? 10 : 2;
+    if (Math.abs(flightProgressPct - lastNightPctRef.current) >= nightDeltaThreshold) {
       lastNightPctRef.current = flightProgressPct;
       const nightSrc = map.getSource('night-terminator') as GeoJSONSource | undefined;
       if (nightSrc) {
@@ -2656,7 +2724,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       planeWrapperRef.current = wrapper;
     }
 
-    if (planeSvgRef.current && !isSantaFlight) {
+    if (planeSvgRef.current && !isSantaFlight && lastPhaseColorRef.current !== activePhaseColor) {
+      lastPhaseColorRef.current = activePhaseColor;
       planeSvgRef.current.style.filter = `drop-shadow(0 0 8px ${activePhaseColor}CC) drop-shadow(0 2px 6px rgba(0,0,0,0.9))`;
     }
 
@@ -3284,7 +3353,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       orbitRafRef.current = requestAnimationFrame(stepOrbit);
     };
 
-    if (use3D) {
+    const reduced = prefersReducedMotion();
+    if (use3D && !reduced) {
       map.once('moveend', startOrbit);
     }
 
@@ -3293,7 +3363,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       zoom: targetZoom,
       bearing: targetBearing,
       pitch: targetPitch,
-      duration: 1350,
+      duration: reduced ? 0 : 1250,
       curve: 1.18,
       easing: (t) => 0.5 - 0.5 * Math.cos(t * Math.PI),
       essential: true,
@@ -3323,52 +3393,54 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         (z >= 4.5 || Boolean(windowViewSide));
 
       // Keep pure 3D Globe on Satellite (Google Earth horizon + smooth zoom-scaled DEM terrain with zero river cliffs).
-      // Switch globe <-> mercator ONLY in Dark Mode at z13.2+ for crisp dark-navy 3D city extrusions!
-      try {
-        if (mode === '3d' && !terrainUnavailableRef.current) {
-          const curProj = (map as unknown as { getProjection?: () => { type?: string } }).getProjection?.()?.type;
-          if (!satelliteEnabled && z >= 13.2 && curProj !== 'mercator') {
-            map.setProjection({ type: 'mercator' });
-          } else if ((satelliteEnabled || z < 12.6) && curProj !== 'globe') {
-            map.setProjection({ type: 'globe' });
+      // Skip projection/terrain swaps during active playback so flight playback never hitches!
+      if (!isSimulatingRef.current) {
+        try {
+          if (mode === '3d' && !terrainUnavailableRef.current) {
+            const curProj = (map as unknown as { getProjection?: () => { type?: string } }).getProjection?.()?.type;
+            if (!satelliteEnabled && z >= 13.2 && curProj !== 'mercator') {
+              map.setProjection({ type: 'mercator' });
+            } else if ((satelliteEnabled || z < 12.6) && curProj !== 'globe') {
+              map.setProjection({ type: 'globe' });
+            }
           }
+        } catch {
+          // ignore mid-transition projection errors
         }
-      } catch {
-        // ignore mid-transition projection errors
-      }
 
-      try {
-        // When zoomed tight into an urban/harbor landmark (e.g. Sydney Opera House) on Satellite,
-        // keep terrain flat so coastal DSM noise never distorts waterfront buildings!
-        const activePoiObj =
-          activeFlightRef.current && selectedPoiId
-            ? activeFlightRef.current.pois.find((p) => p.id === selectedPoiId)
-            : null;
-        const isTightUrbanSat =
-          satelliteEnabled &&
-          z >= 12.6 &&
-          Boolean(
-            activePoiObj &&
-              (activePoiObj.category === 'Skyline' ||
-                activePoiObj.category === 'Monument' ||
-                activePoiObj.category === 'Waterway')
-          );
-        if (enableTerrain && !isTightUrbanSat) {
-          // Smoothly taper DEM exaggeration when zoomed right into coastal/river cities (z13.5+) so rivers
-          // like the Hudson never show jagged stairstep walls, while mountain ranges stay dramatic at flight zoom!
-          const exag = z >= 13.5 ? 1.0 : z >= 11.5 ? 1.45 : isSideBySide ? 2.2 : 1.95;
-          if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - exag) > 0.05) {
-            terrainActiveRef.current = true;
-            terrainExagRef.current = exag;
-            map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
+        try {
+          // When zoomed tight into an urban/harbor landmark (e.g. Sydney Opera House) on Satellite,
+          // keep terrain flat so coastal DSM noise never distorts waterfront buildings!
+          const activePoiObj =
+            activeFlightRef.current && selectedPoiId
+              ? activeFlightRef.current.pois.find((p) => p.id === selectedPoiId)
+              : null;
+          const isTightUrbanSat =
+            satelliteEnabled &&
+            z >= 12.6 &&
+            Boolean(
+              activePoiObj &&
+                (activePoiObj.category === 'Skyline' ||
+                  activePoiObj.category === 'Monument' ||
+                  activePoiObj.category === 'Waterway')
+            );
+          if (enableTerrain && !isTightUrbanSat) {
+            // Smoothly taper DEM exaggeration when zoomed right into coastal/river cities (z13.5+) so rivers
+            // like the Hudson never show jagged stairstep walls, while mountain ranges stay dramatic at flight zoom!
+            const exag = z >= 13.5 ? 1.0 : z >= 11.5 ? 1.45 : isSideBySide ? 2.2 : 1.95;
+            if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - exag) > 0.05) {
+              terrainActiveRef.current = true;
+              terrainExagRef.current = exag;
+              map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
+            }
+          } else if (terrainActiveRef.current) {
+            terrainActiveRef.current = false;
+            terrainExagRef.current = 0;
+            map.setTerrain(null);
           }
-        } else if (terrainActiveRef.current) {
-          terrainActiveRef.current = false;
-          terrainExagRef.current = 0;
-          map.setTerrain(null);
+        } catch {
+          // ignore if style mid-load
         }
-      } catch {
-        // ignore if style mid-load
       }
 
       // Google Earth-inspired deep space + glowing blue atmospheric rim when zoomed out,
@@ -3450,9 +3522,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   }, [mapReady, isSideBySide, isMobilePill]);
 
   // Frame-Locked 4-Mode 3D Camera Engine: AUTO (Smart Director) · CHASE · RIGHT Window · LEFT Window
-  // Locks 1:1 onto the moving aircraft's translation (0.0px lag!) while exponentially damping relative
-  // offset, zoom, pitch, and bearing so the airplane icon NEVER leaves the viewport over oceans or 14,000ft peaks!
+  // Driven synchronously on every native display frame from flightPlaybackStore (0-frame lag, zero 30Hz/60Hz judder!)
+  // with smoothstep zoom/pitch curves and smooth AUTO look-ahead bearing blends.
   const wakeCameraDamperRef = useRef<(() => void) | null>(null);
+  const stepCameraOnceRef = useRef<((now: number) => void) | null>(null);
 
   useEffect(() => {
     const DEG = Math.PI / 180;
@@ -3474,7 +3547,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const pct = progressRef.current;
       const { pos, nextPos } = getPlanePosition(coords, pct);
 
-      // Corridor-consistent heading near airport runway hooks (< 4% or > 96%) so Left/Right never invert
+      // Smoothly blend heading away from sharp runway hooks near 0% and 100%
       const rawHeading = computeBearingDeg(pos, nextPos);
       let heading = rawHeading;
       if (pct < 4 || pct > 96) {
@@ -3486,12 +3559,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
       }
 
-      // Resolve effective look direction & nearby scenic landmark
+      // Resolve effective look direction & smooth side-blend weight [0 = CHASE, 1 = full window side]
       let effMode: 'CHASE' | 'LEFT' | 'RIGHT' = 'CHASE';
+      let sideBlend = 0;
       let focusPoi: ScenicPOI | null = null;
 
       if (viewMode === 'LEFT' || viewMode === 'RIGHT') {
         effMode = viewMode;
+        sideBlend = 1;
         focusPoi =
           curFlight.pois.find(
             (p) => Math.abs(p.progressPct - pct) <= 9 && p.side === viewMode
@@ -3501,18 +3576,25 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         let bestDist = Infinity;
         for (const p of curFlight.pois) {
           const d = pct - p.progressPct;
-          if (d >= -2.8 && d <= 1.8 && Math.abs(d) < bestDist) {
+          if (d >= -3.8 && d <= 2.4 && Math.abs(d) < bestDist) {
             bestDist = Math.abs(d);
             focusPoi = p;
           }
         }
         if (focusPoi && (focusPoi.side === 'LEFT' || focusPoi.side === 'RIGHT')) {
           effMode = focusPoi.side;
+          const d = pct - focusPoi.progressPct;
+          // Continuous smoothstep ramp in [-3.8..-1.6] and out [+0.8..+2.4] (zero abrupt 90-deg snap!)
+          const rampIn = smoothstep(-3.8, -1.6, d);
+          const rampOut = 1 - smoothstep(0.8, 2.4, d);
+          sideBlend = Math.min(rampIn, rampOut);
         } else {
           effMode = 'CHASE';
+          sideBlend = 0;
         }
       } else {
         effMode = 'CHASE';
+        sideBlend = 0;
       }
 
       const sideBearing =
@@ -3520,48 +3602,43 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           ? (heading - 90 + 360) % 360
           : (heading + 90) % 360;
 
-      let targetBearing = effMode === 'CHASE' ? heading : sideBearing;
+      let fullSideBearing = sideBearing;
       if (effMode !== 'CHASE' && focusPoi) {
         const poiBrng = computeBearingDeg(pos, [focusPoi.lon, focusPoi.lat]);
         const delta = shortestAngleDiff(sideBearing, poiBrng);
         const clampedDelta = Math.max(-16, Math.min(16, delta));
-        targetBearing = (sideBearing + clampedDelta + 360) % 360;
+        fullSideBearing = (sideBearing + clampedDelta + 360) % 360;
       }
+      const targetBearing =
+        sideBlend <= 0.001
+          ? heading
+          : (heading + shortestAngleDiff(heading, fullSideBearing) * sideBlend + 360) % 360;
 
-      const isTakeoffRoll = pct < 2.2;
-      const isFinalLanding = pct > 93.5;
-      const isTerminalPhase = pct < 15 || pct > 85;
+      // Continuous smoothstep curves replace discontinuous step cutoffs at 2.2%, 15%, 85%, 93.5%
+      const takeoffClose = 1 - smoothstep(1.0, 5.5, pct);
+      const landingClose = smoothstep(91.0, 97.0, pct);
+      const terminalBlend = Math.max(
+        1 - smoothstep(6.0, 18.0, pct),
+        smoothstep(82.0, 94.0, pct)
+      );
+      const poiFocusBlend = focusPoi ? Math.max(sideBlend, 0.75) : 0;
       const use3DCam = modeRef.current === '3d' && !terrainUnavailableRef.current;
 
+      const chasePitch = 53 + Math.max(takeoffClose, landingClose) * 3 + poiFocusBlend * 3.5;
+      const sidePitch = 60;
       const targetPitch = !use3DCam
         ? 0
-        : effMode === 'CHASE'
-        ? isTakeoffRoll || isFinalLanding
-          ? 56
-          : focusPoi
-          ? 57
-          : 53
-        : 60;
+        : chasePitch + (sidePitch - chasePitch) * sideBlend;
 
-      const targetZoom =
-        effMode === 'CHASE'
-          ? isFinalLanding
-            ? 11.5
-            : isTakeoffRoll
-            ? 11.3
-            : isTerminalPhase
-            ? 9.8
-            : focusPoi
-            ? 9.5
-            : 8.7
-          : isTerminalPhase
-          ? 10.3
-          : focusPoi
-          ? 9.8
-          : 9.5;
+      const chaseZoom =
+        8.7 +
+        terminalBlend * 1.1 +
+        takeoffClose * 1.4 +
+        landingClose * 1.6 +
+        poiFocusBlend * 0.7;
+      const sideZoom = 9.5 + terminalBlend * 0.7 + poiFocusBlend * 0.3;
+      const targetZoom = chaseZoom + (sideZoom - chaseZoom) * sideBlend;
 
-      // Pixel-calibrated viewport offset: compensates for 3D stratospheric lift so the airplane icon
-      // ALWAYS sits at ~49%-54% vertical viewport height (100% on screen in Chase, Left, Right & Auto!)
       const rawH = viewportSizeRef.current.h || 800;
       const padH = isSideBySideRef.current
         ? 0
@@ -3574,16 +3651,18 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         use3DCam && targetPitch > 6
           ? Math.sin(targetPitch * DEG) * Math.min(134, Math.max(48, (targetZoom - 1.5) * 14.2))
           : 0;
-      const altFt = estimateFlightAltitude(curFlight, pct).altitudeFt;
-      const cruiseFt = Math.max(10000, curFlight.cruiseAltitudeFt || 35000);
-      const altRatio = Math.max(0, Math.min(1, (altFt - 400) / Math.max(1000, cruiseFt - 400)));
+      const altRatios = altRatiosByIdRef.current[curFlight.id];
+      const idx = altRatios
+        ? Math.max(0, Math.min(altRatios.length - 1, Math.round((pct / 100) * (altRatios.length - 1))))
+        : 0;
+      const altRatio = altRatios ? altRatios[idx] : 0;
       const planeLiftPx = altRatio * maxLiftPx;
 
       const cosLat = Math.max(0.25, Math.cos(pos[1] * DEG));
       const mercPxPerGcDeg = (512 * Math.pow(2, targetZoom)) / (360 * cosLat);
       const vertPxPerGcDeg = mercPxPerGcDeg * Math.max(0.45, Math.cos(targetPitch * DEG));
       const desiredDownPx =
-        planeLiftPx * 0.72 + usableH * (effMode === 'CHASE' ? 0.025 : 0.055);
+        planeLiftPx * 0.72 + usableH * (0.025 + sideBlend * 0.03);
       const forwardGcDeg = desiredDownPx / Math.max(24, vertPxPerGcDeg);
 
       const rad = targetBearing * DEG;
@@ -3603,13 +3682,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       };
     };
 
-    const tickDamper = (now: number) => {
+    const stepDamperOnce = (now: number): boolean => {
       const map = mapRef.current;
       const target = computeTargetPose();
       if (!map || !target) {
-        camDamperRafRef.current = null;
         camLiveRef.current = null;
-        return;
+        return false;
       }
 
       if (orbitRafRef.current !== null) {
@@ -3657,12 +3735,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const dt = Math.min(0.064, Math.max(0.004, (now - st.lastTs) / 1000));
       st.lastTs = now;
 
-      // Lock 1:1 onto moving aircraft coordinates so plane NEVER lags behind or drifts off-screen!
       st.planeLon = target.planeLon;
       st.planeLat = target.planeLat;
 
-      const alpha = 1 - Math.exp(-dt * 5.8);
-      const alphaZoom = 1 - Math.exp(-dt * 4.8);
+      const reduced = prefersReducedMotion();
+      const alpha = reduced ? 1 : 1 - Math.exp(-dt * 6.2);
+      const alphaZoom = reduced ? 1 : 1 - Math.exp(-dt * 5.0);
       st.offsetLon += (target.offsetLon - st.offsetLon) * alpha;
       st.offsetLat += (target.offsetLat - st.offsetLat) * alpha;
       st.zoom += (target.zoom - st.zoom) * alphaZoom;
@@ -3687,15 +3765,33 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         Math.abs(st.pitch - target.pitch) < 0.08 &&
         Math.abs(shortestAngleDiff(st.bearing, target.bearing)) < 0.1 &&
         Math.hypot(st.offsetLon - target.offsetLon, st.offsetLat - target.offsetLat) < 0.0003;
+      return !converged;
+    };
 
-      if (isSimulatingRef.current || !converged) {
+    const tickDamper = (now: number) => {
+      // During active playback, flightPlaybackStore drives stepDamperOnce inside the same rAF frame
+      // (zero dual-rAF beat judder!). When paused, tickDamper settles remaining camera easing cleanly.
+      if (isSimulatingRef.current) {
+        camDamperRafRef.current = null;
+        return;
+      }
+      const needsMore = stepDamperOnce(now);
+      if (needsMore) {
         camDamperRafRef.current = requestAnimationFrame(tickDamper);
       } else {
         camDamperRafRef.current = null;
       }
     };
 
+    stepCameraOnceRef.current = (now: number) => {
+      stepDamperOnce(now);
+    };
+
     wakeCameraDamperRef.current = () => {
+      if (isSimulatingRef.current) {
+        stepDamperOnce(performance.now());
+        return;
+      }
       if (camDamperRafRef.current === null) {
         if (camLiveRef.current) {
           camLiveRef.current.lastTs = performance.now();
@@ -3706,12 +3802,52 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     return () => {
       wakeCameraDamperRef.current = null;
+      stepCameraOnceRef.current = null;
       if (camDamperRafRef.current !== null) {
         cancelAnimationFrame(camDamperRafRef.current);
         camDamperRafRef.current = null;
       }
     };
   }, [redrawSvgRoutes]);
+
+  // Direct 60/120fps subscription to flightPlaybackStore: updates plane + camera inside the SAME rAF frame!
+  useEffect(() => {
+    if (!mapReady) return;
+    return flightPlaybackStore.subscribe((evt) => {
+      const curFlight = activeFlightRef.current;
+      const map = mapRef.current;
+      if (!curFlight || !map || evt.flightId !== curFlight.id) return;
+      progressRef.current = evt.progressPct;
+      const now = performance.now();
+
+      if (windowViewSideRef.current) {
+        stepCameraOnceRef.current?.(now);
+      } else if (followPlaneRef.current) {
+        const coords = tracksByIdRef.current[curFlight.id] ?? [];
+        if (coords.length >= 2) {
+          const { pos } = getPlanePosition(coords, evt.progressPct);
+          const cur = map.getCenter();
+          const dt = Math.min(0.064, Math.max(0.004, (now - (lastFollowTsRef.current || now)) / 1000));
+          lastFollowTsRef.current = now;
+          const posAlpha = 1 - Math.exp(-dt * 12.0);
+          const zoomAlpha = 1 - Math.exp(-dt * 3.5);
+          const dLng = shortestAngleDiff(cur.lng, pos[0]);
+          const dLat = pos[1] - cur.lat;
+          const terminalBlend = Math.max(
+            1 - smoothstep(6, 18, evt.progressPct),
+            smoothstep(82, 94, evt.progressPct)
+          );
+          const targetZoom = 9.1 + terminalBlend * 1.6;
+          const nextZoom = map.getZoom() + (targetZoom - map.getZoom()) * zoomAlpha;
+          map.jumpTo({
+            center: [cur.lng + dLng * posAlpha, Math.max(-85, Math.min(85, cur.lat + dLat * posAlpha))],
+            zoom: nextZoom,
+          });
+        }
+      }
+      redrawSvgRoutes();
+    });
+  }, [mapReady, redrawSvgRoutes]);
 
   useEffect(() => {
     const isMidRoutePoiPan =
@@ -3740,33 +3876,28 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     isMobilePill,
   ]);
 
-  // Continuous smooth 60fps follow during playback (skipped whenever 3D Camera Suite owns the camera!)
+  // Smooth date-line-safe follow when scrubbing/snapping outside active playback
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !activeFlight || !followPlane || windowViewSide) return;
+    if (!map || !mapReady || !activeFlight || !followPlane || windowViewSide || isSimulating) return;
     if (isProgrammaticMoveRef.current) return;
     const coords = tracksById[activeFlight.id] ?? [];
     if (coords.length < 2) return;
     const { pos } = getPlanePosition(coords, flightProgressPct);
     const cur = map.getCenter();
-    const dLng = pos[0] - cur.lng;
+    const dLng = shortestAngleDiff(cur.lng, pos[0]);
     const dLat = pos[1] - cur.lat;
-
-    // Automatically zoom in closer during Takeoff/Climb (< 16%) and Final Approach (> 84%)
-    const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
-    const targetZoom = isTerminalPhase ? 10.8 : 9.1;
-    const curZoom = map.getZoom();
-    const nextZoom = curZoom + (targetZoom - curZoom) * 0.06;
-
-    if (Math.abs(dLng) > 120) {
-      map.jumpTo({ center: pos, zoom: nextZoom });
-    } else {
-      map.jumpTo({
-        center: [cur.lng + dLng * 0.28, cur.lat + dLat * 0.28],
-        zoom: nextZoom,
-      });
-    }
-  }, [mapReady, activeFlight, tracksById, followPlane, flightProgressPct]);
+    const terminalBlend = Math.max(
+      1 - smoothstep(6, 18, flightProgressPct),
+      smoothstep(82, 94, flightProgressPct)
+    );
+    const targetZoom = 9.1 + terminalBlend * 1.6;
+    const nextZoom = map.getZoom() + (targetZoom - map.getZoom()) * 0.14;
+    map.jumpTo({
+      center: [cur.lng + dLng * 0.35, Math.max(-85, Math.min(85, cur.lat + dLat * 0.35))],
+      zoom: nextZoom,
+    });
+  }, [mapReady, activeFlight, tracksById, followPlane, windowViewSide, isSimulating, flightProgressPct]);
 
   // Fly to user's real-time GPS location when triangle Navigation button is tapped with no flight selected
   useEffect(() => {

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { X, Armchair, Sparkles, Check, Compass, ExternalLink } from 'lucide-react';
 import type { CabinSeatPosition, FlightRecord, SeatAssignment } from '../types/flight';
-import { getAirlineSeatMapUrls } from '../utils/flightDisplay';
+import { getAirlineSeatMapUrls, hasKnownAircraft } from '../utils/flightDisplay';
 
 interface SeatPickerModalProps {
   flight: FlightRecord;
@@ -224,6 +224,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
   onClose,
 }) => {
   const layout = useMemo(() => getCabinLayout(flight), [flight]);
+  const aircraftKnown = hasKnownAircraft(flight);
   const rows = useMemo(
     () => Array.from({ length: layout.totalRows }, (_, i) => i + 1),
     [layout.totalRows]
@@ -306,7 +307,9 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-white tracking-tight leading-tight">Choose Seat</h2>
             <p className="text-[11.5px] text-white/55 mt-0.5 truncate">
-              {flight.origin.iata} → {flight.destination.iata} · {layout.configLabel} · {overWing ? 'Over Wing' : 'Clear View'}
+              {flight.origin.iata} → {flight.destination.iata} ·{' '}
+              {aircraftKnown ? layout.configLabel : `Generic ${layout.configLabel} (verify exact map)`}{' '}
+              · {overWing ? 'Over Wing' : 'Clear View'}
             </p>
           </div>
           <button

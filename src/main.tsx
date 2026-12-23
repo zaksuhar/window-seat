@@ -1,8 +1,24 @@
 import React, { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'motion/react';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+
+// Reload at most once if an older open tab requests a hashed JS/CSS chunk removed by a fresh deploy
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    const key = 'ws_chunk_reload_once';
+    try {
+      if (window.sessionStorage.getItem(key) === '1') return;
+      window.sessionStorage.setItem(key, '1');
+    } catch {
+      // ignore storage errors
+    }
+    event.preventDefault();
+    window.location.reload();
+  });
+}
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -74,8 +90,10 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </MotionConfig>
   </StrictMode>
 );

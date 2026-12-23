@@ -1,11 +1,11 @@
-import { buildCallsignCandidates } from './liveTrackEngine';
+import { findAirport } from '../data/airports';
+import { fetchRichLiveAdsbFix } from './liveTrackEngine';
 
 /**
- * Free, keyless real-time web data adapters:
- * - adsb.lol community ADS-B feed for live aircraft position / altitude / airborne detection
+ * Honest real-time web data adapters:
+ * - Live ADS-B only runs via configured VITE_DATA_PROXY_URL (browsers never spray CORS-blocked ADS-B feeds)
+ * - Airport weather via VITE_DATA_PROXY_URL METAR or Open-Meteo fallback
  * - NOAA SWPC planetary Kp index for real-time geomagnetic aurora activity
- *
- * Both gracefully fall back to offline/local simulation with zero API keys required.
  */
 
 export interface LiveTelemetrySnapshot {
@@ -16,7 +16,7 @@ export interface LiveTelemetrySnapshot {
   groundSpeedMph: number;
   trackDeg: number;
   isAirborne: boolean;
-  source: 'adsb.lol' | 'airplanes.live' | 'adsb.fi' | 'adsb.one' | 'flyitalyadsb' | 'local-sim';
+  source: 'adsb.lol' | 'proxy' | 'local-sim';
   fetchedAt: number;
 }
 
@@ -47,109 +47,28 @@ const AURORA_CACHE_KEY = 'ws_noaa_aurora_v1';
 const AURORA_TTL_MS = 30 * 60 * 1000;
 let memoryAuroraCache: AuroraForecast | null = null;
 
-const ADSB_PROVIDERS = [
-  { name: 'adsb.lol' as const, baseUrl: 'https://api.adsb.lol/v2' },
-  { name: 'airplanes.live' as const, baseUrl: 'https://api.airplanes.live/v2' },
-  { name: 'adsb.fi' as const, baseUrl: 'https://opendata.adsb.fi/api/v2' },
-  { name: 'adsb.one' as const, baseUrl: 'https://api.adsb.one/v2' },
-  { name: 'flyitalyadsb' as const, baseUrl: 'https://api.flyitalyadsb.com/v2' },
-];
-
 /**
- * Races 5 free, keyless community ADS-B providers in parallel (adsb.lol · airplanes.live · adsb.fi ·
- * adsb.one · FlyItalyADSB) using ICAO callsign resolution (e.g. AS1067 -> ASA1067) for sub-second
- * live aircraft lock-on. Falls back cleanly to null when offline or not currently airborne.
+ * Fetches live aircraft telemetry strictly through the configured data proxy.
+ * Returns null cleanly when offline or when VITE_DATA_PROXY_URL is unset.
  */
 export async function fetchLiveFlightTelemetry(
   flightNumber: string,
   isOffline = false
 ): Promise<LiveTelemetrySnapshot | null> {
-  if (isOffline) return null;
-  const candidates = buildCallsignCandidates(flightNumber);
-  if (candidates.length === 0) return null;
-
-  const queryOne = async (
-    callsign: string,
-    provider: (typeof ADSB_PROVIDERS)[number]
-  ): Promise<LiveTelemetrySnapshot | null> => {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 3200);
-    try {
-      const res = await fetch(
-        `${provider.baseUrl}/callsign/${encodeURIComponent(callsign)}`,
-        { signal: controller.signal }
-      );
-      if (!res.ok) return null;
-      const data = (await res.json()) as {
-        ac?: Array<{
-          flight?: string;
-          lat?: number;
-          lon?: number;
-          alt_baro?: number | 'ground';
-          alt_geom?: number;
-          gs?: number;
-          track?: number;
-        }>;
-      };
-      const ac = data.ac?.find(
-        (item) => typeof item.lat === 'number' && typeof item.lon === 'number'
-      );
-      if (!ac || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') {
-        return null;
-      }
-      const rawAlt =
-        typeof ac.alt_baro === 'number'
-          ? ac.alt_baro
-          : typeof ac.alt_geom === 'number'
-          ? ac.alt_geom
-          : 0;
-      const isAirborne = ac.alt_baro !== 'ground' && rawAlt > 200;
-      const groundSpeedMph = typeof ac.gs === 'number' ? Math.round(ac.gs * 1.15078) : 0;
-      return {
-        callsign: (ac.flight || callsign).trim(),
-        lat: ac.lat,
-        lon: ac.lon,
-        altitudeFt: Math.max(0, Math.round(rawAlt)),
-        groundSpeedMph,
-        trackDeg: typeof ac.track === 'number' ? ac.track : 0,
-        isAirborne,
-        source: provider.name,
-        fetchedAt: Date.now(),
-      };
-    } catch {
-      return null;
-    } finally {
-      window.clearTimeout(timeout);
-    }
+  const fix = await fetchRichLiveAdsbFix(flightNumber, isOffline);
+  if (!fix) return null;
+  const isAirborne = !fix.onGround && fix.altitudeFt > 200;
+  return {
+    callsign: fix.callsign,
+    lat: fix.lat,
+    lon: fix.lon,
+    altitudeFt: fix.altitudeFt,
+    groundSpeedMph: Math.round(fix.groundSpeedKt * 1.15078),
+    trackDeg: fix.trackDeg,
+    isAirborne,
+    source: fix.provider,
+    fetchedAt: fix.timestampMs,
   };
-
-  for (const callsign of candidates.slice(0, 2)) {
-    const settled = await Promise.all(ADSB_PROVIDERS.map((p) => queryOne(callsign, p)));
-    const valid = settled.filter((s): s is LiveTelemetrySnapshot => s !== null);
-    if (valid.length > 0) {
-      // Multi-provider geographic consensus: when 3+ feeds respond, discard any rogue outlier >2.5 deg (~150 nm) from median
-      let pool = valid;
-      if (valid.length >= 3) {
-        const sortedLats = [...valid].map((v) => v.lat).sort((a, b) => a - b);
-        const sortedLons = [...valid].map((v) => v.lon).sort((a, b) => a - b);
-        const medLat = sortedLats[Math.floor(sortedLats.length / 2)];
-        const medLon = sortedLons[Math.floor(sortedLons.length / 2)];
-        const consensus = valid.filter(
-          (v) => Math.hypot(v.lat - medLat, v.lon - medLon) <= 2.5
-        );
-        if (consensus.length > 0) pool = consensus;
-      }
-      // Prefer airborne observations with valid groundspeed & altitude when multiple feeds respond
-      pool.sort(
-        (a, b) =>
-          Number(b.isAirborne) - Number(a.isAirborne) ||
-          Number(b.groundSpeedMph > 30) - Number(a.groundSpeedMph > 30) ||
-          b.altitudeFt - a.altitudeFt
-      );
-      return pool[0];
-    }
-  }
-  return null;
 }
 
 export interface NearbyAircraft {
@@ -170,132 +89,31 @@ export interface NearbyRouteInfo {
 }
 
 /**
- * Fetches up to 24 live nearby airborne aircraft around a map coordinate
- * cascading across adsb.lol -> airplanes.live -> FlyItalyADSB (100% keyless).
+ * Direct browser nearby-aircraft polling is disabled (ADS-B feeds block browser CORS).
  */
 export async function fetchNearbyLivePlanes(
-  lat: number,
-  lon: number,
-  radiusNm = 140,
-  isOffline = false
+  _lat: number,
+  _lon: number,
+  _radiusNm = 140,
+  _isOffline = false
 ): Promise<NearbyAircraft[]> {
-  if (isOffline) return [];
-  const dist = Math.min(250, Math.max(40, Math.round(radiusNm)));
-
-  for (const provider of ADSB_PROVIDERS) {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 3500);
-    try {
-      const res = await fetch(
-        `${provider.baseUrl}/lat/${lat.toFixed(3)}/lon/${lon.toFixed(3)}/dist/${dist}`,
-        { signal: controller.signal }
-      );
-      if (!res.ok) continue;
-      const data = (await res.json()) as {
-        ac?: Array<{
-          hex?: string;
-          flight?: string;
-          lat?: number;
-          lon?: number;
-          alt_baro?: number | 'ground';
-          gs?: number;
-          track?: number;
-          t?: string;
-        }>;
-      };
-      const list = Array.isArray(data.ac) ? data.ac : [];
-      const results: NearbyAircraft[] = [];
-      for (const ac of list) {
-        if (results.length >= 24) break;
-        if (typeof ac.lat !== 'number' || typeof ac.lon !== 'number') continue;
-        if (ac.alt_baro === 'ground') continue;
-        const alt = typeof ac.alt_baro === 'number' ? Math.round(ac.alt_baro) : 0;
-        if (alt < 400) continue;
-        const callsign = (ac.flight || ac.hex || 'AIRCRAFT').trim().toUpperCase();
-        results.push({
-          hex: ac.hex || callsign,
-          callsign,
-          lat: ac.lat,
-          lon: ac.lon,
-          altitudeFt: alt,
-          groundSpeedKt: typeof ac.gs === 'number' ? Math.round(ac.gs) : 0,
-          trackDeg: typeof ac.track === 'number' ? ac.track : 0,
-          aircraftType: ac.t,
-        });
-      }
-      if (results.length > 0) return results;
-    } catch {
-      // try next provider
-    } finally {
-      window.clearTimeout(timeout);
-    }
-  }
-
-  // Final CORS-open global fallback: OpenSky Network anonymous bounding box (100% keyless)
-  const osCtrl = new AbortController();
-  const osTimer = window.setTimeout(() => osCtrl.abort(), 4500);
-  try {
-    const degSpan = Math.max(1.8, Math.min(5.5, dist / 55));
-    const lamin = Math.max(-85, lat - degSpan).toFixed(2);
-    const lamax = Math.min(85, lat + degSpan).toFixed(2);
-    const lomin = Math.max(-180, lon - degSpan).toFixed(2);
-    const lomax = Math.min(180, lon + degSpan).toFixed(2);
-    const res = await fetch(
-      `https://opensky-network.org/api/states/all?lamin=${lamin}&lomin=${lomin}&lamax=${lamax}&lomax=${lomax}`,
-      { signal: osCtrl.signal }
-    );
-    if (res.ok) {
-      const json = (await res.json()) as {
-        states?: Array<
-          [
-            string, // 0: icao24
-            string | null, // 1: callsign
-            string, // 2: origin_country
-            number | null, // 3
-            number, // 4
-            number | null, // 5: lon
-            number | null, // 6: lat
-            number | null, // 7: baro_altitude (m)
-            boolean, // 8: on_ground
-            number | null, // 9: velocity (m/s)
-            number | null // 10: true_track
-          ]
-        >;
-      };
-      const results: NearbyAircraft[] = [];
-      for (const st of json.states ?? []) {
-        if (results.length >= 24) break;
-        const sLon = st[5];
-        const sLat = st[6];
-        const onGround = st[8];
-        if (typeof sLat !== 'number' || typeof sLon !== 'number' || onGround) continue;
-        const altFt = typeof st[7] === 'number' ? Math.round(st[7] * 3.28084) : 0;
-        if (altFt < 400) continue;
-        const callsign = (st[1] || st[0] || 'AIRCRAFT').trim().toUpperCase();
-        const gsKt = typeof st[9] === 'number' ? Math.round(st[9] * 1.94384) : 0;
-        results.push({
-          hex: st[0] || callsign,
-          callsign,
-          lat: sLat,
-          lon: sLon,
-          altitudeFt: altFt,
-          groundSpeedKt: gsKt,
-          trackDeg: typeof st[10] === 'number' ? st[10] : 0,
-        });
-      }
-      if (results.length > 0) return results;
-    }
-  } catch {
-    // ignore
-  } finally {
-    window.clearTimeout(osTimer);
-  }
   return [];
 }
 
-const HAWAII_IATA = new Set(['HNL', 'OGG', 'KOA', 'ITO', 'LIH', 'MKK', 'LNY']);
-const ALASKA_IATA = new Set(['ANC', 'FAI', 'JNU', 'KTN', 'SIT', 'BET']);
 const SPECIAL_ICAO: Record<string, string> = {
+  HNL: 'PHNL',
+  OGG: 'PHOG',
+  KOA: 'PHKO',
+  ITO: 'PHTO',
+  LIH: 'PHLI',
+  MKK: 'PHMK',
+  LNY: 'PHNY',
+  ANC: 'PANC',
+  FAI: 'PAFA',
+  JNU: 'PAJN',
+  KTN: 'PAKT',
+  SIT: 'PASI',
+  BET: 'PABE',
   LHR: 'EGLL',
   LGW: 'EGKK',
   CDG: 'LFPG',
@@ -323,9 +141,9 @@ const SPECIAL_ICAO: Record<string, string> = {
 export function iataToIcao(iata: string): string {
   const code = iata.trim().toUpperCase();
   if (code.length === 4) return code;
+  const known = findAirport(code);
+  if (known?.icao && known.icao.length === 4) return known.icao.toUpperCase();
   if (SPECIAL_ICAO[code]) return SPECIAL_ICAO[code];
-  if (HAWAII_IATA.has(code)) return `PH${code.slice(0, 2)}`;
-  if (ALASKA_IATA.has(code)) return `PA${code.slice(0, 2)}`;
   return `K${code}`;
 }
 
@@ -418,51 +236,12 @@ export async function fetchAirportMetar(
 }
 
 /**
- * Looks up a live plane's origin & destination via adsb.lol routeset (keyless).
+ * Direct browser adsb.lol routeset lookup is disabled (CORS-blocked); use flightNumberResolver instead.
  */
 export async function lookupNearbyAircraftRoute(
-  plane: NearbyAircraft
+  _plane: NearbyAircraft
 ): Promise<NearbyRouteInfo | null> {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 3500);
-  try {
-    const res = await fetch('https://api.adsb.lol/api/0/routeset', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        planes: [{ callsign: plane.callsign, lat: plane.lat, lng: plane.lon }],
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const rows = (await res.json()) as Array<{
-      _airports?: Array<{ iata?: string }>;
-      airport_codes?: string;
-    }>;
-    const first = Array.isArray(rows) ? rows[0] : null;
-    if (first?._airports && first._airports.length >= 2) {
-      const o = first._airports[0]?.iata;
-      const d = first._airports[first._airports.length - 1]?.iata;
-      if (o && d && o !== d) {
-        return { originIata: o, destinationIata: d, source: 'adsb.lol' };
-      }
-    }
-    if (first?.airport_codes && first.airport_codes.includes('-')) {
-      const parts = first.airport_codes.split('-').map((s) => s.trim());
-      if (parts.length >= 2 && parts[0].length === 3 && parts[parts.length - 1].length === 3) {
-        return {
-          originIata: parts[0],
-          destinationIata: parts[parts.length - 1],
-          source: 'adsb.lol',
-        };
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    window.clearTimeout(timeout);
-  }
+  return null;
 }
 
 export function buildFallbackAuroraForecast(): AuroraForecast {

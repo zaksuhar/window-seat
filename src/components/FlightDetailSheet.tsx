@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   ArrowUpRight,
   ArrowRight,
+  ArrowLeftRight,
   ArrowDownRight,
   Share2,
   Armchair,
@@ -35,13 +36,17 @@ import { computeRouteCelestialMoments } from '../utils/celestial';
 import { buildFlightTrackCoords, getPlanePosition } from '../utils/flightTrack';
 import {
   formatWhenToLook,
-  getAircraftWindowLetters,
+  getKnownAircraftWindowLetters,
   getAirlineSeatMapUrls,
   getFlightCompactTitle,
   getFlightSubtitle,
   getRealRegistration,
   hasRealFlightNumber,
 } from '../utils/flightDisplay';
+import {
+  flightPlaybackStore,
+  type PlaybackSpeedMultiplier,
+} from '../utils/flightPlaybackStore';
 import { simplifyLandmarkName } from '../utils/landmarkNames';
 import { getPoiGoogleSearchUrl } from '../utils/poiSearch';
 import { getRatingBadgeStyle } from '../utils/liveRouteIntelligence';
@@ -118,6 +123,8 @@ interface FlightDetailSheetProps {
   connectivityLabel?: string;
   connectivityKind?: 'live' | 'wifi' | 'cellular' | 'offline';
   onOpenConnectivity?: () => void;
+  playbackSpeed?: PlaybackSpeedMultiplier;
+  onCyclePlaybackSpeed?: () => void;
 }
 
 function formatDurationHM(totalMinutes: number): string {
@@ -147,67 +154,67 @@ function getCabinAndWindowSpecs(aircraftType: string, airlineCode: string): {
   let pitchNote = '34"+ Extra';
 
   if (ac.includes('787') || ac.includes('DREAMLINER')) {
-    windowSpec = '18.4" · Dim';
+    windowSpec = 'Large dimmable';
     windowNote = 'Electrochromic';
-    pitchSpec = '31–32" Econ';
-    pitchNote = '38" Prem Econ';
+    pitchSpec = 'Check airline';
+    pitchNote = 'Varies by cabin';
   } else if (ac.includes('350')) {
-    windowSpec = '16.5" · Shade';
-    windowNote = 'Panoramic view';
-    pitchSpec = '31–32" Econ';
-    pitchNote = '38" Prem Econ';
+    windowSpec = 'Widebody window';
+    windowNote = 'Panoramic family';
+    pitchSpec = 'Check airline';
+    pitchNote = 'Varies by cabin';
   } else if (ac.includes('737')) {
-    windowSpec = '13.5" · Shade';
-    windowNote = 'Avoid Row 11A';
-    pitchSpec = '30–31" Econ';
-    pitchNote = '34" Exit/Prem';
+    windowSpec = 'Standard oval';
+    windowNote = 'Verify layout on aeroLOPA';
+    pitchSpec = 'Check airline';
+    pitchNote = 'Varies by cabin';
   } else if (ac.includes('321') || ac.includes('320') || ac.includes('319')) {
-    windowSpec = '14.0" · Shade';
-    windowNote = 'All rows aligned';
-    pitchSpec = '30–32" Econ';
-    pitchNote = '34" Extra';
+    windowSpec = 'Standard oval';
+    windowNote = 'Verify layout on aeroLOPA';
+    pitchSpec = 'Check airline';
+    pitchNote = 'Varies by cabin';
   } else if (ac.includes('220')) {
-    windowSpec = '16.0" · Large';
-    windowNote = '2-3 wide layout';
-    pitchSpec = '32" Econ';
-    pitchNote = '35" Extra';
+    windowSpec = 'Large narrowbody';
+    windowNote = '2-3 family layout';
+    pitchSpec = 'Check airline';
+    pitchNote = 'Varies by cabin';
   } else if (ac.includes('777') || ac.includes('330')) {
-    windowSpec = '15.0" · Shade';
-    windowNote = 'Widebody cabin';
-    pitchSpec = '31–32" Econ';
-    pitchNote = '38" Prem Econ';
+    windowSpec = 'Widebody window';
+    windowNote = 'Verify layout on aeroLOPA';
+    pitchSpec = 'Check airline';
+    pitchNote = 'Varies by cabin';
   }
 
-  let wifiSpec = 'Viasat / Intelsat';
-  let wifiNote = 'AC + USB power';
+  let wifiSpec = 'Check airline';
+  let wifiNote = 'Varies by aircraft';
   let hasStarlink = false;
   let starlinkUrl = 'https://www.starlink.com/aviation';
 
   if (al === 'HA') {
-    wifiSpec = 'Free Starlink';
-    wifiNote = 'High-speed · USB';
+    wifiSpec = 'Starlink equipped';
+    wifiNote = 'Most mainline aircraft';
     hasStarlink = true;
     starlinkUrl = 'https://www.hawaiianairlines.com/our-services/in-flight-services/starlink-wi-fi';
   } else if (al === 'UA') {
-    wifiSpec = 'Starlink Rollout';
-    wifiNote = 'Free MileagePlus';
+    wifiSpec = 'Starlink rollout';
+    wifiNote = 'Select fleet';
     hasStarlink = true;
     starlinkUrl = 'https://www.united.com/en/us/fly/travel/inflight/wifi.html';
   } else if (al === 'AS') {
-    wifiSpec = 'Satellite Wi-Fi';
-    wifiNote = '$8 flat · AC+USB';
+    wifiSpec = 'In-flight Wi-Fi';
+    wifiNote = 'Check flight details';
     starlinkUrl = 'https://www.alaskaair.com/content/travel-info/flight-experience/inflight-entertainment/wifi';
   } else if (al === 'DL') {
-    wifiSpec = 'Free Delta Sync';
-    wifiNote = 'SkyMiles · AC+USB';
+    wifiSpec = 'Delta Sync Wi-Fi';
+    wifiNote = 'Most mainline flights';
     starlinkUrl = 'https://www.delta.com/us/en/onboard/inflight-entertainment/onboard-wifi';
   } else if (al === 'B6') {
-    wifiSpec = 'Free Fly-Fi';
+    wifiSpec = 'Fly-Fi';
     wifiNote = 'Gate-to-gate';
     starlinkUrl = 'https://www.jetblue.com/flying-with-us/wifi';
   } else if (al === 'QR') {
-    wifiSpec = 'Free Starlink';
-    wifiNote = 'Widebody rollout';
+    wifiSpec = 'Starlink rollout';
+    wifiNote = 'Select widebodies';
     hasStarlink = true;
     starlinkUrl = 'https://www.qatarairways.com/en/onboard/connectivity.html';
   }
@@ -252,7 +259,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onSelectPoi,
   onExpandPhoto,
   onOpenSeatPicker,
-  onReverseRoute: _onReverseRoute,
+  onReverseRoute,
   onCopyRouteLink,
   onOpenShare,
   onDownloadOfflinePack: _onDownloadOfflinePack,
@@ -269,6 +276,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   connectivityLabel,
   connectivityKind,
   onOpenConnectivity,
+  playbackSpeed = 1,
+  onCyclePlaybackSpeed,
 }) => {
   const [poiFilter, setPoiFilter] = useState<'all' | 'mine' | 'LEFT' | 'RIGHT'>('all');
   const applyPoiFilter = (next: 'all' | 'mine' | 'LEFT' | 'RIGHT') => {
@@ -277,6 +286,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   };
   const [timelineCompact, setTimelineCompact] = useState<boolean>(false);
   const weatherDetailsRef = useRef<HTMLElement | null>(null);
+  const scrubberFillRef = useRef<HTMLDivElement | null>(null);
+  const scrubberInputRef = useRef<HTMLInputElement | null>(null);
   const [flightInfoExpanded, setFlightInfoExpanded] = useState<boolean>(true);
   const [showMoreFlightInfo, setShowMoreFlightInfo] = useState<boolean>(true);
   const celestial = useMemo(
@@ -284,9 +295,23 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
     [flight, auroraForecast.kpIndex]
   );
 
+  // Keep scrubber bar fill & thumb gliding at locked 60/120fps directly from flightPlaybackStore
+  useEffect(() => {
+    return flightPlaybackStore.subscribe((evt) => {
+      if (evt.flightId !== flight.id) return;
+      const pctStr = `${Math.max(0, Math.min(100, evt.progressPct))}%`;
+      if (scrubberFillRef.current) {
+        scrubberFillRef.current.style.width = pctStr;
+      }
+      if (scrubberInputRef.current && document.activeElement !== scrubberInputRef.current) {
+        scrubberInputRef.current.value = String(evt.progressPct);
+      }
+    });
+  }, [flight.id]);
+
   const seatConfirmed = !!flight.seat?.confirmedBeforeTakeoff;
   const userSide = flight.seat?.side ?? null;
-  const windowLetters = useMemo(() => getAircraftWindowLetters(flight), [flight]);
+  const windowLetters = useMemo(() => getKnownAircraftWindowLetters(flight), [flight]);
 
   const leftRating = Number(flight.aiOverview.leftRating ?? 8.0);
   const rightRating = Number(flight.aiOverview.rightRating ?? 7.5);
@@ -571,9 +596,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <div className="mt-0.5 flex items-center gap-1.5 min-w-0">
                 <p className="text-[12px] text-white/55 leading-tight whitespace-nowrap truncate">
                   {flight.isRoutePreview || !hasRealFlightNumber(flight)
-                    ? 'Sample Flight'
+                    ? 'Route preview'
                     : getFlightSubtitle(flight)}
                 </p>
+                {isOptimizingRoute && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-white/[0.1] text-[10px] font-medium text-white/70 shrink-0">
+                    Provisional
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -644,31 +674,48 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </div>
 
-        {/* Pre-Booking CTAs (only rendered when seat unpicked or preview flight — zero wasted space otherwise!) */}
-        {(!seatConfirmed || (flight.isRoutePreview && onLogPreviewFlight)) && (
-          <div className="mt-2 flex items-center gap-1.5">
-            {!seatConfirmed && (
-              <button
-                type="button"
-                onClick={onOpenSeatPicker}
-                className="h-7 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap"
-              >
-                <Armchair className="w-3 h-3 shrink-0" />
-                <span>Pick Seat</span>
-              </button>
-            )}
-            {flight.isRoutePreview && onLogPreviewFlight && (
-              <button
-                type="button"
-                onClick={onLogPreviewFlight}
-                className="h-7 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white/20 text-white border border-white/25 hover:bg-white/28 active:scale-95 transition whitespace-nowrap"
-              >
-                <Plus className="w-3 h-3 shrink-0" />
-                <span>Log Flight</span>
-              </button>
-            )}
-          </div>
-        )}
+        {/* One-Tap Quick Actions: Reverse · Pick Seat · Save · Google Earth */}
+        <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={onReverseRoute}
+            title={`Reverse route (${flight.destination.iata} → ${flight.origin.iata})`}
+            className="min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap cursor-pointer"
+          >
+            <ArrowLeftRight className="w-3 h-3 shrink-0" />
+            <span>Reverse</span>
+          </button>
+          {!seatConfirmed && (
+            <button
+              type="button"
+              onClick={onOpenSeatPicker}
+              className="min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap cursor-pointer"
+            >
+              <Armchair className="w-3 h-3 shrink-0" />
+              <span>Pick Seat</span>
+            </button>
+          )}
+          {flight.isRoutePreview && onLogPreviewFlight && (
+            <button
+              type="button"
+              onClick={onLogPreviewFlight}
+              className="min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white/20 text-white border border-white/25 hover:bg-white/28 active:scale-95 transition whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3 h-3 shrink-0" />
+              <span>Save Flight</span>
+            </button>
+          )}
+          <a
+            href={googleEarthUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open route in Google Earth"
+            className="min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap"
+          >
+            <Globe className="w-3 h-3 shrink-0" />
+            <span>Google Earth</span>
+          </a>
+        </div>
       </div>
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
@@ -693,7 +740,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <div className="flex items-start justify-between gap-2 w-full">
                 <div className="min-w-0">
                   <div className="text-[13px] sm:text-[13.5px] font-bold text-white leading-tight">
-                    ← Left ({windowLetters.left})
+                    ← Left{windowLetters ? ` (${windowLetters.left})` : ''}
                   </div>
                   {seatConfirmed && userSide === 'LEFT' ? (
                     <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
@@ -709,7 +756,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     </div>
                   ) : (
                     <div className="text-[10.5px] text-white/45 mt-0.5">
-                      Window {windowLetters.left}
+                      {windowLetters ? `Window ${windowLetters.left}` : 'Left Window'}
                     </div>
                   )}
                 </div>
@@ -775,7 +822,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               <div className="flex items-start justify-between gap-2 w-full">
                 <div className="min-w-0">
                   <div className="text-[13px] sm:text-[13.5px] font-bold text-white leading-tight">
-                    Right ({windowLetters.right}) →
+                    Right{windowLetters ? ` (${windowLetters.right})` : ''} →
                   </div>
                   {seatConfirmed && userSide === 'RIGHT' ? (
                     <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
@@ -791,7 +838,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     </div>
                   ) : (
                     <div className="text-[10.5px] text-white/45 mt-0.5">
-                      Window {windowLetters.right}
+                      {windowLetters ? `Window ${windowLetters.right}` : 'Right Window'}
                     </div>
                   )}
                 </div>
@@ -885,13 +932,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </button>
             )}
 
-            {/* Wide Clean Playback Bar: White Thumb Rides Cleanly Over Colored POI Dots */}
+            {/* Wide Clean Playback Bar: White Thumb Rides Cleanly Over Colored POI Dots at 60fps */}
             <div className="flex-1 min-w-0 relative isolate flex items-center h-6">
               <div
                 className="absolute left-0 right-0 h-1.5 rounded-full bg-white/[0.14] pointer-events-none overflow-hidden"
                 aria-hidden="true"
               >
                 <div
+                  ref={scrubberFillRef}
                   className="h-full rounded-full bg-gradient-to-r from-[#30D158] via-[#38BDF8] to-[#30D158]"
                   style={{ width: `${Math.max(0, Math.min(100, flightProgressPct))}%` }}
                 />
@@ -914,6 +962,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 );
               })}
               <input
+                ref={scrubberInputRef}
                 type="range"
                 min={0}
                 max={100}
@@ -924,6 +973,22 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 aria-label="Flight path progress"
               />
             </div>
+
+            {onCyclePlaybackSpeed && (
+              <button
+                type="button"
+                onClick={onCyclePlaybackSpeed}
+                aria-label={`Playback speed ${playbackSpeed}x (tap to change)`}
+                title="Playback speed (1x · 2x · 4x)"
+                className={`h-8 px-2 rounded-full font-mono-tabular text-[11px] font-bold active:scale-95 transition shrink-0 cursor-pointer ${
+                  playbackSpeed > 1
+                    ? 'bg-[#38BDF8]/22 text-[#7DD3FC] border border-[#38BDF8]/40'
+                    : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/80'
+                }`}
+              >
+                {playbackSpeed}×
+              </button>
+            )}
 
             {/* Compact "Now" Snap Button (Raylie-style): appears whenever scrubbed away from live GPS/ADS-B */}
             {liveTrack &&
@@ -1036,14 +1101,21 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </div>
           </div>
 
-          {/* Centered Single-Line Telemetry Row: Color-Coded Visibility Text at Front (Green / Yellow / Red) */}
+          {/* Centered Single-Line Telemetry Row: Honest Visibility Label ("No forecast" when weather is unavailable) */}
           <div className="flex items-center justify-center text-center text-[10.5px] text-white/55 px-1 whitespace-nowrap overflow-hidden">
             {(() => {
+              const hasLiveForecast =
+                routeWeather.origin.source === 'open-meteo' ||
+                routeWeather.midpoint.source === 'open-meteo' ||
+                routeWeather.destination.source === 'open-meteo';
               const isStormy =
-                routeWeather.origin.recentRainMm > 0.8 ||
-                routeWeather.midpoint.recentRainMm > 0.8 ||
-                routeWeather.destination.recentRainMm > 0.8;
-              const visTier = isStormy
+                hasLiveForecast &&
+                (routeWeather.origin.recentRainMm > 0.8 ||
+                  routeWeather.midpoint.recentRainMm > 0.8 ||
+                  routeWeather.destination.recentRainMm > 0.8);
+              const visTier = !hasLiveForecast
+                ? { label: 'No forecast', cls: 'text-white/55' }
+                : isStormy
                 ? { label: 'Stormy Vis', cls: 'text-[#FF453A]' }
                 : avgCloudPct <= 35
                 ? { label: 'Clear Vis', cls: 'text-[#30D158]' }
@@ -1954,8 +2026,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center flex-wrap gap-2">
-                      <div className="text-sm font-bold text-white">{flight.aircraftType}</div>
-                      {hasRealFlightNumber(flight) && (
+                      <div className="text-sm font-bold text-white">
+                        {flight.aircraftType || 'Aircraft not yet confirmed'}
+                      </div>
+                      {hasRealFlightNumber(flight) && flight.aircraftCode && (
                         <span className="px-2 py-0.5 rounded-lg bg-white/[0.1] font-mono-tabular text-[10.5px] font-semibold text-white shrink-0">
                           {flight.aircraftCode}
                         </span>

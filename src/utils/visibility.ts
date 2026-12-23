@@ -9,6 +9,7 @@ import {
   buildFlightTrackCoords,
   computeBearingDeg,
   getPlanePosition,
+  slerpGreatCirclePoint,
 } from './flightTrack';
 import { parseFlightIsoTimestamp } from './flightTime';
 
@@ -586,12 +587,22 @@ export function summarizeFlightWeather(
 ): { lighting: LightingCondition; lightingLabel: string; summary: string } {
   const segWeather = getEffectiveSegmentWeather(report, progressPct, weatherOverride);
   const t = Math.max(0, Math.min(1, progressPct / 100));
-  const curLat = flight.origin.lat + (flight.destination.lat - flight.origin.lat) * t;
-  const curLon = flight.origin.lon + (flight.destination.lon - flight.origin.lon) * t;
+  const [curLon, curLat] = slerpGreatCirclePoint(
+    [flight.origin.lon, flight.origin.lat],
+    [flight.destination.lon, flight.destination.lat],
+    t
+  );
   const utcMs = getCrossingTimestampMs(flight, progressPct);
   const { condition, label } = getLightingCondition(curLat, curLon, utcMs, lightingOverride);
 
   const hasWaterfalls = flight.pois.some((p) => isWaterfallPoi(p));
+  if (segWeather.source === 'offline-fallback') {
+    return {
+      lighting: condition,
+      lightingLabel: label,
+      summary: 'No forecast — weather unavailable',
+    };
+  }
   const heavyClouds = segWeather.cloudCoverPct >= 82 || segWeather.visibilityMeters < 4500;
   const partlyCloudy = segWeather.cloudCoverPct >= 45 && segWeather.cloudCoverPct < 75;
   const wetWeather = segWeather.recentRainMm >= 1.5;
@@ -924,6 +935,23 @@ function evaluatePoiVisibilityCore(
       isHighlightedNight: false,
       badgeLabel: 'Partly cloudy',
       note: 'Scattered clouds — clear landmark windows between decks.',
+      cloudCoverPct: segWeather.cloudCoverPct,
+    };
+  }
+
+  if (segWeather.source === 'offline-fallback') {
+    return {
+      lighting: condition,
+      lightingLabel: label,
+      sunElevationDeg,
+      isLitAtNight: litAtNight,
+      isAurora: false,
+      isWaterfall: waterfall,
+      status: 'fair',
+      isDimmed: false,
+      isHighlightedNight: false,
+      badgeLabel: 'No forecast',
+      note: 'Weather forecast unavailable — check conditions closer to departure.',
       cloudCoverPct: segWeather.cloudCoverPct,
     };
   }

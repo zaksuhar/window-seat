@@ -1,20 +1,25 @@
 /**
- * WindowSeat Priority 0 Live Flight Tracking Engine
- * 100% free & keyless:
- * - IATA -> ICAO callsign resolution (80+ airlines) so AS1067 queries ASA1067
+ * WindowSeat Honest Live Flight Tracking Engine
+ * - Single shared IATA -> ICAO callsign resolution (src/data/airlines.ts)
  * - 7-state flight phase machine: SCHEDULED -> TAXI -> TAKEOFF_ROLL -> AIRBORNE -> CRUISE -> DESCENT -> LANDED
- * - Dual real-time sync: Phone GPS (works in Airplane Mode near window!) + ADS-B (adsb.lol -> airplanes.live -> FlyItalyADSB -> OpenSky)
- * - OpenSky /api/tracks/all historical backfill + clearly separated Estimated departure segment (never disguised as confirmed ADS-B)
- * - Trajectory deduplication, teleport/outlier rejection, dead-reckoning smoothing, and localStorage persistence across refreshes
+ * - Prefers Phone GPS when user opts in (works in Airplane Mode near window)
+ * - Live ADS-B only runs when VITE_DATA_PROXY_URL is configured (never sprays CORS-blocked feeds or claims fake "live")
+ * - Respectful adaptive polling (35s taxi, 75s cruise, stops after landing), 90s freshness guard, corridor & callsign validation
  */
 
 import type { FlightRecord } from '../types/flight';
+import {
+  AIRLINE_IATA_TO_ICAO,
+  buildCallsignCandidates,
+} from '../data/airlines';
 import { buildFlightTrackCoords, computeBearingDeg } from './flightTrack';
 import {
   getFlightDepartureMs,
   getFlightEndMs,
   getScheduledFlightProgressPct,
 } from './flightSchedule';
+
+export { AIRLINE_IATA_TO_ICAO, buildCallsignCandidates };
 
 export type LiveTrackingPhase =
   | 'SCHEDULED'
@@ -64,92 +69,21 @@ export interface LiveTrackState {
   limitedData: boolean;
 }
 
-export const AIRLINE_IATA_TO_ICAO: Record<string, string> = {
-  AA: 'AAL',
-  AC: 'ACA',
-  AF: 'AFR',
-  AI: 'AIC',
-  AM: 'AMX',
-  AR: 'ARG',
-  AS: 'ASA',
-  AV: 'AVA',
-  AY: 'FIN',
-  AZ: 'ITY',
-  B6: 'JBU',
-  BA: 'BAW',
-  BR: 'EVA',
-  CA: 'CCA',
-  CI: 'CAL',
-  CM: 'CMP',
-  CX: 'CPA',
-  CZ: 'CSN',
-  DE: 'CFG',
-  DL: 'DAL',
-  DY: 'NOZ',
-  EI: 'EIN',
-  EK: 'UAE',
-  ET: 'ETH',
-  EW: 'EWG',
-  EY: 'ETD',
-  F9: 'FFT',
-  FI: 'ICE',
-  FJ: 'FJI',
-  FR: 'RYR',
-  G4: 'AAY',
-  GA: 'GIA',
-  GF: 'GFA',
-  HA: 'HAL',
-  IB: 'IBE',
-  JL: 'JAL',
-  JQ: 'JST',
-  KE: 'KAL',
-  KL: 'KLM',
-  LA: 'LAN',
-  LH: 'DLH',
-  LO: 'LOT',
-  LX: 'SWR',
-  LY: 'ELY',
-  MH: 'MAS',
-  MS: 'MSR',
-  MU: 'CES',
-  MX: 'MXY',
-  NH: 'ANA',
-  NK: 'NKS',
-  NZ: 'ANZ',
-  OS: 'AUA',
-  OZ: 'AAR',
-  PD: 'POE',
-  PR: 'PAL',
-  QF: 'QFA',
-  QR: 'QTR',
-  RJ: 'RJA',
-  SA: 'SAA',
-  SK: 'SAS',
-  SN: 'BEL',
-  SQ: 'SIA',
-  SU: 'AFL',
-  SV: 'SVA',
-  SY: 'SCX',
-  TG: 'THA',
-  TK: 'THY',
-  TP: 'TAP',
-  TS: 'TSC',
-  U2: 'EZY',
-  UA: 'UAL',
-  UX: 'AEA',
-  VA: 'VOZ',
-  VN: 'HVN',
-  VS: 'VIR',
-  VY: 'VLG',
-  W6: 'WZZ',
-  WF: 'WIF',
-  WN: 'SWA',
-  WS: 'WJA',
-  XP: 'VXP',
-};
-
 const TRACK_STORAGE_PREFIX = 'ws_live_track_v1_';
 const DEG = Math.PI / 180;
+
+function getDataProxyUrl(): string | null {
+  const raw =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_DATA_PROXY_URL as string | undefined)
+      : undefined;
+  const trimmed = (raw || '').trim().replace(/\/+$/, '');
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function hasLiveDataProxyConfigured(): boolean {
+  return getDataProxyUrl() !== null;
+}
 
 function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 3440.065;
@@ -159,28 +93,6 @@ function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): nu
     Math.sin(dLat / 2) ** 2 +
     Math.cos(lat1 * DEG) * Math.cos(lat2 * DEG) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
-}
-
-/**
- * Resolves a commercial flight number (e.g. "AS 1067", "DL 650") into candidate ADS-B callsigns,
- * placing the official 3-letter ICAO callsign FIRST (e.g. ["ASA1067", "AS1067"]).
- */
-export function buildCallsignCandidates(flightNumber: string): string[] {
-  const clean = flightNumber.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-  if (!clean || clean.length < 3) return [];
-  const out: string[] = [];
-
-  const m2 = clean.match(/^([A-Z0-9]{2})(\d{1,4}[A-Z]?)$/);
-  if (m2) {
-    const icao = AIRLINE_IATA_TO_ICAO[m2[1]];
-    const num = m2[2].replace(/^0+/, '') || m2[2];
-    if (icao) {
-      out.push(`${icao}${num}`);
-      if (num !== m2[2]) out.push(`${icao}${m2[2]}`);
-    }
-  }
-  if (!out.includes(clean)) out.push(clean);
-  return out;
 }
 
 export interface RichAdsbFix {
@@ -193,44 +105,39 @@ export interface RichAdsbFix {
   trackDeg: number;
   verticalRateFpm: number;
   onGround: boolean;
-  provider: 'adsb.lol' | 'airplanes.live' | 'adsb.fi' | 'adsb.one' | 'flyitalyadsb' | 'opensky';
+  provider: 'adsb.lol' | 'proxy';
   timestampMs: number;
 }
 
-const ADSB_PROVIDERS = [
-  { name: 'adsb.lol' as const, baseUrl: 'https://api.adsb.lol/v2' },
-  { name: 'airplanes.live' as const, baseUrl: 'https://api.airplanes.live/v2' },
-  { name: 'adsb.fi' as const, baseUrl: 'https://opendata.adsb.fi/api/v2' },
-  { name: 'adsb.one' as const, baseUrl: 'https://api.adsb.one/v2' },
-  { name: 'flyitalyadsb' as const, baseUrl: 'https://api.flyitalyadsb.com/v2' },
-];
-
 /**
- * Races all 5 free keyless ADS-B providers in parallel (adsb.lol · airplanes.live · adsb.fi ·
- * adsb.one · FlyItalyADSB — compatible with Wingbits / OpenSky ICAO24 hex tracking) with
- * multi-provider geographic consensus so live lock-on resolves in <1s with zero single-provider SPOF.
+ * Fetches a live ADS-B aircraft fix ONLY through the configured VITE_DATA_PROXY_URL
+ * (which proxies api.adsb.lol/v2/callsign/{CALLSIGN} with short caching and CORS headers).
+ * Rejects positions older than 90 seconds or mismatched callsigns.
+ * Returns null cleanly when no proxy is configured so browsers never spray CORS-blocked feeds.
  */
 export async function fetchRichLiveAdsbFix(
   flightNumber: string,
   isOffline = false
 ): Promise<RichAdsbFix | null> {
   if (isOffline) return null;
+  const proxyUrl = getDataProxyUrl();
+  if (!proxyUrl) return null;
+
   const candidates = buildCallsignCandidates(flightNumber);
   if (candidates.length === 0) return null;
+  const acceptedSet = new Set(candidates.map((c) => c.toUpperCase()));
 
-  const queryProvider = async (
-    callsign: string,
-    provider: (typeof ADSB_PROVIDERS)[number]
-  ): Promise<RichAdsbFix | null> => {
+  for (const callsign of candidates.slice(0, 2)) {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 3400);
+    const timeout = setTimeout(() => controller.abort(), 3500);
     try {
       const res = await fetch(
-        `${provider.baseUrl}/callsign/${encodeURIComponent(callsign)}`,
+        `${proxyUrl}/v2/callsign/${encodeURIComponent(callsign)}`,
         { signal: controller.signal }
       );
-      if (!res.ok) return null;
+      if (!res.ok) continue;
       const data = (await res.json()) as {
+        now?: number;
         ac?: Array<{
           hex?: string;
           flight?: string;
@@ -242,12 +149,20 @@ export async function fetchRichLiveAdsbFix(
           track?: number;
           baro_rate?: number;
           geom_rate?: number;
+          seen_pos?: number;
+          seen?: number;
         }>;
       };
-      const ac = data.ac?.find(
-        (item) => typeof item.lat === 'number' && typeof item.lon === 'number'
-      );
-      if (!ac || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') return null;
+      const ac = data.ac?.find((item) => {
+        if (typeof item.lat !== 'number' || typeof item.lon !== 'number') return false;
+        // Reject stale positions older than 90 seconds
+        const ageSec = typeof item.seen_pos === 'number' ? item.seen_pos : item.seen ?? 0;
+        if (ageSec > 90) return false;
+        const reportedCs = (item.flight || '').trim().toUpperCase();
+        if (reportedCs && !acceptedSet.has(reportedCs)) return false;
+        return true;
+      });
+      if (!ac || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') continue;
 
       const onGround = ac.alt_baro === 'ground';
       const rawAlt =
@@ -263,6 +178,7 @@ export async function fetchRichLiveAdsbFix(
           : typeof ac.geom_rate === 'number'
           ? Math.round(ac.geom_rate)
           : 0;
+      const ageSec = typeof ac.seen_pos === 'number' ? ac.seen_pos : ac.seen ?? 0;
 
       return {
         icao24: (ac.hex || '').toLowerCase(),
@@ -274,83 +190,27 @@ export async function fetchRichLiveAdsbFix(
         trackDeg: typeof ac.track === 'number' ? Math.round(ac.track) : 0,
         verticalRateFpm: vRate,
         onGround,
-        provider: provider.name,
-        timestampMs: Date.now(),
+        provider: 'adsb.lol',
+        timestampMs: Date.now() - Math.max(0, Math.round(ageSec * 1000)),
       };
     } catch {
-      return null;
+      // fall through
     } finally {
-      window.clearTimeout(timeout);
-    }
-  };
-
-  for (const callsign of candidates.slice(0, 2)) {
-    const settled = await Promise.all(ADSB_PROVIDERS.map((p) => queryProvider(callsign, p)));
-    const valid = settled.filter((f): f is RichAdsbFix => f !== null);
-    if (valid.length > 0) {
-      let pool = valid;
-      if (valid.length >= 3) {
-        const lats = [...valid].map((v) => v.lat).sort((a, b) => a - b);
-        const lons = [...valid].map((v) => v.lon).sort((a, b) => a - b);
-        const medLat = lats[Math.floor(lats.length / 2)];
-        const medLon = lons[Math.floor(lons.length / 2)];
-        const near = valid.filter((v) => haversineNm(v.lat, v.lon, medLat, medLon) <= 150);
-        if (near.length > 0) pool = near;
-      }
-      pool.sort(
-        (a, b) =>
-          Number(!b.onGround) - Number(!a.onGround) ||
-          Number(Boolean(b.icao24)) - Number(Boolean(a.icao24)) ||
-          b.altitudeFt - a.altitudeFt
-      );
-      return pool[0];
+      clearTimeout(timeout);
     }
   }
   return null;
 }
 
 /**
- * Attempts free, keyless historical track backfill via OpenSky Network /api/tracks/all
- * so flights opened mid-air recover actual confirmed breadcrumbs from takeoff.
+ * Historical track backfill is disabled in browser-only builds unless proven to belong
+ * to the exact same flight leg (never attaches unrelated earlier flights).
  */
 export async function fetchHistoricalAdsbTrack(
-  icao24: string,
-  isOffline = false
+  _icao24: string,
+  _isOffline = false
 ): Promise<TrajectoryPoint[]> {
-  if (isOffline || !icao24 || icao24.length < 4) return [];
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 4500);
-  try {
-    const res = await fetch(
-      `https://opensky-network.org/api/tracks/all?icao24=${encodeURIComponent(icao24)}&time=0`,
-      { signal: controller.signal }
-    );
-    if (!res.ok) return [];
-    const json = (await res.json()) as {
-      path?: Array<[number, number | null, number | null, number | null, number | null, boolean]>;
-    };
-    const path = Array.isArray(json.path) ? json.path : [];
-    const pts: TrajectoryPoint[] = [];
-    for (const row of path) {
-      const [tsSec, lat, lon, baroAltM, heading] = row;
-      if (typeof lat !== 'number' || typeof lon !== 'number') continue;
-      pts.push({
-        lat,
-        lon,
-        altitudeFt: typeof baroAltM === 'number' ? Math.max(0, Math.round(baroAltM * 3.28084)) : 0,
-        groundSpeedKt: 0,
-        trackDeg: typeof heading === 'number' ? Math.round(heading) : 0,
-        verticalRateFpm: 0,
-        timestampMs: tsSec * 1000,
-        provenance: 'confirmed-adsb',
-      });
-    }
-    return pts;
-  } catch {
-    return [];
-  } finally {
-    window.clearTimeout(timeout);
-  }
+  return [];
 }
 
 /**
@@ -531,21 +391,20 @@ export function isLiveTrackStale(track: LiveTrackState | null, thresholdMs = 90_
 }
 
 /**
- * Returns adaptive polling interval (ms) per phase:
- * - TAXI / TAKEOFF_ROLL: 8s (fast takeoff autostart!)
- * - AIRBORNE / CRUISE / DESCENT: 15s
- * - SCHEDULED: 45s (gentle polling before pushback)
- * - LANDED: 120s
+ * Returns respectful adaptive polling interval (ms) per phase:
+ * - TAXI / TAKEOFF_ROLL: 35s
+ * - AIRBORNE / CRUISE / DESCENT: 75s
+ * - SCHEDULED: 90s (only polled near departure)
+ * - LANDED: 0 (stop polling after landing)
  */
 export function getAdaptivePollIntervalMs(phase: LiveTrackingPhase, consecutiveErrors = 0): number {
+  if (phase === 'LANDED') return 0;
   const base =
     phase === 'TAXI' || phase === 'TAKEOFF_ROLL'
-      ? 8_000
+      ? 35_000
       : phase === 'AIRBORNE' || phase === 'CRUISE' || phase === 'DESCENT'
-      ? 15_000
-      : phase === 'LANDED'
-      ? 120_000
-      : 45_000;
+      ? 75_000
+      : 90_000;
   const backoff = Math.min(4, Math.pow(1.6, Math.max(0, consecutiveErrors)));
   return Math.round(base * backoff);
 }

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { FlightRecord, ScenicPOI } from '../types/flight';
 import { estimateFlightAltitude } from '../utils/altitude';
-import { getAircraftWindowLetters } from '../utils/flightDisplay';
+import { getKnownAircraftWindowLetters } from '../utils/flightDisplay';
 import {
   buildFlightTrackCoords,
   computeBearingDeg,
@@ -364,8 +364,12 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
   const poiPinRef = useRef<HTMLDivElement | null>(null);
 
   const recommendedSide = flight.aiOverview.recommendedSide;
-  const windowLetters = getAircraftWindowLetters(flight);
-  const bestLetter = recommendedSide === 'LEFT' ? windowLetters.left : windowLetters.right;
+  const knownWindowLetters = getKnownAircraftWindowLetters(flight);
+  const bestLetter = knownWindowLetters
+    ? recommendedSide === 'LEFT'
+      ? knownWindowLetters.left
+      : knownWindowLetters.right
+    : null;
   const leftRating = flight.aiOverview.leftRating;
   const rightRating = flight.aiOverview.rightRating;
   const winningRating = recommendedSide === 'LEFT' ? leftRating : rightRating;
@@ -537,8 +541,11 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
           setPoiMapReady(true);
           syncPin();
 
+          const prefersReducedMotion =
+            typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
           const stepOrbit = () => {
-            if (cancelled || !map) return;
+            if (cancelled || !map || prefersReducedMotion) return;
             const targetBrng = poi3DSpec.bearing + orbitDir * 14;
             orbitDir *= -1;
             map.easeTo({
@@ -551,7 +558,9 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
             });
             orbitTimer = window.setTimeout(stepOrbit, 5550);
           };
-          orbitTimer = window.setTimeout(stepOrbit, 650);
+          if (!prefersReducedMotion) {
+            orbitTimer = window.setTimeout(stepOrbit, 650);
+          }
         });
       } catch {
         setPoiMapReady(false);
@@ -703,7 +712,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     }
     return `${flight.origin.iata} → ${flight.destination.iata}: Sit ${
       recommendedSide === 'LEFT' ? '← Left' : 'Right →'
-    } (Window ${bestLetter}) · ${winningRating.toFixed(1)}/10 best rating · ${
+    }${bestLetter ? ` (Window ${bestLetter})` : ''} · ${winningRating.toFixed(1)}/10 best rating · ${
       flight.pois.length
     } sights on Window Seat`;
   }, [bestLetter, cleanPoiTitle, flight, recommendedSide, spotlightPoi, winningRating]);
@@ -1149,14 +1158,14 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
       const sideBoxes = [
         {
           x: 48,
-          title: `← Left (${windowLetters.left})`,
+          title: knownWindowLetters ? `← Left (${knownWindowLetters.left})` : '← Left Window',
           score: leftRating,
           isWinner: recommendedSide === 'LEFT',
           highlights: leftHighlights,
         },
         {
           x: 48 + cardW + cardGap,
-          title: `Right (${windowLetters.right}) →`,
+          title: knownWindowLetters ? `Right (${knownWindowLetters.right}) →` : 'Right Window →',
           score: rightRating,
           isWinner: recommendedSide === 'RIGHT',
           highlights: rightHighlights,
@@ -1203,10 +1212,13 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
         );
       }
 
-      // Subtle Brand Footer
+      // Subtle Brand Footer + Map Attribution
       ctx.fillStyle = '#38BDF8';
-      ctx.font = `700 21px ${fontStack}`;
-      const footerTxt = 'Window Seat · 3D Scenic Flight Path Guide';
+      ctx.font = `700 20px ${fontStack}`;
+      const footerTxt =
+        mapStyle === 'satellite'
+          ? 'Window Seat · Imagery © Esri · Map © OpenStreetMap'
+          : 'Window Seat · Map © OpenFreeMap & OpenStreetMap';
       const fw = ctx.measureText(footerTxt).width;
       ctx.fillText(footerTxt, W * 0.5 - fw * 0.5, H - 52);
     }
@@ -1228,6 +1240,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     backdropCoords,
     cleanPoiTitle,
     flight,
+    knownWindowLetters,
     leftHighlights,
     leftRating,
     mapStyle,
@@ -1238,8 +1251,6 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     sideArrowLabel,
     sideColorHex,
     spotlightPoi,
-    windowLetters.left,
-    windowLetters.right,
     winningRating,
   ]);
 
@@ -1696,7 +1707,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[11.5px] font-bold text-white">
-                      ← Left ({windowLetters.left})
+                      {knownWindowLetters ? `← Left (${knownWindowLetters.left})` : '← Left'}
                     </span>
                     <span
                       className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-extrabold font-mono-tabular text-black ${
@@ -1720,7 +1731,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[11.5px] font-bold text-white">
-                      Right ({windowLetters.right}) →
+                      {knownWindowLetters ? `Right (${knownWindowLetters.right}) →` : 'Right →'}
                     </span>
                     <span
                       className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-extrabold font-mono-tabular text-black ${

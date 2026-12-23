@@ -171,12 +171,12 @@ describe('Prompt 4 unified fixes', () => {
     assert.equal(resolveYearlessDate(2, 31, dec23), undefined);
 
     // IATA BCBP boarding pass Julian day 015 (Jan 15) on Dec 23 -> 2027-01-15
-    const bcbpNextYear = 'M1SUHAR/ZAK           ECPWLHQ KOAHNLAS 1067 015Y014F0042 100';
+    const bcbpNextYear = 'M1DOE/JANE            ETEST01 KOAHNLAS 1067 015Y014F0042 100';
     const parsedBcbpNext = parseIataBcbpString(bcbpNextYear, dec23);
     assert.equal(parsedBcbpNext?.departureDate, '2027-01-15');
 
     // IATA BCBP boarding pass Julian day 355 (Dec 21) on Dec 23 -> 2026-12-21
-    const bcbpSameYear = 'M1SUHAR/ZAK           ECPWLHQ KOAHNLAS 1067 355Y014F0042 100';
+    const bcbpSameYear = 'M1DOE/JANE            ETEST01 KOAHNLAS 1067 355Y014F0042 100';
     const parsedBcbpSame = parseIataBcbpString(bcbpSameYear, dec23);
     assert.equal(parsedBcbpSame?.departureDate, '2026-12-21');
 

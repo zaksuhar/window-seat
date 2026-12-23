@@ -49,37 +49,54 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          // Only precache the tiny app shell + offline base geometry so install never triggers a rate-limit burst
+          // Precache app code, airports dataset, and offline base map on first visit (never bulk-download OSM tiles)
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: [
             'index.html',
             'manifest.webmanifest',
             'icon.svg',
             'pwa-192x192.png',
+            'assets/*.{js,css,mjs}',
+            'data/airports-runways.json',
             'maps/countries-110m.json',
           ],
-          globIgnores: ['**/assets/aistudio/**', '**/assets/images/**'],
+          globIgnores: ['**/assets/aistudio/**', '**/assets/images/**', '**/wasm/**'],
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
           runtimeCaching: [
             {
-              urlPattern: /\/assets\/.*\.(js|css|woff2?)$/i,
+              urlPattern: /\/assets\/.*\.(js|css|mjs|woff2?)$/i,
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'app-assets-cache',
                 expiration: {
-                  maxEntries: 30,
+                  maxEntries: 40,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
               },
             },
             {
-              urlPattern: /\/(src\/assets|assets)\/.*\.(jpg|jpeg|png|svg)$/i,
+              urlPattern: /\/wasm\/.*\.wasm$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'barcode-wasm-cache',
+                expiration: {
+                  maxEntries: 4,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/(src\/assets|assets)\/.*\.(jpg|jpeg|png|svg|webp)$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'poi-images-cache',
                 expiration: {
-                  maxEntries: 30,
+                  maxEntries: 40,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
@@ -150,6 +167,11 @@ export default defineConfig(() => {
             return;
           }
           const distDir = path.resolve(import.meta.dirname, 'dist');
+          // Never ship local untracked AI Studio reference screenshots in dist/
+          const distAiStudio = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(distAiStudio)) {
+            fs.rmSync(distAiStudio, { recursive: true, force: true });
+          }
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {

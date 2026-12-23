@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -51,6 +51,7 @@ import {
 import {
   computeDaysUntil,
   getFlightDepartureMs,
+  getFlightEndMs,
   getInitialFlightProgressPct,
   partitionUpcomingAndPastFlights,
   sortUpcomingFlights,
@@ -93,9 +94,9 @@ import {
   buildGpsTrajectoryPoint,
   createInitialLiveTrackState,
   evaluateFlightPhaseTransition,
-  fetchHistoricalAdsbTrack,
   fetchRichLiveAdsbFix,
   getAdaptivePollIntervalMs,
+  hasLiveDataProxyConfigured,
   isLiveTrackStale,
   persistLiveTrack,
   projectPositionOntoFlight,
@@ -103,7 +104,12 @@ import {
   type LiveTrackState,
   type TrajectoryPoint,
 } from './utils/liveTrackEngine';
-import { buildRouteGuideFlight } from './utils/routePlanner';
+import { tryBuildRouteGuideFlight } from './utils/routePlanner';
+import {
+  computePlaybackPctPerSec,
+  flightPlaybackStore,
+  type PlaybackSpeedMultiplier,
+} from './utils/flightPlaybackStore';
 import { scoreFlightUnified } from './utils/liveRouteIntelligence';
 import { type WindApproachPrediction } from './utils/aerialPhysics';
 import { loadGlobalAirports } from './utils/geoDataLoader';
@@ -166,12 +172,13 @@ function pickUpcomingFlight(list: FlightRecord[]): FlightRecord | null {
 }
 
 function buildStarterFlights(): FlightRecord[] {
-  const nzStarter = buildRouteGuideFlight({
+  const res = tryBuildRouteGuideFlight({
     originQuery: 'AKL',
     destinationQuery: 'ZQN',
     departureTime: '10:30',
   });
-  return [{ ...nzStarter, id: 'starter-akl-zqn', isRoutePreview: true }];
+  if (!res.ok) return [];
+  return [{ ...res.flight, id: 'starter-akl-zqn', isRoutePreview: true }];
 }
 
 const INITIAL_STARTER_FLIGHTS: FlightRecord[] = buildStarterFlights();
@@ -190,6 +197,8 @@ export default function App() {
   const [selectedPoiId, setSelectedPoiId] = useState<string | null>(null);
 
   const [flightProgressPct, setFlightProgressPct] = useState<number>(0);
+  const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeedMultiplier>(1);
+  const [pendingFlightLookupQuery, setPendingFlightLookupQuery] = useState<string | null>(null);
   const [isSimulating, setIsSimulating] = useState<boolean>(
     APP_CONFIG.defaults.autoStartFlightSimulation
   );
@@ -278,8 +287,8 @@ export default function App() {
   const [scenicToast, setScenicToast] = useState<ScenicToast | null>(null);
 
   const [lightingOverride, setLightingOverride] = useState<LightingOverride>('auto');
-  // Cloud cover dimming starts OFF ('clear') by default; users can enable Live Cloud Cover Filter in Settings
-  const [weatherOverride, setWeatherOverride] = useState<WeatherOverride>('clear');
+  // Use live weather when available; missing forecasts fall back honestly to "No forecast"
+  const [weatherOverride, setWeatherOverride] = useState<WeatherOverride>('auto');
   const [sunPreference, setSunPreference] = useState<'shade' | 'sun'>('shade');
   const [auroraForecast, setAuroraForecast] = useState<AuroraForecast>(() =>
     buildFallbackAuroraForecast()
@@ -309,6 +318,24 @@ export default function App() {
   const windowViewSideRef = useRef<Camera3DMode>(windowViewSide);
   windowViewSideRef.current = windowViewSide;
   const activeFlightRef = useRef<FlightRecord | null>(null);
+  const playbackProgressRef = useRef<number>(0);
+  const playbackSpeedRef = useRef<PlaybackSpeedMultiplier>(1);
+  playbackSpeedRef.current = playbackSpeed;
+
+  const setPlaybackProgressImmediate = useCallback(
+    (pct: number, source: 'snap' | 'scrub' = 'snap', flightIdOverride?: string | null) => {
+      const clamped = Math.max(0, Math.min(100, pct));
+      playbackProgressRef.current = clamped;
+      flightPlaybackStore.setFlightProgress(
+        flightIdOverride !== undefined ? flightIdOverride : activeFlightRef.current?.id ?? null,
+        clamped,
+        source
+      );
+      setFlightProgressPct(clamped);
+    },
+    []
+  );
+
   const sheetDragRef = useRef<{
     active: boolean;
     startY: number;
@@ -319,14 +346,20 @@ export default function App() {
   useEffect(() => {
     (async () => {
       const existing = await loadPassportHistory();
-      // Backfill preset seats/POIs onto previously archived passport flights if missing
       const presetById = new Map(PRESET_FLIGHTS.map((f) => [f.id, f]));
       const hydrated = existing.map((entry) => {
         const preset = presetById.get(entry.flightId);
-        if (preset && entry.flightSnapshot && !entry.flightSnapshot.seat && preset.seat) {
+        if (preset && entry.flightSnapshot) {
           return {
             ...entry,
-            flightSnapshot: { ...entry.flightSnapshot, seat: preset.seat, pois: preset.pois },
+            flightSnapshot: {
+              ...entry.flightSnapshot,
+              bookingCode: undefined,
+              delayIndex: undefined,
+              pois: preset.pois,
+              origin: preset.origin,
+              destination: preset.destination,
+            },
           };
         }
         return entry;
@@ -344,6 +377,8 @@ export default function App() {
           if (fresh) {
             return {
               ...f,
+              bookingCode: undefined,
+              delayIndex: undefined,
               pois: fresh.pois,
               waypoints: fresh.waypoints,
               origin: fresh.origin,
@@ -379,23 +414,57 @@ export default function App() {
         setFlights([]);
       }
 
-      // 1. Deep-Link Route Hydration (?from=JFK&to=SEA&seat=14F&poi=Empire or ?route=JFK-SEA)
+      // 1. Deep-Link Hydration (?from=JFK&to=SEA, ?route=JFK-SEA, or ?flight=AS1067)
+      // Wait for global airport dataset BEFORE opening shared links so secondary airports never fail,
+      // and NEVER replace the user's saved flights.
       const urlParams =
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const routePair = urlParams?.get('route')?.trim().split(/[-_]/);
       const sharedFrom = urlParams?.get('from')?.trim() || routePair?.[0]?.trim();
       const sharedTo = urlParams?.get('to')?.trim() || routePair?.[1]?.trim();
+      const sharedFlightParam = urlParams?.get('flight')?.trim() || '';
       const sharedTime = urlParams?.get('time')?.trim() || undefined;
       const sharedDate = urlParams?.get('date')?.trim() || undefined;
       const sharedPoiQuery = urlParams?.get('poi')?.trim().toLowerCase() || '';
 
+      if ((sharedFrom && sharedTo) || sharedFlightParam) {
+        try {
+          const airportMap = await loadGlobalAirports();
+          hydrateGlobalAirports(Array.from(airportMap.values()));
+        } catch {
+          // continue with core airports if offline / unavailable
+        }
+      }
+
+      if (sharedFlightParam && !(sharedFrom && sharedTo)) {
+        setShowLandingPage(false);
+        setPendingFlightLookupQuery(sharedFlightParam);
+        setActiveTab('search');
+        setDockDetent(window.matchMedia('(min-width: 1024px)').matches ? 'full' : 'half');
+        return;
+      }
+
       if (sharedFrom && sharedTo) {
-        const sharedFlight = buildRouteGuideFlight({
+        const built = tryBuildRouteGuideFlight({
+          flightNumber: sharedFlightParam || undefined,
           originQuery: sharedFrom,
           destinationQuery: sharedTo,
           departureDate: sharedDate,
           departureTime: sharedTime,
         });
+        if (!built.ok) {
+          setShowLandingPage(false);
+          setActiveTab('search');
+          setDockDetent(window.matchMedia('(min-width: 1024px)').matches ? 'full' : 'half');
+          setScenicToast({
+            id: `shared-err-${Date.now()}`,
+            title: 'Could not open shared route',
+            subtitle: built.error,
+            side: 'BOTH',
+          });
+          return;
+        }
+        const sharedFlight = built.flight;
         setShowLandingPage(false);
         setActivePreviewFlight(sharedFlight);
         setActiveTab('detail');
@@ -407,12 +476,16 @@ export default function App() {
           );
           if (matched) {
             setSelectedPoiId(matched.id);
-            setFlightProgressPct(getLeadProgressForPoi(matched.progressPct));
+            setPlaybackProgressImmediate(
+              getLeadProgressForPoi(matched.progressPct),
+              'snap',
+              sharedFlight.id
+            );
           } else {
-            setFlightProgressPct(0);
+            setPlaybackProgressImmediate(0, 'snap', sharedFlight.id);
           }
         } else {
-          setFlightProgressPct(0);
+          setPlaybackProgressImmediate(0, 'snap', sharedFlight.id);
         }
         return;
       }
@@ -433,7 +506,11 @@ export default function App() {
         if (flightWithin24h) {
           setShowLandingPage(false);
           setActiveFlightId(flightWithin24h.id);
-          setFlightProgressPct(getInitialFlightProgressPct(flightWithin24h, nowMs));
+          setPlaybackProgressImmediate(
+            getInitialFlightProgressPct(flightWithin24h, nowMs),
+            'snap',
+            flightWithin24h.id
+          );
           setIsSimulating(false);
           setActiveTab('detail');
           setDockDetent('pill');
@@ -506,7 +583,7 @@ export default function App() {
           if (currId && upcoming.some((f) => f.id === currId)) return currId;
           const next = pickUpcomingFlight(upcoming);
           if (next) {
-            setFlightProgressPct(getInitialFlightProgressPct(next));
+            setPlaybackProgressImmediate(getInitialFlightProgressPct(next), 'snap', next.id);
           }
           return next?.id ?? null;
         });
@@ -538,6 +615,11 @@ export default function App() {
     viewedPastFlight ??
     (activeFlightId ? flights.find((f) => f.id === activeFlightId) ?? null : null);
   activeFlightRef.current = activeFlight;
+
+  const activeFlightTrackCoords = useMemo(
+    () => (activeFlight ? buildFlightTrackCoords(activeFlight) : []),
+    [activeFlight]
+  );
 
   const allMapFlights = useMemo(() => {
     const map = new Map<string, FlightRecord>();
@@ -652,7 +734,6 @@ export default function App() {
     let cancelled = false;
     let pollTimer: number | null = null;
     let consecutiveErrors = 0;
-    let didFetchHistory = false;
 
     let currentTrack =
       liveTrackByFlight[flightSnapshot.id] ??
@@ -674,7 +755,7 @@ export default function App() {
 
       if (!isManuallyInspecting || shouldForceLock) {
         isManualPlayRef.current = false;
-        setFlightProgressPct(nextPct);
+        setPlaybackProgressImmediate(nextPct, 'snap', flightSnapshot.id);
         setIsSimulating(true);
         setFollowPlane(true);
         if (shouldForceLock) {
@@ -779,15 +860,27 @@ export default function App() {
       }
     }
 
-    // 2. Adaptive Community ADS-B Polling (only when online and real flight number exists)
+    // 2. Adaptive ADS-B Polling via configured proxy ONLY (browsers cannot call raw ADS-B feeds directly).
+    // Never poll until close to departure (-2h..+2h of arrival), pause when hidden, stop after landing.
+    const depMsForPoll = getFlightDepartureMs(flightSnapshot);
+    const endMsForPoll = getFlightEndMs(flightSnapshot);
+    const nowForPoll = Date.now();
+    const withinFlightWindow =
+      flightSnapshot.status === 'In Flight' ||
+      (depMsForPoll !== null && endMsForPoll !== null
+        ? nowForPoll >= depMsForPoll - 2 * 3600_000 && nowForPoll <= endMsForPoll + 2 * 3600_000
+        : computeDaysUntil(flightSnapshot) <= 0);
+
     const shouldPollAdsb =
+      hasLiveDataProxyConfigured() &&
       !effectivelyOffline &&
       hasRealFlightNumber(flightSnapshot) &&
-      (computeDaysUntil(flightSnapshot) <= 1 || flightSnapshot.status === 'In Flight');
+      withinFlightWindow;
 
     const scheduleNextPoll = () => {
       if (cancelled || !shouldPollAdsb || document.hidden) return;
       const delayMs = getAdaptivePollIntervalMs(currentTrack.phase, consecutiveErrors);
+      if (delayMs <= 0) return; // Stop polling after landing
       pollTimer = window.setTimeout(runAdsbPoll, delayMs);
     };
 
@@ -840,20 +933,10 @@ export default function App() {
           provenance: 'confirmed-adsb',
         };
 
-        let pts = appendTrajectoryPointSafe(currentTrack.confirmedPoints, pt);
+        const pts = appendTrajectoryPointSafe(currentTrack.confirmedPoints, pt);
         let bridge = currentTrack.estimatedBridgePoints;
 
-        // If joining mid-flight with no prior recorded trail, attempt free OpenSky historical backfill once
-        if (!didFetchHistory && pts.length <= 2 && adsbPct > 4 && fix.icao24) {
-          didFetchHistory = true;
-          const historical = await fetchHistoricalAdsbTrack(fix.icao24, false);
-          if (!cancelled && historical.length >= 2) {
-            pts = [...historical, pt];
-            bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
-          } else if (pts.length > 0) {
-            bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
-          }
-        } else if (pts.length > 0 && bridge.length === 0 && adsbPct > 4) {
+        if (pts.length > 0 && bridge.length === 0 && adsbPct > 4) {
           bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
         }
 
@@ -910,7 +993,7 @@ export default function App() {
           }
         } else if (nextPhase === 'TAXI' || nextPhase === 'TAKEOFF_ROLL') {
           if (!isManualPlayRef.current) {
-            setFlightProgressPct(0);
+            setPlaybackProgressImmediate(0, 'snap', flightSnapshot.id);
           }
         }
       } catch {
@@ -1049,51 +1132,66 @@ export default function App() {
     if (!isSimulating || !activeFlightIdForLoop) return;
     let rafId = 0;
     let lastTime = performance.now();
-    let accDt = 0;
+    let lastReactSync = lastTime;
 
     const step = (now: number) => {
-      const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
+      const dt = Math.min(0.06, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
-      accDt += dt;
 
-      if (accDt >= 0.028) {
-        const elapsed = accDt;
-        accDt = 0;
-        const curFlight = activeFlightRef.current;
-        if (!curFlight) {
-          rafId = requestAnimationFrame(step);
-          return;
-        }
-        // Cinematic, watchable playback speed: ~0.48%/sec gliding in Chase, easing to ~0.16%/sec during 5s Google Earth POI pan!
-        const isLiveAutoPace =
-          curFlight.status === 'In Flight' && !isManualPlayRef.current;
-        const realTimePctPerSec =
-          100 / Math.max(600, (curFlight.durationMinutes || 60) * 60);
-        const basePreviewPctPerSec = isAutoPoiPanRef.current ? 0.16 : 0.48;
-        const previewSpeedPctPerSec =
-          basePreviewPctPerSec * Math.max(0.82, Math.min(1.15, zoomSpeedFactorRef.current));
-        const speedPctPerSec = isLiveAutoPace ? realTimePctPerSec : previewSpeedPctPerSec;
-        const deltaPct = speedPctPerSec * elapsed;
-        let hitEnd = false;
-        setFlightProgressPct((prev) => {
-          const next = prev + deltaPct;
-          if (next >= 100) {
-            hitEnd = true;
-            return 100;
-          }
-          return next;
-        });
-        if (hitEnd) {
-          isManualPlayRef.current = false;
-          setIsSimulating(false);
-          return;
+      const curFlight = activeFlightRef.current;
+      if (!curFlight) {
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+
+      const curPct = playbackProgressRef.current;
+      let nearPoiDist: number | null = null;
+      for (const poi of curFlight.pois) {
+        const d = Math.abs(poi.progressPct - curPct);
+        if (nearPoiDist === null || d < nearPoiDist) {
+          nearPoiDist = d;
         }
       }
+
+      const isLiveAutoPace =
+        curFlight.status === 'In Flight' && !isManualPlayRef.current;
+      const speedPctPerSec = computePlaybackPctPerSec({
+        distanceMiles: curFlight.distanceMiles,
+        durationMinutes: curFlight.durationMinutes,
+        progressPct: curPct,
+        nearPoiDistancePct: nearPoiDist,
+        speedMultiplier: playbackSpeedRef.current,
+        isLiveAutoPace,
+        isAutoPoiPan: isAutoPoiPanRef.current,
+        zoomSpeedFactor: zoomSpeedFactorRef.current,
+      });
+
+      const nextPct = Math.min(100, curPct + speedPctPerSec * dt);
+      playbackProgressRef.current = nextPct;
+      // Push every display refresh frame (60Hz / 120Hz) to map & scrubber without React re-renders
+      flightPlaybackStore.setFlightProgress(curFlight.id, nextPct, 'raf');
+
+      if (nextPct >= 100) {
+        setFlightProgressPct(100);
+        isManualPlayRef.current = false;
+        setIsSimulating(false);
+        return;
+      }
+
+      // Throttle React HUD / timeline state updates to ~9Hz to prevent main-thread re-render stutter
+      if (now - lastReactSync >= 110) {
+        lastReactSync = now;
+        setFlightProgressPct(nextPct);
+      }
+
       rafId = requestAnimationFrame(step);
     };
 
     rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      setFlightProgressPct(playbackProgressRef.current);
+    };
   }, [isSimulating, activeFlightIdForLoop]);
 
   useEffect(() => {
@@ -1150,7 +1248,7 @@ export default function App() {
       autoTourTimerRef.current = null;
     }
     setFollowPlane(false);
-    setFlightProgressPct(getInitialFlightProgressPct(flight));
+    setPlaybackProgressImmediate(getInitialFlightProgressPct(flight), 'snap', flight.id);
     setActiveTab('detail');
     setDockDetent('half');
     triggeredPoisRef.current.clear();
@@ -1165,7 +1263,7 @@ export default function App() {
     setIsAutoPoiPan(false);
     autoTourVisitedRef.current.clear();
     setFollowPlane(false);
-    setFlightProgressPct(100);
+    setPlaybackProgressImmediate(100, 'snap', pastFlight.id);
     setActiveTab('detail');
     setDockDetent('half');
     triggeredPoisRef.current.clear();
@@ -1332,13 +1430,13 @@ export default function App() {
     setSelectedExplorePoi(null);
     setSelectedPoiId(null);
 
-    if (flightProgressPct >= 99) {
-      setFlightProgressPct(0);
+    if (playbackProgressRef.current >= 99) {
+      setPlaybackProgressImmediate(0, 'snap', activeFlight.id);
       triggeredPoisRef.current.clear();
       autoTourVisitedRef.current.clear();
-    } else if (flightProgressPct <= 1.5) {
+    } else if (playbackProgressRef.current <= 1.5) {
       autoTourVisitedRef.current.clear();
-      setFlightProgressPct(0);
+      setPlaybackProgressImmediate(0, 'snap', activeFlight.id);
     }
     setWindowViewSide((prev) => prev ?? 'AUTO');
     setFollowPlane(true);
@@ -1358,7 +1456,7 @@ export default function App() {
       autoTourTimerRef.current = null;
     }
     setSelectedPoiId(null);
-    setFlightProgressPct(0);
+    setPlaybackProgressImmediate(0, 'snap', activeFlight?.id ?? null);
     setWindowViewSide((prev) => prev ?? 'AUTO');
     setIsSimulating(true);
     setFollowPlane(true);
@@ -1435,7 +1533,7 @@ export default function App() {
       setSelectedPoiId(null);
       setIsSimulating(false);
       setFollowPlane(false);
-      setFlightProgressPct(0);
+      setPlaybackProgressImmediate(0, 'snap', newFlight.id);
       setActiveTab('detail');
       setDockDetent('half');
       return;
@@ -1449,7 +1547,7 @@ export default function App() {
       setSelectedPoiId(null);
       setIsSimulating(false);
       setFollowPlane(false);
-      setFlightProgressPct(100);
+      setPlaybackProgressImmediate(100, 'snap', newFlight.id);
       setActiveTab('detail');
       setDockDetent('half');
       return;
@@ -1460,7 +1558,7 @@ export default function App() {
     setSelectedPoiId(null);
     setIsSimulating(false);
     setFollowPlane(false);
-    setFlightProgressPct(0);
+    setPlaybackProgressImmediate(0, 'snap', added.id);
     setActiveTab('detail');
     setDockDetent('half');
   };
@@ -1483,7 +1581,7 @@ export default function App() {
       setSelectedPoiId(null);
       setIsSimulating(false);
       setFollowPlane(false);
-      setFlightProgressPct(0);
+      setPlaybackProgressImmediate(0, 'snap', first.id);
       setActiveTab('detail');
       setDockDetent('half');
     } else if (passed[0]) {
@@ -1491,7 +1589,7 @@ export default function App() {
       setSelectedPoiId(null);
       setIsSimulating(false);
       setFollowPlane(false);
-      setFlightProgressPct(100);
+      setPlaybackProgressImmediate(100, 'snap', passed[0].id);
       setActiveTab('detail');
       setDockDetent('half');
     }
@@ -1518,13 +1616,22 @@ export default function App() {
   const handleReverseRoute = () => {
     if (!activeFlight) return;
     const rawTime = activeFlight.departureTimeISO.match(/T(\d{2}:\d{2})/)?.[1];
-    const reversed = buildRouteGuideFlight({
+    const reversed = tryBuildRouteGuideFlight({
       originQuery: activeFlight.destination.iata,
       destinationQuery: activeFlight.origin.iata,
       departureDate: activeFlight.departureTimeISO.slice(0, 10),
       departureTime: rawTime,
     });
-    handleAddFlight(reversed);
+    if (!reversed.ok) {
+      setScenicToast({
+        id: `rev-err-${Date.now()}`,
+        title: 'Could not reverse route',
+        subtitle: reversed.error,
+        side: 'BOTH',
+      });
+      return;
+    }
+    handleAddFlight(reversed.flight);
   };
 
   const handleCopyRouteLink = async () => {
@@ -1912,9 +2019,11 @@ export default function App() {
     const lt = liveTrackByFlight[activeFlight.id];
     if (
       lt &&
-      (lt.syncKind === 'gps-live' || lt.syncKind === 'adsb-live' || lt.progressPct > 0)
+      (lt.syncKind === 'gps-live' ||
+        (hasLiveDataProxyConfigured() && lt.syncKind === 'adsb-live') ||
+        lt.progressPct > 0)
     ) {
-      setFlightProgressPct(lt.progressPct);
+      setPlaybackProgressImmediate(lt.progressPct, 'snap', activeFlight.id);
     }
     setFollowPlane(true);
     setWindowViewSide((prev) => prev ?? 'AUTO');
@@ -1943,12 +2052,30 @@ export default function App() {
         <LandingPage
           initialSection={landingSection}
           onExploreMap={handleEnterMap}
+          onSearchFlightNumber={(flightQuery) => {
+            handleEnterMap();
+            setPendingFlightLookupQuery(flightQuery);
+            setActiveTab('search');
+            setDockDetent(isWideScreen ? 'full' : 'half');
+          }}
           onSelectRoute={(origin, dest, focusLandmarkQuery) => {
             handleEnterMap();
-            const sample = buildRouteGuideFlight({
+            const built = tryBuildRouteGuideFlight({
               originQuery: origin,
               destinationQuery: dest,
             });
+            if (!built.ok) {
+              setActiveTab('search');
+              setDockDetent(isWideScreen ? 'full' : 'half');
+              setScenicToast({
+                id: `landing-route-err-${Date.now()}`,
+                title: 'Could not open route',
+                subtitle: built.error,
+                side: 'BOTH',
+              });
+              return;
+            }
+            const sample = built.flight;
             handleAddFlight(sample);
             if (focusLandmarkQuery) {
               const q = focusLandmarkQuery.toLowerCase();
@@ -1957,7 +2084,11 @@ export default function App() {
                 manualPoiLockUntilRef.current = Date.now() + 12000;
                 setFollowPlane(false);
                 setWindowViewSide(null);
-                setFlightProgressPct(getLeadProgressForPoi(matchedPoi.progressPct));
+                setPlaybackProgressImmediate(
+                  getLeadProgressForPoi(matchedPoi.progressPct),
+                  'snap',
+                  sample.id
+                );
                 setSelectedPoiId(matchedPoi.id);
                 if (!isWideScreen) {
                   setDockDetent('pill');
@@ -1997,7 +2128,11 @@ export default function App() {
                   setSelectedExplorePoi(null);
                   setSelectedPoiId(scenicToast.poiId);
                   if (targetPoi) {
-                    setFlightProgressPct(getLeadProgressForPoi(targetPoi.progressPct));
+                    setPlaybackProgressImmediate(
+                      getLeadProgressForPoi(targetPoi.progressPct),
+                      'snap',
+                      activeFlight.id
+                    );
                     if (
                       (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') &&
                       (targetPoi.side === 'LEFT' || targetPoi.side === 'RIGHT')
@@ -2209,6 +2344,8 @@ export default function App() {
                     dockDetent={renderedDetent}
                     isOffline={effectivelyOffline}
                     auroraForecast={auroraForecast}
+                    initialFlightQuery={pendingFlightLookupQuery}
+                    onConsumeInitialFlightQuery={() => setPendingFlightLookupQuery(null)}
                     gmailUser={gmailUser}
                     gmailToken={gmailToken}
                     isConnectingGmail={isConnectingGmail}
@@ -2243,8 +2380,12 @@ export default function App() {
                   onExpandToHalf={() => setDockDetent('half')}
                   onChangeProgress={(pct) => {
                     setIsSimulating(false);
-                    setFlightProgressPct(pct);
+                    setPlaybackProgressImmediate(pct, 'scrub');
                   }}
+                  playbackSpeed={playbackSpeed}
+                  onCyclePlaybackSpeed={() =>
+                    setPlaybackSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))
+                  }
                   onToggleSimulate={handleToggleSimulate}
                   onRestartFlight={handleRestartFlight}
                   onStartFromProgress={(pct, stopId) => {
@@ -2262,7 +2403,7 @@ export default function App() {
                       setIsSimulating(false);
                       setFollowPlane(false);
                       setWindowViewSide(null);
-                      setFlightProgressPct(stopId === '__origin__' ? 0 : 100);
+                      setPlaybackProgressImmediate(stopId === '__origin__' ? 0 : 100, 'snap');
                       setSelectedPoiId(stopId);
                       if (!isWideScreen) {
                         setDockDetent('pill');
@@ -2275,7 +2416,7 @@ export default function App() {
                       autoTourVisitedRef.current.clear();
                     }
                     setSelectedPoiId(null);
-                    setFlightProgressPct(pct);
+                    setPlaybackProgressImmediate(pct, 'snap');
                     setWindowViewSide((prev) => prev ?? 'AUTO');
                     setFollowPlane(true);
                     setIsSimulating(true);
@@ -2292,7 +2433,7 @@ export default function App() {
                     setWindowViewSide(null);
                     setSelectedExplorePoi(null);
                     setSelectedAirport(null);
-                    setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
+                    setPlaybackProgressImmediate(getLeadProgressForPoi(poi.progressPct), 'snap');
                     setSelectedPoiId(poi.id);
                     if (!isWideScreen && dockDetent !== 'pill') {
                       setDockDetent('pill');
@@ -2323,7 +2464,12 @@ export default function App() {
                     const trk = liveTrackByFlight[activeFlight.id] ?? null;
                     const isGps = !isPreview && trk?.syncKind === 'gps-live';
                     const isStale = Boolean(trk && isLiveTrackStale(trk) && trk.confirmedPoints.length > 0);
-                    const isLive = isGps || (!isPreview && trk?.syncKind === 'adsb-live' && !isStale);
+                    const isLive =
+                      isGps ||
+                      (!isPreview &&
+                        hasLiveDataProxyConfigured() &&
+                        trk?.syncKind === 'adsb-live' &&
+                        !isStale);
                     if (isLive) {
                       if (trk?.phase === 'TAXI' || trk?.phase === 'TAKEOFF_ROLL') {
                         const mph = Math.round((trk.currentSpeedKt || 0) * 1.15078);
@@ -2352,7 +2498,12 @@ export default function App() {
                     const trk = liveTrackByFlight[activeFlight.id] ?? null;
                     const isGps = !isPreview && trk?.syncKind === 'gps-live';
                     const isStale = Boolean(trk && isLiveTrackStale(trk) && trk.confirmedPoints.length > 0);
-                    const isLive = isGps || (!isPreview && trk?.syncKind === 'adsb-live' && !isStale);
+                    const isLive =
+                      isGps ||
+                      (!isPreview &&
+                        hasLiveDataProxyConfigured() &&
+                        trk?.syncKind === 'adsb-live' &&
+                        !isStale);
                     if (isLive) return 'live';
                     if (effectivelyOffline) return 'offline';
                     return 'wifi';
@@ -2379,7 +2530,11 @@ export default function App() {
                         );
                         setSelectedPoiId(match ? match.id : null);
                         if (match) {
-                          setFlightProgressPct(getLeadProgressForPoi(match.progressPct));
+                          setPlaybackProgressImmediate(
+                            getLeadProgressForPoi(match.progressPct),
+                            'snap',
+                            activeFlight.id
+                          );
                         }
                       }
                     }
@@ -2396,11 +2551,11 @@ export default function App() {
                   onOpenAddFlight={openSearch}
                   onOpenAgents={() => setShowAgentsModal(true)}
                   onSelectSampleRoute={(origin, dest) => {
-                    const sample = buildRouteGuideFlight({
+                    const sample = tryBuildRouteGuideFlight({
                       originQuery: origin,
                       destinationQuery: dest,
                     });
-                    handleAddFlight(sample);
+                    if (sample.ok) handleAddFlight(sample.flight);
                   }}
                   onSignInWithGoogle={async () => {
                     const tok = await handleConnectGmail();
@@ -2450,8 +2605,12 @@ export default function App() {
             setHasPannedAway(false);
             if (activeFlight) {
               const lt = liveTrackByFlight[activeFlight.id];
-              if (lt && (lt.syncKind === 'gps-live' || lt.syncKind === 'adsb-live')) {
-                setFlightProgressPct(lt.progressPct);
+              if (
+                lt &&
+                (lt.syncKind === 'gps-live' ||
+                  (hasLiveDataProxyConfigured() && lt.syncKind === 'adsb-live'))
+              ) {
+                setPlaybackProgressImmediate(lt.progressPct, 'snap', activeFlight.id);
               }
             }
             setWindowViewSide((prev) => prev ?? 'AUTO');
@@ -2477,7 +2636,7 @@ export default function App() {
             setWindowViewSide(null);
             setSelectedAirport(null);
             setSelectedExplorePoi(null);
-            setFlightProgressPct(getLeadProgressForPoi(poi.progressPct));
+            setPlaybackProgressImmediate(getLeadProgressForPoi(poi.progressPct), 'snap');
             setSelectedPoiId(poi.id);
           }}
           onSelectFlight={(f) => {
@@ -2555,7 +2714,7 @@ export default function App() {
         <AnimatePresence>
           {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (windowViewSide || selectedPoiId || hudTapVisible) && (() => {
             const hudAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
-            const coords = buildFlightTrackCoords(activeFlight);
+            const coords = activeFlightTrackCoords;
             let headingDeg = 0;
             if (coords.length >= 2) {
               const p0 = getPlanePosition(coords, flightProgressPct);
@@ -2758,7 +2917,11 @@ export default function App() {
             const trk = liveTrackByFlight[activeFlight.id] ?? null;
             const isGps = !isPreviewFlight && trk?.syncKind === 'gps-live';
             const isStale = Boolean(trk && isLiveTrackStale(trk) && trk.confirmedPoints.length > 0);
-            const isAdsbLive = !isPreviewFlight && trk?.syncKind === 'adsb-live' && !isStale;
+            const isAdsbLive =
+              !isPreviewFlight &&
+              hasLiveDataProxyConfigured() &&
+              trk?.syncKind === 'adsb-live' &&
+              !isStale;
             const isLive = isGps || isAdsbLive;
             const isOfflineState = effectivelyOffline && !isGps;
 
@@ -3036,12 +3199,12 @@ export default function App() {
                             key={r.label}
                             type="button"
                             onClick={() => {
-                              const built = buildRouteGuideFlight({
+                              const built = tryBuildRouteGuideFlight({
                                 originQuery: r.originIata,
                                 destinationQuery: r.destIata,
                               });
                               setSelectedExplorePoi(null);
-                              handleAddFlight(built);
+                              if (built.ok) handleAddFlight(built.flight);
                             }}
                             className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-[10.5px] font-semibold text-white whitespace-nowrap transition"
                           >
@@ -3154,13 +3317,13 @@ export default function App() {
                           key={destCode}
                           type="button"
                           onClick={() => {
-                            const built = buildRouteGuideFlight({
+                            const built = tryBuildRouteGuideFlight({
                               originQuery: iata,
                               destinationQuery: destCode,
                             });
                             setSelectedAirport(null);
                             setAirportMetar(null);
-                            handleAddFlight(built);
+                            if (built.ok) handleAddFlight(built.flight);
                           }}
                           className="py-1.5 px-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 text-[10.5px] font-semibold font-mono-tabular text-white flex items-center justify-center transition whitespace-nowrap cursor-pointer"
                         >
@@ -3201,13 +3364,17 @@ export default function App() {
               const nextId = stopIds[nextIdx];
               setSelectedPoiId(nextId);
               if (nextId === '__origin__') {
-                setFlightProgressPct(0);
+                setPlaybackProgressImmediate(0, 'snap', activeFlight.id);
               } else if (nextId === '__dest__') {
-                setFlightProgressPct(100);
+                setPlaybackProgressImmediate(100, 'snap', activeFlight.id);
               } else {
                 const targetPoi = activeFlight.pois.find((p) => p.id === nextId);
                 if (targetPoi) {
-                  setFlightProgressPct(getLeadProgressForPoi(targetPoi.progressPct));
+                  setPlaybackProgressImmediate(
+                    getLeadProgressForPoi(targetPoi.progressPct),
+                    'snap',
+                    activeFlight.id
+                  );
                 }
               }
             };
@@ -3402,11 +3569,11 @@ export default function App() {
                                 key={destCode}
                                 type="button"
                                 onClick={() => {
-                                  const built = buildRouteGuideFlight({
+                                  const built = tryBuildRouteGuideFlight({
                                     originQuery: airportStop.iata,
                                     destinationQuery: destCode,
                                   });
-                                  handleAddFlight(built);
+                                  if (built.ok) handleAddFlight(built.flight);
                                 }}
                                 className="py-1.5 px-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 text-[10.5px] font-semibold font-mono-tabular text-white flex items-center justify-center transition whitespace-nowrap cursor-pointer"
                               >
@@ -3548,11 +3715,11 @@ export default function App() {
           }}
           onSelectSampleRoute={(origin, dest) => {
             setShowOnboarding(false);
-            const sample = buildRouteGuideFlight({
+            const sample = tryBuildRouteGuideFlight({
               originQuery: origin,
               destinationQuery: dest,
             });
-            handleAddFlight(sample);
+            if (sample.ok) handleAddFlight(sample.flight);
           }}
           onSignInWithGoogle={async () => {
             const tok = await handleConnectGmail();

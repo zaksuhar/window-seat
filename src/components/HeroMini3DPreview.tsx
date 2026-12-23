@@ -379,8 +379,11 @@ const DarkEarthLandmarkCard: React.FC<{
             // ignore if terrain unsupported
           }
           syncPinPosition();
+          const reducedMotion =
+            typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
           const glide = () => {
-            if (cancelled || !mapRef.current) return;
+            if (cancelled || !mapRef.current || reducedMotion) return;
             if (userInteractingRef.current || performance.now() < resumeAutoAtRef.current) return;
             const curBearing = mapRef.current.getBearing();
             mapRef.current.easeTo({
@@ -392,8 +395,10 @@ const DarkEarthLandmarkCard: React.FC<{
             });
             dir *= -1;
           };
-          glide();
-          loopTimer = window.setInterval(glide, 9700);
+          if (!reducedMotion) {
+            glide();
+            loopTimer = window.setInterval(glide, 9700);
+          }
         });
       } catch {
         // graceful dark fallback if WebGL unavailable
@@ -564,9 +569,14 @@ const DarkEarthLandmarkCard: React.FC<{
 
       {/* Bottom Row: Landmark Title + Side Badge */}
       <div className="pointer-events-none absolute bottom-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2">
-        <span className="text-[14px] sm:text-[15px] font-bold text-white tracking-tight group-hover:text-[#38BDF8] transition">
-          {spec.title}
-        </span>
+        <div className="min-w-0">
+          <span className="block text-[14px] sm:text-[15px] font-bold text-white tracking-tight group-hover:text-[#38BDF8] transition truncate">
+            {spec.title}
+          </span>
+          <span className="block text-[9px] text-white/45 leading-none mt-0.5">
+            © Esri · © OpenFreeMap / © OSM{spec.isUrbanBuildings ? '' : ' · AWS Terrain'}
+          </span>
+        </div>
         <span
           className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold backdrop-blur-md shrink-0 ${
             spec.side === 'LEFT'

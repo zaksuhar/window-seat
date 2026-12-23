@@ -50,6 +50,7 @@ const AndroidLogo: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }
 interface LandingPageProps {
   onExploreMap: () => void;
   onSelectRoute: (origin: string, dest: string, focusLandmarkQuery?: string) => void;
+  onSearchFlightNumber?: (flightQuery: string) => void;
   onOpenAgents: () => void;
   initialSection?: 'overview' | 'routes' | 'compare' | 'agents';
 }
@@ -385,16 +386,19 @@ const AGENT_LINKS: Array<{ name: string; url: string; renderIcon: () => React.Re
 export const LandingPage: React.FC<LandingPageProps> = ({
   onExploreMap,
   onSelectRoute,
+  onSearchFlightNumber,
   initialSection,
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [installGuide, setInstallGuide] = useState<'ios' | 'android' | 'desktop' | null>(null);
   const { isInstallable, isInstalled, install } = usePWAInstall();
+  const [heroFlightNo, setHeroFlightNo] = useState('');
   const [heroFrom, setHeroFrom] = useState('');
   const [heroTo, setHeroTo] = useState('');
   const [showHeroFromAc, setShowHeroFromAc] = useState(false);
   const [showHeroToAc, setShowHeroToAc] = useState(false);
+  const [heroAcIdx, setHeroAcIdx] = useState(-1);
   const [heroError, setHeroError] = useState<string | null>(null);
   const [airportsRev, setAirportsRev] = useState<number>(() => getGlobalAirportCount());
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
@@ -472,10 +476,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const handleHeroRouteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const flightNoTrimmed = heroFlightNo.trim().toUpperCase();
+    const hasAirports = Boolean(heroFrom.trim() || heroTo.trim());
+
+    // Flight number first: open directly into flight lookup when entered without full airport pair
+    if (flightNoTrimmed && (!heroFrom.trim() || !heroTo.trim())) {
+      if (!/^[A-Z0-9]{2,3}\s*\d{1,4}$/.test(flightNoTrimmed)) {
+        setHeroError('Enter a flight number like AS 1067 or DL 650, or pick From and To airports.');
+        return;
+      }
+      setHeroError(null);
+      if (onSearchFlightNumber) {
+        onSearchFlightNumber(flightNoTrimmed);
+      } else {
+        onExploreMap();
+      }
+      return;
+    }
+
+    if (!hasAirports) {
+      setHeroError('Enter a flight number (like AS 1067) or choose From and To airports.');
+      return;
+    }
     const o = findAirport(heroFrom.trim());
     const d = findAirport(heroTo.trim());
     if (!o || !d) {
-      setHeroError('Enter valid airport codes or cities (e.g. JFK and YVR).');
+      setHeroError('Enter valid airport codes or cities (e.g. JFK and SEA).');
       return;
     }
     if (o.iata === d.iata) {
@@ -484,6 +510,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     }
     setHeroError(null);
     onSelectRoute(o.iata, d.iata);
+  };
+
+  const handleHeroAirportKeyDown = (
+    field: 'from' | 'to',
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    const list = field === 'from' ? heroFromSuggestions : heroToSuggestions;
+    const isOpen = field === 'from' ? showHeroFromAc : showHeroToAc;
+    if (!isOpen || list.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHeroAcIdx((prev) => (prev + 1) % list.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHeroAcIdx((prev) => (prev <= 0 ? list.length - 1 : prev - 1));
+    } else if (e.key === 'Enter' && heroAcIdx >= 0 && heroAcIdx < list.length) {
+      e.preventDefault();
+      const chosen = list[heroAcIdx];
+      if (field === 'from') {
+        setHeroFrom(`${chosen.iata} · ${chosen.city}`);
+        setShowHeroFromAc(false);
+      } else {
+        setHeroTo(`${chosen.iata} · ${chosen.city}`);
+        setShowHeroToAc(false);
+      }
+      setHeroAcIdx(-1);
+      setHeroError(null);
+    } else if (e.key === 'Escape') {
+      setShowHeroFromAc(false);
+      setShowHeroToAc(false);
+      setHeroAcIdx(-1);
+    }
   };
 
   const renderCell = (state: CellState, isPrimary = false) => {
@@ -651,8 +710,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <form
               onSubmit={handleHeroRouteSubmit}
-              className="w-full max-w-md rounded-2xl bg-[#0A0B0E] border border-white/[0.1] p-2 space-y-2 shadow-2xl"
+              className="w-full max-w-md rounded-2xl bg-[#0A0B0E] border border-white/[0.1] p-2.5 space-y-2 shadow-2xl"
             >
+              {/* Primary: Flight Number Field First */}
+              <div>
+                <input
+                  type="text"
+                  value={heroFlightNo}
+                  onChange={(e) => {
+                    setHeroFlightNo(e.target.value.toUpperCase());
+                    setHeroError(null);
+                  }}
+                  placeholder="Flight # (e.g. AS 1067, DL 650)"
+                  aria-label="Flight number"
+                  autoComplete="off"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#14161B] border border-white/[0.12] text-[16px] sm:text-[14px] font-mono-tabular text-white placeholder:font-sans placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/70"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 px-1">
+                <div className="flex-1 h-px bg-white/[0.08]" />
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-white/35">
+                  Or airports
+                </span>
+                <div className="flex-1 h-px bg-white/[0.08]" />
+              </div>
+
               <div className="relative grid grid-cols-2 gap-2">
                 {/* Side-by-Side From Input */}
                 <div>
@@ -662,17 +745,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     onFocus={() => {
                       setShowHeroFromAc(true);
                       setShowHeroToAc(false);
+                      setHeroAcIdx(-1);
                     }}
                     onBlur={() => window.setTimeout(() => setShowHeroFromAc(false), 140)}
+                    onKeyDown={(e) => handleHeroAirportKeyDown('from', e)}
                     onChange={(e) => {
                       setHeroFrom(e.target.value);
                       setShowHeroFromAc(true);
+                      setHeroAcIdx(-1);
                       setHeroError(null);
                     }}
-                    placeholder="↗ From (e.g. JFK)"
+                    placeholder="↗ From (JFK)"
                     aria-label="Departure airport or city"
                     autoComplete="off"
-                    className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[16px] sm:text-[13.5px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
                   />
                 </div>
 
@@ -684,30 +770,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     onFocus={() => {
                       setShowHeroToAc(true);
                       setShowHeroFromAc(false);
+                      setHeroAcIdx(-1);
                     }}
                     onBlur={() => window.setTimeout(() => setShowHeroToAc(false), 140)}
+                    onKeyDown={(e) => handleHeroAirportKeyDown('to', e)}
                     onChange={(e) => {
                       setHeroTo(e.target.value);
                       setShowHeroToAc(true);
+                      setHeroAcIdx(-1);
                       setHeroError(null);
                     }}
-                    placeholder="↘ To (e.g. SEA)"
+                    placeholder="↘ To (SEA)"
                     aria-label="Destination airport or city"
                     autoComplete="off"
-                    className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[16px] sm:text-[13.5px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
                   />
                 </div>
 
-                {/* Full-Width Clean Global Airport Dropdown (Zero narrow-column mobile wrapping) */}
+                {/* Full-Width Clean Global Airport Dropdown (Keyboard & Touch Accessible) */}
                 {((showHeroFromAc && heroFromSuggestions.length > 0) ||
                   (showHeroToAc && heroToSuggestions.length > 0)) && (
-                  <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 max-h-[256px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.94)] divide-y divide-white/[0.06] text-left">
-                    {(showHeroFromAc ? heroFromSuggestions : heroToSuggestions).map((a) => {
+                  <div
+                    role="listbox"
+                    className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 max-h-[256px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.94)] divide-y divide-white/[0.06] text-left"
+                  >
+                    {(showHeroFromAc ? heroFromSuggestions : heroToSuggestions).map((a, idx) => {
                       const cc = normalizeCountryCode(a.country);
+                      const isActive = idx === heroAcIdx;
                       return (
                         <button
                           key={a.iata}
                           type="button"
+                          role="option"
+                          aria-selected={isActive}
                           onMouseDown={(e) => {
                             e.preventDefault();
                             if (showHeroFromAc) {
@@ -717,9 +812,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               setHeroTo(`${a.iata} · ${a.city}`);
                               setShowHeroToAc(false);
                             }
+                            setHeroAcIdx(-1);
                             setHeroError(null);
                           }}
-                          className="w-full px-3.5 py-2.5 hover:bg-white/[0.08] flex items-center justify-between gap-3 transition cursor-pointer"
+                          className={`w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-3 transition cursor-pointer ${
+                            isActive ? 'bg-white/[0.14]' : 'hover:bg-white/[0.08]'
+                          }`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="text-[12.5px] font-bold text-white leading-tight whitespace-nowrap">
@@ -748,14 +846,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <button
                 type="submit"
-                className="w-full h-10 px-4 rounded-full bg-[#14161B] hover:bg-[#38BDF8]/[0.12] active:bg-[#38BDF8]/[0.18] active:scale-[0.98] border border-white/[0.14] hover:border-[#38BDF8] active:border-[#38BDF8] focus-visible:border-[#38BDF8] text-white hover:text-[#38BDF8] active:text-[#38BDF8] focus-visible:text-[#38BDF8] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="w-full min-h-[44px] px-4 rounded-full bg-[#14161B] hover:bg-[#38BDF8]/[0.12] active:bg-[#38BDF8]/[0.18] active:scale-[0.98] border border-white/[0.14] hover:border-[#38BDF8] active:border-[#38BDF8] focus-visible:border-[#38BDF8] text-white hover:text-[#38BDF8] active:text-[#38BDF8] focus-visible:text-[#38BDF8] text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
-                <span>Check Side</span>
+                <span>{heroFlightNo.trim() && (!heroFrom.trim() || !heroTo.trim()) ? `Look Up ${heroFlightNo.trim()}` : 'Check Side'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
 
               {heroError && (
-                <p className="text-[11px] text-[#FBBF24] text-left px-2 pt-0.5">{heroError}</p>
+                <p className="text-[11.5px] text-[#FBBF24] text-left px-2 pt-0.5">{heroError}</p>
               )}
             </form>
           </div>

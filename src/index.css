@@ -411,3 +411,21 @@
   animation: ws-snow-fall-card var(--snow-dur, 5.5s) linear var(--snow-delay, 0s) infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .ios-spring-dock,
+  .ios-spring-ctrl {
+    transition-duration: 0.01ms !important;
+  }
+
+  .ws-snowflake,
+  .ws-snowflake-card,
+  .ws-rating-flash,
+  .ws-peak-pop,
+  .ws-peak-ring,
+  .ws-sun-burst,
+  .animate-ping,
+  .animate-pulse {
+    animation: none !important;
+  }
+}
+
