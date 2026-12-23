@@ -119,6 +119,9 @@ const SearchFlightSheet = React.lazy(() =>
 const SeatPickerModal = React.lazy(() =>
   import('./components/SeatPickerModal').then((m) => ({ default: m.SeatPickerModal }))
 );
+const RealShareModal = React.lazy(() =>
+  import('./components/RealShareModal').then((m) => ({ default: m.RealShareModal }))
+);
 
 type NavTab = 'detail' | 'flights' | 'search' | 'settings';
 
@@ -177,10 +180,8 @@ export default function App() {
   const [activePreviewFlight, setActivePreviewFlight] = useState<FlightRecord | null>(null);
   const [passportHistory, setPassportHistory] = useState<PassportHistoryEntry[]>([]);
   const [viewedPastFlight, setViewedPastFlight] = useState<FlightRecord | null>(null);
-  const [activeTab, setActiveTab] = useState<NavTab>('flights');
-  const [activeFlightId, setActiveFlightId] = useState<string | null>(
-    () => pickUpcomingFlight(INITIAL_STARTER_FLIGHTS)?.id ?? null
-  );
+  const [activeTab, setActiveTab] = useState<NavTab>('search');
+  const [activeFlightId, setActiveFlightId] = useState<string | null>(null);
   const [selectedPoiId, setSelectedPoiId] = useState<string | null>(null);
 
   const [flightProgressPct, setFlightProgressPct] = useState<number>(0);
@@ -210,7 +211,13 @@ export default function App() {
   const [showLandingPage, setShowLandingPage] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('from') || params.get('to') || params.get('flight') || params.get('map') === '1') {
+    if (
+      params.get('from') ||
+      params.get('to') ||
+      params.get('route') ||
+      params.get('flight') ||
+      params.get('map') === '1'
+    ) {
       return false;
     }
     if (window.matchMedia?.('(display-mode: standalone)').matches) {
@@ -224,6 +231,10 @@ export default function App() {
     return true;
   });
   const [showAgentsModal, setShowAgentsModal] = useState<boolean>(false);
+  const [shareModalState, setShareModalState] = useState<{
+    flight: FlightRecord;
+    poi: ScenicPOI | null;
+  } | null>(null);
   const [hasPannedAway, setHasPannedAway] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
   const [focusPlaneTrigger, setFocusPlaneTrigger] = useState(0);
@@ -280,8 +291,6 @@ export default function App() {
   const hasHydratedSavedRef = useRef<boolean>(false);
   const zoomSpeedFactorRef = useRef<number>(1);
   const manualPoiLockUntilRef = useRef<number>(0);
-  const userManualCamRef = useRef<boolean>(false);
-  const [autoCamEnabled, setAutoCamEnabled] = useState<boolean>(true);
   const liveAutoStartedIdsRef = useRef<Set<string>>(new Set());
   const selectedPoiIdRef = useRef<string | null>(null);
   selectedPoiIdRef.current = selectedPoiId;
@@ -291,7 +300,6 @@ export default function App() {
   isAutoPoiPanRef.current = isAutoPoiPan;
   const autoTourVisitedRef = useRef<Set<string>>(new Set());
   const autoTourTimerRef = useRef<number | null>(null);
-  const takeoffHoldUntilRef = useRef<number>(0);
   const isManualPlayRef = useRef<boolean>(false);
   const windowViewSideRef = useRef<Camera3DMode>(windowViewSide);
   windowViewSideRef.current = windowViewSide;
@@ -323,37 +331,11 @@ export default function App() {
       const saved = await loadSavedFlights();
       hasHydratedSavedRef.current = true;
 
-      // Support shareable route links: ?from=LGA&to=MKE&time=10:30
-      const urlParams =
-        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-      const sharedFrom = urlParams?.get('from')?.trim();
-      const sharedTo = urlParams?.get('to')?.trim();
-      const sharedTime = urlParams?.get('time')?.trim() || undefined;
-      const sharedDate = urlParams?.get('date')?.trim() || undefined;
-
-      if (sharedFrom && sharedTo) {
-        const sharedFlight = buildRouteGuideFlight({
-          originQuery: sharedFrom,
-          destinationQuery: sharedTo,
-          departureDate: sharedDate,
-          departureTime: sharedTime,
-        });
-        setFlights((prev) =>
-          sortUpcomingFlights([sharedFlight, ...prev.filter((f) => f.id !== sharedFlight.id)])
-        );
-        setActiveFlightId(sharedFlight.id);
-        setActiveTab('detail');
-        setDockDetent('half');
-        setFlightProgressPct(0);
-        setIsSimulating(false);
-        return;
-      }
-
+      let loggedUpcoming: FlightRecord[] = [];
       if (saved && saved.length > 0) {
-        // Keep preset flights' POI coordinates, waypoints & unabbreviated airport names synced on load
-        const presetById = new Map(PRESET_FLIGHTS.map((p) => [p.id, p]));
+        const presetMap = new Map(PRESET_FLIGHTS.map((p) => [p.id, p]));
         const syncedSaved = saved.map((f) => {
-          const fresh = presetById.get(f.id);
+          const fresh = presetMap.get(f.id);
           if (fresh) {
             return {
               ...f,
@@ -374,18 +356,74 @@ export default function App() {
           const updated = await archiveFlightsToPassport(passed);
           setPassportHistory(updated);
         }
-        // Never persist unlogged route previews locally — only keep logged/booked flights!
-        const loggedUpcoming = upcoming.filter((f) => !f.isRoutePreview);
+        loggedUpcoming = upcoming.filter((f) => !f.isRoutePreview);
         setFlights(loggedUpcoming);
-        if (!userInteractedRef.current) {
-          const next = pickUpcomingFlight(loggedUpcoming);
-          setActiveFlightId(next?.id ?? null);
-          if (next) {
-            setFlightProgressPct(next.status === 'In Flight' ? 56 : 0);
-            setIsSimulating(false);
-          } else if (loggedUpcoming.length === 0) {
-            setActiveTab('flights');
+      } else {
+        setFlights([]);
+      }
+
+      // 1. Deep-Link Route Hydration (?from=JFK&to=SEA&seat=14F&poi=Empire or ?route=JFK-SEA)
+      const urlParams =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const routePair = urlParams?.get('route')?.trim().split(/[-_]/);
+      const sharedFrom = urlParams?.get('from')?.trim() || routePair?.[0]?.trim();
+      const sharedTo = urlParams?.get('to')?.trim() || routePair?.[1]?.trim();
+      const sharedTime = urlParams?.get('time')?.trim() || undefined;
+      const sharedDate = urlParams?.get('date')?.trim() || undefined;
+      const sharedPoiQuery = urlParams?.get('poi')?.trim().toLowerCase() || '';
+
+      if (sharedFrom && sharedTo) {
+        const sharedFlight = buildRouteGuideFlight({
+          originQuery: sharedFrom,
+          destinationQuery: sharedTo,
+          departureDate: sharedDate,
+          departureTime: sharedTime,
+        });
+        setShowLandingPage(false);
+        setActivePreviewFlight(sharedFlight);
+        setActiveTab('detail');
+        setDockDetent('half');
+        setIsSimulating(false);
+        if (sharedPoiQuery) {
+          const matched = sharedFlight.pois.find((p) =>
+            p.name.toLowerCase().includes(sharedPoiQuery)
+          );
+          if (matched) {
+            setSelectedPoiId(matched.id);
+            setFlightProgressPct(getLeadProgressForPoi(matched.progressPct));
+          } else {
+            setFlightProgressPct(0);
           }
+        } else {
+          setFlightProgressPct(0);
+        }
+        return;
+      }
+
+      // 2. Smart Returning-Flyer Loading State:
+      // If the user has an active or upcoming logged flight within 24 hours, open straight into their
+      // flight pill on the 3D globe; otherwise open on the globe centered on their region with Search ready!
+      if (!userInteractedRef.current) {
+        const nowMs = Date.now();
+        const flightWithin24h =
+          loggedUpcoming.find((f) => f.status === 'In Flight') ??
+          loggedUpcoming.find((f) => {
+            const depMs = new Date(f.departureTimeISO).getTime();
+            return Number.isFinite(depMs) && depMs >= nowMs - 6 * 3600_000 && depMs <= nowMs + 24 * 3600_000;
+          }) ??
+          null;
+
+        if (flightWithin24h) {
+          setShowLandingPage(false);
+          setActiveFlightId(flightWithin24h.id);
+          setFlightProgressPct(flightWithin24h.status === 'In Flight' ? 56 : 0);
+          setIsSimulating(false);
+          setActiveTab('detail');
+          setDockDetent('pill');
+        } else {
+          setActiveFlightId(null);
+          setActiveTab('search');
+          setDockDetent(window.matchMedia('(min-width: 1024px)').matches ? 'full' : 'half');
         }
       }
     })();
@@ -481,8 +519,7 @@ export default function App() {
   const activeFlight =
     activePreviewFlight ??
     viewedPastFlight ??
-    flights.find((f) => f.id === activeFlightId) ??
-    pickUpcomingFlight(flights);
+    (activeFlightId ? flights.find((f) => f.id === activeFlightId) ?? null : null);
   activeFlightRef.current = activeFlight;
 
   const allMapFlights = useMemo(() => {
@@ -624,11 +661,9 @@ export default function App() {
         setIsSimulating(true);
         setFollowPlane(true);
         if (shouldForceLock) {
-          userManualCamRef.current = false;
-          setAutoCamEnabled(true);
           const cam: Camera3DMode = flightSnapshot.seat?.confirmedBeforeTakeoff
             ? flightSnapshot.seat.side
-            : 'CHASE';
+            : 'AUTO';
           setWindowViewSide(cam);
           if (!isWideScreen) setDockDetent('pill');
         }
@@ -1119,30 +1154,113 @@ export default function App() {
     triggeredPoisRef.current.clear();
   };
 
-  // Smooth Flighty-Style Playback Tracker: keeps Play in one continuous, buttery 3D Chase from
-  // departure airport to arrival runway without ever hijacking the camera! Google Earth 3D landmark
-  // pans open cleanly ONLY when the user taps a landmark card, pin, or timeline stop.
+  // Smooth 4-Mode Playback Tracker: keeps Play locked onto the moving aircraft in 3D without ever
+  // hijacking the camera with conflicting airport/landmark flyTo jumps!
   useEffect(() => {
     if (!isSimulating || !activeFlight || activeTab !== 'detail') {
       if (isAutoPoiPan) setIsAutoPoiPan(false);
       return;
     }
     if (Date.now() < manualPoiLockUntilRef.current) return;
-    if (Date.now() < takeoffHoldUntilRef.current) {
-      return;
-    }
     if (selectedPoiId === '__origin__' && flightProgressPct >= 1.2) {
       setSelectedPoiId(null);
     }
-    if (flightProgressPct >= 98.5) {
-      if (isAutoPoiPan) setIsAutoPoiPan(false);
-      if (selectedPoiId !== '__dest__') {
-        setSelectedExplorePoi(null);
-        setSelectedAirport(null);
-        setSelectedPoiId('__dest__');
-      }
-    }
   }, [isSimulating, isAutoPoiPan, flightProgressPct, activeFlight, activeTab, selectedPoiId]);
+
+  // Zero-Dead-End Sheet & Modal Choreography: Escape key & browser/swipe Back close overlays cleanly
+  const hasOverlayOpen = Boolean(
+    shareModalState ||
+      seatPickerFlightId ||
+      showAgentsModal ||
+      showOnboarding ||
+      expandedPhoto ||
+      showConnectivityCard ||
+      selectedExplorePoi ||
+      selectedAirport ||
+      selectedPoiId ||
+      (!isWideScreen && dockDetent === 'full')
+  );
+  const backGuardPushedRef = useRef(false);
+
+  const dismissTopOverlay = useRef<() => boolean>(() => false);
+  dismissTopOverlay.current = () => {
+    if (shareModalState) {
+      setShareModalState(null);
+      return true;
+    }
+    if (seatPickerFlightId) {
+      setSeatPickerFlightId(null);
+      return true;
+    }
+    if (showAgentsModal) {
+      setShowAgentsModal(false);
+      return true;
+    }
+    if (showOnboarding) {
+      setShowOnboarding(false);
+      return true;
+    }
+    if (expandedPhoto) {
+      setExpandedPhoto(null);
+      return true;
+    }
+    if (showConnectivityCard) {
+      setShowConnectivityCard(false);
+      return true;
+    }
+    if (selectedExplorePoi || selectedAirport || selectedPoiId) {
+      setSelectedExplorePoi(null);
+      setSelectedAirport(null);
+      setSelectedPoiId(null);
+      return true;
+    }
+    if (!isWideScreen && dockDetent === 'full') {
+      setDockDetent('half');
+      return true;
+    }
+    if (activeTab === 'settings') {
+      setActiveTab(prevTabBeforeSettingsRef.current);
+      return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (dismissTopOverlay.current()) {
+          e.preventDefault();
+        }
+      }
+    };
+    const onPopState = () => {
+      if (backGuardPushedRef.current) {
+        backGuardPushedRef.current = false;
+        dismissTopOverlay.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (hasOverlayOpen && !backGuardPushedRef.current) {
+      try {
+        window.history.pushState({ wsOverlay: 1 }, '');
+        backGuardPushedRef.current = true;
+      } catch {
+        // ignore restricted history environments
+      }
+    } else if (!hasOverlayOpen) {
+      backGuardPushedRef.current = false;
+    }
+  }, [hasOverlayOpen]);
 
   // Real App Zero-Latency Prefetch: idle-warm lazy Search/Settings/Seat chunks + top 3 POI thumbnails
   useEffect(() => {
@@ -1190,29 +1308,21 @@ export default function App() {
     // Clean top-level state updates (never nested inside setIsSimulating updater!)
     isManualPlayRef.current = true;
     manualPoiLockUntilRef.current = 0;
-    userManualCamRef.current = false;
-    setAutoCamEnabled(true);
     setIsAutoPoiPan(false);
     setHasPannedAway(false);
     setSelectedAirport(null);
     setSelectedExplorePoi(null);
+    setSelectedPoiId(null);
 
-    const startPct = flightProgressPct >= 99 ? 0 : flightProgressPct;
     if (flightProgressPct >= 99) {
       setFlightProgressPct(0);
       triggeredPoisRef.current.clear();
       autoTourVisitedRef.current.clear();
-    }
-    if (startPct <= 1.5) {
+    } else if (flightProgressPct <= 1.5) {
       autoTourVisitedRef.current.clear();
       setFlightProgressPct(0);
-      takeoffHoldUntilRef.current = Date.now() + 1800;
-      setSelectedPoiId('__origin__');
-    } else {
-      takeoffHoldUntilRef.current = 0;
-      setSelectedPoiId(null);
     }
-    setWindowViewSide('CHASE');
+    setWindowViewSide((prev) => prev ?? 'AUTO');
     setFollowPlane(true);
     setIsSimulating(true);
     if (!isWideScreen) {
@@ -1229,10 +1339,9 @@ export default function App() {
       window.clearTimeout(autoTourTimerRef.current);
       autoTourTimerRef.current = null;
     }
-    setSelectedPoiId('__origin__');
+    setSelectedPoiId(null);
     setFlightProgressPct(0);
-    takeoffHoldUntilRef.current = Date.now() + 2600;
-    setWindowViewSide('CHASE');
+    setWindowViewSide((prev) => prev ?? 'AUTO');
     setIsSimulating(true);
     setFollowPlane(true);
     if (activeFlight) {
@@ -1755,8 +1864,6 @@ export default function App() {
   const handleRecenterOnPlane = () => {
     if (!activeFlight) return;
     manualPoiLockUntilRef.current = 0;
-    userManualCamRef.current = false;
-    setAutoCamEnabled(true);
     setIsAutoPoiPan(false);
     if (autoTourTimerRef.current) {
       window.clearTimeout(autoTourTimerRef.current);
@@ -1774,7 +1881,7 @@ export default function App() {
       setFlightProgressPct(lt.progressPct);
     }
     setFollowPlane(true);
-    setWindowViewSide((prev) => prev ?? 'CHASE');
+    setWindowViewSide((prev) => prev ?? 'AUTO');
     setFocusPlaneTrigger((n) => n + 1);
   };
 
@@ -2104,11 +2211,9 @@ export default function App() {
                   }}
                   onToggleSimulate={handleToggleSimulate}
                   onRestartFlight={handleRestartFlight}
-                  onStartFromProgress={(pct, stopId) => {
+                  onStartFromProgress={(pct) => {
                     isManualPlayRef.current = true;
                     manualPoiLockUntilRef.current = 0;
-                    userManualCamRef.current = false;
-                    setAutoCamEnabled(true);
                     setIsAutoPoiPan(false);
                     if (autoTourTimerRef.current) {
                       window.clearTimeout(autoTourTimerRef.current);
@@ -2117,16 +2222,13 @@ export default function App() {
                     if (pct <= 1) {
                       triggeredPoisRef.current.clear();
                       autoTourVisitedRef.current.clear();
-                      takeoffHoldUntilRef.current = Date.now() + 2600;
-                    } else {
-                      takeoffHoldUntilRef.current = 0;
                     }
                     setHasPannedAway(false);
                     setSelectedAirport(null);
                     setSelectedExplorePoi(null);
-                    setSelectedPoiId(stopId ?? null);
+                    setSelectedPoiId(null);
                     setFlightProgressPct(pct);
-                    setWindowViewSide('CHASE');
+                    setWindowViewSide((prev) => prev ?? 'AUTO');
                     setFollowPlane(true);
                     setIsSimulating(true);
                     if (!isWideScreen) {
@@ -2152,6 +2254,9 @@ export default function App() {
                   onOpenSeatPicker={() => setSeatPickerFlightId(activeFlight.id)}
                   onReverseRoute={handleReverseRoute}
                   onCopyRouteLink={handleCopyRouteLink}
+                  onOpenShare={(poi) =>
+                    setShareModalState({ flight: activeFlight, poi: poi ?? null })
+                  }
                   onDownloadOfflinePack={() => handleDownloadFlightOffline(activeFlight.id)}
                   onTriggerPoiAlert={(poi) => triggerPoiAlert(activeFlight, poi, 0)}
                   onAddAnotherFlight={openSearch}
@@ -2209,8 +2314,7 @@ export default function App() {
                     setSelectedPoiId(null);
                     setSelectedExplorePoi(null);
                     setSelectedAirport(null);
-                    userManualCamRef.current = Boolean(side);
-                    setAutoCamEnabled(!side);
+                    setHasPannedAway(false);
                     setWindowViewSide(side);
                     setFollowPlane(Boolean(side));
                     if (side && !isWideScreen && dockDetent !== 'pill') {
@@ -2294,8 +2398,6 @@ export default function App() {
               setActiveTab('detail');
             }
             manualPoiLockUntilRef.current = 0;
-            userManualCamRef.current = false;
-            setAutoCamEnabled(true);
             setSelectedPoiId(null);
             setHasPannedAway(false);
             if (activeFlight) {
@@ -2304,6 +2406,7 @@ export default function App() {
                 setFlightProgressPct(lt.progressPct);
               }
             }
+            setWindowViewSide((prev) => prev ?? 'AUTO');
             setFollowPlane(true);
             setIsSimulating(true);
           }}
@@ -2423,11 +2526,26 @@ export default function App() {
                 ? 'LEFT'
                 : selectedPoi?.side === 'RIGHT'
                 ? 'RIGHT'
-                : 'CHASE');
+                : 'AUTO');
+            const autoGlancePoi =
+              activeLookMode === 'AUTO'
+                ? activeFlight.pois.find(
+                    (p) =>
+                      flightProgressPct >= p.progressPct - 2.8 &&
+                      flightProgressPct <= p.progressPct + 1.8 &&
+                      (p.side === 'LEFT' || p.side === 'RIGHT')
+                  ) ?? null
+                : null;
+            const resolvedDir: 'CHASE' | 'LEFT' | 'RIGHT' =
+              activeLookMode === 'LEFT' || activeLookMode === 'RIGHT'
+                ? activeLookMode
+                : autoGlancePoi && (autoGlancePoi.side === 'LEFT' || autoGlancePoi.side === 'RIGHT')
+                ? autoGlancePoi.side
+                : 'CHASE';
             const lookHeading =
-              activeLookMode === 'LEFT'
+              resolvedDir === 'LEFT'
                 ? (headingDeg - 90 + 360) % 360
-                : activeLookMode === 'RIGHT'
+                : resolvedDir === 'RIGHT'
                 ? (headingDeg + 90) % 360
                 : headingDeg;
             const cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][
@@ -2451,27 +2569,20 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const isCurrentlyAuto = autoCamEnabled && activeLookMode === 'CHASE';
-                      const nextMode: 'AUTO' | 'CHASE' | 'RIGHT' | 'LEFT' = isCurrentlyAuto
-                        ? 'CHASE'
-                        : activeLookMode === 'CHASE'
-                        ? 'RIGHT'
-                        : activeLookMode === 'RIGHT'
-                        ? 'LEFT'
-                        : 'AUTO';
+                      const cycle: Array<Exclude<Camera3DMode, null>> = [
+                        'AUTO',
+                        'CHASE',
+                        'RIGHT',
+                        'LEFT',
+                      ];
+                      const curIdx = cycle.indexOf(activeLookMode);
+                      const nextMode = cycle[(curIdx + 1) % cycle.length];
                       setSelectedPoiId(null);
                       setSelectedExplorePoi(null);
                       setSelectedAirport(null);
+                      setHasPannedAway(false);
                       setIsAutoPoiPan(false);
-                      if (nextMode === 'AUTO') {
-                        userManualCamRef.current = false;
-                        setAutoCamEnabled(true);
-                        setWindowViewSide('CHASE');
-                      } else {
-                        userManualCamRef.current = true;
-                        setAutoCamEnabled(false);
-                        setWindowViewSide(nextMode);
-                      }
+                      setWindowViewSide(nextMode);
                       setFollowPlane(true);
                     }}
                     title="Tap eye to switch between Auto, Chase, Right & Left"
@@ -2479,15 +2590,13 @@ export default function App() {
                   >
                     <Eye
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        autoCamEnabled && activeLookMode === 'CHASE'
-                          ? 'text-[#34D399]'
-                          : 'text-white/95'
+                        activeLookMode === 'AUTO' ? 'text-[#34D399]' : 'text-white/95'
                       }`}
                     />
                     <span className="text-[10.5px] font-semibold text-white/90 uppercase tracking-wider">
-                      {autoCamEnabled && activeLookMode === 'CHASE'
-                        ? isAutoPoiPan
-                          ? 'Auto · 3D'
+                      {activeLookMode === 'AUTO'
+                        ? autoGlancePoi
+                          ? `Auto · ${autoGlancePoi.side === 'LEFT' ? 'Left' : 'Right'}`
                           : 'Auto'
                         : activeLookMode === 'CHASE'
                         ? 'Chase'
@@ -3170,29 +3279,15 @@ export default function App() {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-                            const url = new URL(window.location.href);
-                            url.searchParams.set('from', activeFlight.origin.iata);
-                            url.searchParams.set('to', activeFlight.destination.iata);
-                            navigator
-                              .share({
-                                title: selectedPoi
-                                  ? `${selectedPoi.name} · ${activeFlight.origin.iata} → ${activeFlight.destination.iata}`
-                                  : `${activeFlight.origin.iata} → ${activeFlight.destination.iata} · Window Seat`,
-                                text: selectedPoi
-                                  ? `Spotted ${selectedPoi.name} from the ${selectedPoi.side === 'BOTH' ? 'window' : `${selectedPoi.side.toLowerCase()} window`} on Window Seat!`
-                                  : `Check the best window side and 3D sights for ${activeFlight.origin.iata} → ${activeFlight.destination.iata} on Window Seat.`,
-                                url: url.toString(),
-                              })
-                              .catch(() => handleCopyRouteLink());
-                          } else {
-                            handleCopyRouteLink();
-                          }
-                        }}
-                        aria-label="Share flight route with friends"
-                        title="Share route with friends"
-                        className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
+                        onClick={() =>
+                          setShareModalState({
+                            flight: activeFlight,
+                            poi: selectedPoi ?? null,
+                          })
+                        }
+                        aria-label="Share scenic sight card"
+                        title="Share screenshot card"
+                        className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition cursor-pointer"
                       >
                         <Share2 className="w-3.5 h-3.5" />
                       </button>
@@ -3352,6 +3447,17 @@ export default function App() {
           </Suspense>
         )}
       </AnimatePresence>
+
+      {/* Real App (@realapp)-Style Screenshot Share Sheet */}
+      {shareModalState && (
+        <Suspense fallback={null}>
+          <RealShareModal
+            flight={shareModalState.flight}
+            spotlightPoi={shareModalState.poi}
+            onClose={() => setShareModalState(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Window Seat for Agents Modal */}
       {showAgentsModal && (

@@ -1191,6 +1191,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               focusPlaneNonce={focusPlaneNonce}
               zoomRequest={zoomRequest}
               isSideBySide={isSideBySide}
+              isMobilePill={!isSideBySide && mobileDockDetent === 'pill'}
               onUserPanMap={handleUserPanMap}
               onSelectPoi={onSelectPoi}
               onSelectFlight={onSelectFlight}

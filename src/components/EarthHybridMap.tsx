@@ -48,7 +48,7 @@ try {
   // ignore in non-browser contexts
 }
 
-export type Camera3DMode = 'LEFT' | 'RIGHT' | 'CHASE' | null;
+export type Camera3DMode = 'AUTO' | 'CHASE' | 'RIGHT' | 'LEFT' | null;
 
 export interface ExploreMapPoi {
   id: string;
@@ -74,6 +74,7 @@ export interface EarthHybridMapProps {
   focusPlaneNonce: number;
   zoomRequest: { delta: number; nonce: number } | null;
   isSideBySide?: boolean;
+  isMobilePill?: boolean;
   onUserPanMap: () => void;
   onSelectPoi: (poi: ScenicPOI) => void;
   onSelectFlight: (flight: FlightRecord) => void;
@@ -991,6 +992,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   focusPlaneNonce,
   zoomRequest,
   isSideBySide = false,
+  isMobilePill = false,
   onUserPanMap,
   onSelectPoi,
   onSelectFlight,
@@ -1084,6 +1086,24 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   isSimulatingRef.current = isSimulating;
   const isAutoPoiPanRef = useRef(isAutoPoiPan);
   isAutoPoiPanRef.current = isAutoPoiPan;
+  const selectedPoiIdRef = useRef(selectedPoiId);
+  selectedPoiIdRef.current = selectedPoiId;
+  const isSideBySideRef = useRef(isSideBySide);
+  isSideBySideRef.current = isSideBySide;
+  const isMobilePillRef = useRef(isMobilePill);
+  isMobilePillRef.current = isMobilePill;
+  const camDamperRafRef = useRef<number | null>(null);
+  const camLiveRef = useRef<{
+    flightId: string;
+    planeLon: number;
+    planeLat: number;
+    offsetLon: number;
+    offsetLat: number;
+    zoom: number;
+    pitch: number;
+    bearing: number;
+    lastTs: number;
+  } | null>(null);
   const tracksByIdRef = useRef(tracksById);
   tracksByIdRef.current = tracksById;
 
@@ -1110,58 +1130,29 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return cosC > Math.cos(maxDeg * DEG);
     };
 
-    // Project [lon, lat] strictly at sea level (zero DEM terrain elevation sampling) so high-altitude
-    // cruise flight paths soar RAZOR-STRAIGHT & SILKY-SMOOTH above mountains instead of bumping over peaks!
+    // Project [lon, lat] onto MapLibre's true 3D terrain mesh via map.project([lon, lat]) so the flight
+    // ribbon & aircraft NEVER drop underground below mountain elevations or drift off-camera.
     const projectCruisePoint = (
       map: MapLibreMap,
       lon: number,
-      lat: number,
-      curZoom: number,
-      pitchDeg: number
+      lat: number
     ): { x: number; y: number } => {
-      if (terrainActiveRef.current && pitchDeg > 5) {
-        try {
-          const tr = (
-            map as unknown as {
-              transform?: { locationPoint?: (lngLat: { lng: number; lat: number }) => { x: number; y: number } };
-            }
-          ).transform;
-          if (tr && typeof tr.locationPoint === 'function') {
-            const flatPt = tr.locationPoint({ lng: lon, lat });
-            if (Number.isFinite(flatPt.x) && Number.isFinite(flatPt.y)) {
-              return flatPt;
-            }
-          }
-        } catch {
-          // fallback below
-        }
-      }
-      const pt = map.project([lon, lat]);
-      if (
-        terrainActiveRef.current &&
-        pitchDeg > 6 &&
-        curZoom >= 6 &&
-        Number.isFinite(pt.y)
-      ) {
-        try {
-          const queryEl = (
-            map as unknown as {
-              queryTerrainElevation?: (ll: [number, number]) => number | null;
-            }
-          ).queryTerrainElevation;
-          const groundM = queryEl ? Math.max(0, queryEl.call(map, [lon, lat]) ?? 0) : 0;
-          if (groundM > 5) {
-            const exag = Math.max(1, terrainExagRef.current || 1.6);
-            const metersPerPx =
-              (156543.03392 * Math.max(0.15, Math.cos(lat * DEG))) / Math.pow(2, curZoom);
-            const terrainLiftPx = (groundM * exag * Math.sin(pitchDeg * DEG)) / Math.max(0.4, metersPerPx);
-            return { x: pt.x, y: pt.y + Math.min(280, terrainLiftPx) };
-          }
-        } catch {
-          // ignore
-        }
-      }
-      return pt;
+      return map.project([lon, lat]);
+    };
+
+    const isFrontHemisphere = (
+      lon: number,
+      lat: number,
+      centerLon: number,
+      centerLat: number
+    ): boolean => {
+      const phi1 = centerLat * DEG;
+      const phi2 = lat * DEG;
+      const dLam = (lon - centerLon) * DEG;
+      const cosC =
+        Math.sin(phi1) * Math.sin(phi2) +
+        Math.cos(phi1) * Math.cos(phi2) * Math.cos(dLam);
+      return cosC > Math.cos(74 * DEG);
     };
 
     const projectToD = (
@@ -1191,7 +1182,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           continue;
         }
         const pt = smoothCruise
-          ? projectCruisePoint(map, lon, lat, curZoom, pitchDeg)
+          ? projectCruisePoint(map, lon, lat)
           : map.project([lon, lat]);
         if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
           if (currentSeg.length >= 2) segments.push(currentSeg);
@@ -1433,58 +1424,123 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         ? curLive!.estimatedBridgePoints
         : [];
 
-      // Elevated 3D Altitude Ribbon + Ground Shadow:
-      // Soar high & cleanly above every mountain range proportional to real altitude & 3D camera pitch.
+      // Elevated 3D Stratospheric Altitude Ribbon + Ground Shadow:
+      // Built atop MapLibre's true 3D terrain mesh (map.project) with generous stratospheric clearance,
+      // peak-to-peak valley bridging, and 36-pass Gaussian smoothing so cruise lines soar ruler-straight
+      // HIGH above 14,000+ ft mountain ranges while pinning 0.0px onto origin & destination runways.
       const pitchDeg = map.getPitch();
       const zoom = map.getZoom();
       const maxLiftPx =
-        modeRef.current === '3d' && pitchDeg > 8
-          ? Math.sin(pitchDeg * DEG) * Math.min(78, Math.max(18, (zoom - 2) * 5.8))
+        modeRef.current === '3d' && pitchDeg > 6
+          ? Math.sin(pitchDeg * DEG) * Math.min(134, Math.max(48, (zoom - 1.5) * 14.2))
           : 0;
 
       const liftAtPct = (routePct: number): number => {
         if (maxLiftPx <= 0.5) return 0;
         const altFt = estimateFlightAltitude(curActive, routePct).altitudeFt;
         const cruise = Math.max(10000, curActive.cruiseAltitudeFt || 35000);
-        return Math.min(1, altFt / cruise) * maxLiftPx;
+        const ratio = Math.max(0, Math.min(1, (altFt - 400) / Math.max(1000, cruise - 400)));
+        return ratio * maxLiftPx;
       };
 
       const totalSteps = Math.max(1, activeCoords.length - 1);
       const containerEl = map.getContainer();
-      const maxJumpPx = Math.max(containerEl.clientWidth, containerEl.clientHeight, 600) * 1.6;
+      const maxSpan = Math.max(containerEl.clientWidth, containerEl.clientHeight, 700);
+      const maxJumpPx = maxSpan * 1.65;
+      const frustumClampPx = maxSpan * 3.4;
 
-      // Project the ENTIRE active route once into screen space, remove 3D DEM terrain spikes with
-      // 24-pass endpoint-pinned Gaussian smoothing, and derive flownD, aheadD, and the exact plane
-      // position + heading directly from this single silky-smooth curve (0.0px drift, zero mountain bumps!).
-      const rawElevated: Array<[number, number] | null> = activeCoords.map(([lon, lat], i) => {
-        if (is3DGlobe && !isPointVisibleOnGlobe(lon, lat, mapCenter.lng, mapCenter.lat, zoom)) {
+      const rawTerrain: Array<[number, number] | null> = activeCoords.map(([lon, lat]) => {
+        if (is3DGlobe && !isFrontHemisphere(lon, lat, mapCenter.lng, mapCenter.lat)) {
           return null;
         }
-        const pt = projectCruisePoint(map, lon, lat, zoom, pitchDeg);
-        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
+        const pt = projectCruisePoint(map, lon, lat);
+        if (
+          !Number.isFinite(pt.x) ||
+          !Number.isFinite(pt.y) ||
+          Math.abs(pt.x) > frustumClampPx ||
+          Math.abs(pt.y) > frustumClampPx
+        ) {
+          return null;
+        }
+        return [pt.x, pt.y];
+      });
+
+      const rawElevated: Array<[number, number] | null> = rawTerrain.map((pt, i) => {
+        if (!pt) return null;
         const routePct = (i / totalSteps) * 100;
-        return [pt.x, pt.y - liftAtPct(routePct)];
+        return [pt[0], pt[1] - liftAtPct(routePct)];
       });
 
       const smoothedElevated: Array<[number, number] | null> = [...rawElevated];
-      if (terrainActiveRef.current && rawElevated.length >= 5) {
+      if (modeRef.current === '3d' && pitchDeg > 6 && rawElevated.length >= 5) {
         let segStart = -1;
         const smoothSegment = (s: number, e: number) => {
           const len = e - s + 1;
           if (len < 5) return;
           let pts: Array<[number, number]> = [];
-          for (let k = s; k <= e; k++) pts.push(smoothedElevated[k]!);
-          for (let pass = 0; pass < 24; pass++) {
-            const next: Array<[number, number]> = [pts[0]];
-            for (let k = 1; k < len - 1; k++) {
-              next.push([
-                pts[k - 1][0] * 0.25 + pts[k][0] * 0.5 + pts[k + 1][0] * 0.25,
-                pts[k - 1][1] * 0.25 + pts[k][1] * 0.5 + pts[k + 1][1] * 0.25,
-              ]);
+          for (let k = s; k <= e; k++) pts.push([smoothedElevated[k]![0], smoothedElevated[k]![1]]);
+
+          // Step 1: 3-round symmetric upper-envelope valley-bridging (r = 1..14) so deep gorges between
+          // mountain ridges NEVER pull the cruise ribbon downward into bumps!
+          const maxR = Math.min(14, Math.floor((len - 1) / 2));
+          for (let round = 0; round < 3; round++) {
+            for (let r = 1; r <= maxR; r++) {
+              const next = pts.map((p) => [p[0], p[1]] as [number, number]);
+              for (let idx = r; idx < len - r; idx++) {
+                const globalK = s + idx;
+                const pctK = (globalK / totalSteps) * 100;
+                const envWeight = Math.min(1, pctK / 10, (100 - pctK) / 10);
+                if (envWeight <= 0) continue;
+                const chordY = 0.5 * (pts[idx - r][1] + pts[idx + r][1]);
+                if (next[idx][1] > chordY) {
+                  next[idx][1] -= (next[idx][1] - chordY) * envWeight;
+                }
+              }
+              pts = next;
             }
-            next.push(pts[len - 1]);
-            pts = next;
           }
+
+          // Step 2: 36-pass Gaussian spline (strictly pinned at true airport runway endpoints s===0 & e===totalSteps)
+          const pinStart = s === 0;
+          const pinEnd = e === totalSteps;
+          const runGaussian = (passes: number) => {
+            for (let pass = 0; pass < passes; pass++) {
+              const next: Array<[number, number]> = new Array(len);
+              next[0] = pinStart
+                ? pts[0]
+                : [pts[0][0] * 0.75 + pts[1][0] * 0.25, pts[0][1] * 0.75 + pts[1][1] * 0.25];
+              for (let idx = 1; idx < len - 1; idx++) {
+                next[idx] = [
+                  pts[idx - 1][0] * 0.25 + pts[idx][0] * 0.5 + pts[idx + 1][0] * 0.25,
+                  pts[idx - 1][1] * 0.25 + pts[idx][1] * 0.5 + pts[idx + 1][1] * 0.25,
+                ];
+              }
+              next[len - 1] = pinEnd
+                ? pts[len - 1]
+                : [
+                    pts[len - 1][0] * 0.75 + pts[len - 2][0] * 0.25,
+                    pts[len - 1][1] * 0.75 + pts[len - 2][1] * 0.25,
+                  ];
+              pts = next;
+            }
+          };
+          runGaussian(36);
+
+          // Step 3: Hard summit clearance floor (never droop closer than 88% of lift above any tall volcano/peak)
+          // followed by 10 finishing passes so the stratospheric arc stays C2 glass-smooth!
+          for (let idx = 1; idx < len - 1; idx++) {
+            const globalK = s + idx;
+            const terr = rawTerrain[globalK];
+            if (!terr) continue;
+            const pctK = (globalK / totalSteps) * 100;
+            const minClearPx = liftAtPct(pctK) * 0.88;
+            const ceilingY = terr[1] - minClearPx;
+            if (pts[idx][1] > ceilingY) {
+              pts[idx][1] = ceilingY;
+            }
+          }
+          runGaussian(10);
+
           for (let k = s; k <= e; k++) smoothedElevated[k] = pts[k - s];
         };
         for (let i = 0; i < rawElevated.length; i++) {
@@ -1547,7 +1603,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const smoothNextPx = sampleSmoothedAt(tangentNextIdx);
 
       const planeOnFront =
-        !is3DGlobe || isPointVisibleOnGlobe(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat, zoom);
+        !is3DGlobe || isFrontHemisphere(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat);
       if (planeWrapperRef.current) {
         if (!planeOnFront || !smoothPlanePx) {
           planeWrapperRef.current.style.display = 'none';
@@ -1566,7 +1622,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
 
       // Ground shadow path directly on terrain + vertical altitude drop tether at aircraft position
-      const groundShadowD = maxLiftPx > 2 ? projectToD(map, activeCoords, is3DGlobe) : '';
+      const groundShadowD = maxLiftPx > 2 ? screenPtsToD(rawTerrain) : '';
       svgGroundShadowRef.current?.setAttribute('d', groundShadowD);
 
       if (svgPlaneDropRef.current && svgPlaneShadowDotRef.current) {
@@ -1855,6 +1911,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           cancelAnimationFrame(orbitRafRef.current);
           orbitRafRef.current = null;
         }
+        if (camDamperRafRef.current !== null) {
+          cancelAnimationFrame(camDamperRafRef.current);
+          camDamperRafRef.current = null;
+        }
+        camLiveRef.current = null;
         isProgrammaticMoveRef.current = false;
         onUserPanRef.current();
       }
@@ -2136,6 +2197,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         cancelAnimationFrame(svgRafRef.current);
         svgRafRef.current = null;
       }
+      if (camDamperRafRef.current !== null) {
+        cancelAnimationFrame(camDamperRafRef.current);
+        camDamperRafRef.current = null;
+      }
+      camLiveRef.current = null;
       setMapReady(false);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       map.off('style.load', handleLoad);
@@ -3019,8 +3085,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const use3D = modeRef.current === '3d' && !terrainUnavailableRef.current;
 
     if (selectedPoiId === '__origin__' || selectedPoiId === '__dest__') {
-      // When Chase playback is actively following the plane on takeoff, let the Chase camera drive smoothly without tug-of-war!
-      if (selectedPoiId === '__origin__' && windowViewSideRef.current === 'CHASE') {
+      // When 3D Follow Camera (Auto/Chase/Left/Right) is actively flying, let it drive smoothly without tug-of-war!
+      if (Boolean(windowViewSideRef.current)) {
         return;
       }
       const apt = selectedPoiId === '__origin__' ? curFlight.origin : curFlight.destination;
@@ -3338,154 +3404,314 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     };
   }, [mapReady, styleRevision, mode, satelliteEnabled, qualityMode, windowViewSide, activeFlight, selectedPoiId, tracksById, isSideBySide]);
 
-  const prevWindowModeRef = useRef<Camera3DMode>(null);
-  const prevWindowPoiRef = useRef<string | null>(null);
-  const camTransitionUntilRef = useRef<number>(0);
-
-  // Clean 3-Mode 3D Camera Suite: Chase (Follow) · Left Window · Right Window
-  // Follows the moving aircraft during active Start/Play, yielding gracefully during Auto-Tour Google Earth 3D POI pans!
+  // Keep mobile viewport padding synced with collapsed pill (88px) vs half-sheet (34% height)
   useEffect(() => {
     const map = mapRef.current;
+    const container = containerRef.current;
+    if (!map || !mapReady || !container) return;
+    if (isSideBySide) {
+      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    } else {
+      const h = container.clientHeight || 700;
+      map.setPadding({
+        top: isMobilePill ? 56 : 24,
+        bottom: isMobilePill ? 88 : Math.round(h * 0.34),
+        left: 0,
+        right: 0,
+      });
+    }
+  }, [mapReady, isSideBySide, isMobilePill]);
+
+  // Frame-Locked 4-Mode 3D Camera Engine: AUTO (Smart Director) · CHASE · RIGHT Window · LEFT Window
+  // Locks 1:1 onto the moving aircraft's translation (0.0px lag!) while exponentially damping relative
+  // offset, zoom, pitch, and bearing so the airplane icon NEVER leaves the viewport over oceans or 14,000ft peaks!
+  const wakeCameraDamperRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const DEG = Math.PI / 180;
+
+    const computeTargetPose = () => {
+      const map = mapRef.current;
+      const curFlight = activeFlightRef.current;
+      const viewMode = windowViewSideRef.current;
+      const curPoiId = selectedPoiIdRef.current;
+      const isMidRoutePoiPan =
+        (!isSimulatingRef.current || isAutoPoiPanRef.current) &&
+        Boolean(curPoiId && curPoiId !== '__origin__' && curPoiId !== '__dest__');
+      if (!map || !curFlight || !viewMode || isMidRoutePoiPan) {
+        return null;
+      }
+      const coords = tracksByIdRef.current[curFlight.id] ?? [];
+      if (coords.length < 2) return null;
+
+      const pct = progressRef.current;
+      const { pos, nextPos } = getPlanePosition(coords, pct);
+
+      // Corridor-consistent heading near airport runway hooks (< 4% or > 96%) so Left/Right never invert
+      const rawHeading = computeBearingDeg(pos, nextPos);
+      let heading = rawHeading;
+      if (pct < 4 || pct > 96) {
+        const refPct = pct < 4 ? 6 : 94;
+        const refPos = getPlanePosition(coords, refPct);
+        const corridorHeading = computeBearingDeg(refPos.pos, refPos.nextPos);
+        if (Math.abs(shortestAngleDiff(rawHeading, corridorHeading)) > 40) {
+          heading = corridorHeading;
+        }
+      }
+
+      // Resolve effective look direction & nearby scenic landmark
+      let effMode: 'CHASE' | 'LEFT' | 'RIGHT' = 'CHASE';
+      let focusPoi: ScenicPOI | null = null;
+
+      if (viewMode === 'LEFT' || viewMode === 'RIGHT') {
+        effMode = viewMode;
+        focusPoi =
+          curFlight.pois.find(
+            (p) => Math.abs(p.progressPct - pct) <= 9 && p.side === viewMode
+          ) ?? null;
+      } else if (viewMode === 'AUTO') {
+        // Smart Scenic Director: cruises in Chase, smoothly banking out Left or Right window as landmarks pass
+        let bestDist = Infinity;
+        for (const p of curFlight.pois) {
+          const d = pct - p.progressPct;
+          if (d >= -2.8 && d <= 1.8 && Math.abs(d) < bestDist) {
+            bestDist = Math.abs(d);
+            focusPoi = p;
+          }
+        }
+        if (focusPoi && (focusPoi.side === 'LEFT' || focusPoi.side === 'RIGHT')) {
+          effMode = focusPoi.side;
+        } else {
+          effMode = 'CHASE';
+        }
+      } else {
+        effMode = 'CHASE';
+      }
+
+      const sideBearing =
+        effMode === 'LEFT'
+          ? (heading - 90 + 360) % 360
+          : (heading + 90) % 360;
+
+      let targetBearing = effMode === 'CHASE' ? heading : sideBearing;
+      if (effMode !== 'CHASE' && focusPoi) {
+        const poiBrng = computeBearingDeg(pos, [focusPoi.lon, focusPoi.lat]);
+        const delta = shortestAngleDiff(sideBearing, poiBrng);
+        const clampedDelta = Math.max(-16, Math.min(16, delta));
+        targetBearing = (sideBearing + clampedDelta + 360) % 360;
+      }
+
+      const isTakeoffRoll = pct < 2.2;
+      const isFinalLanding = pct > 93.5;
+      const isTerminalPhase = pct < 15 || pct > 85;
+      const use3DCam = modeRef.current === '3d' && !terrainUnavailableRef.current;
+
+      const targetPitch = !use3DCam
+        ? 0
+        : effMode === 'CHASE'
+        ? isTakeoffRoll || isFinalLanding
+          ? 56
+          : focusPoi
+          ? 57
+          : 53
+        : 60;
+
+      const targetZoom =
+        effMode === 'CHASE'
+          ? isFinalLanding
+            ? 11.5
+            : isTakeoffRoll
+            ? 11.3
+            : isTerminalPhase
+            ? 9.8
+            : focusPoi
+            ? 9.5
+            : 8.7
+          : isTerminalPhase
+          ? 10.3
+          : focusPoi
+          ? 9.8
+          : 9.5;
+
+      // Pixel-calibrated viewport offset: compensates for 3D stratospheric lift so the airplane icon
+      // ALWAYS sits at ~49%-54% vertical viewport height (100% on screen in Chase, Left, Right & Auto!)
+      const rawH = viewportSizeRef.current.h || 800;
+      const padH = isSideBySideRef.current
+        ? 0
+        : isMobilePillRef.current
+        ? 144
+        : Math.round(rawH * 0.36);
+      const usableH = Math.max(260, rawH - padH);
+
+      const maxLiftPx =
+        use3DCam && targetPitch > 6
+          ? Math.sin(targetPitch * DEG) * Math.min(134, Math.max(48, (targetZoom - 1.5) * 14.2))
+          : 0;
+      const altFt = estimateFlightAltitude(curFlight, pct).altitudeFt;
+      const cruiseFt = Math.max(10000, curFlight.cruiseAltitudeFt || 35000);
+      const altRatio = Math.max(0, Math.min(1, (altFt - 400) / Math.max(1000, cruiseFt - 400)));
+      const planeLiftPx = altRatio * maxLiftPx;
+
+      const cosLat = Math.max(0.25, Math.cos(pos[1] * DEG));
+      const mercPxPerGcDeg = (512 * Math.pow(2, targetZoom)) / (360 * cosLat);
+      const vertPxPerGcDeg = mercPxPerGcDeg * Math.max(0.45, Math.cos(targetPitch * DEG));
+      const desiredDownPx =
+        planeLiftPx * 0.72 + usableH * (effMode === 'CHASE' ? 0.025 : 0.055);
+      const forwardGcDeg = desiredDownPx / Math.max(24, vertPxPerGcDeg);
+
+      const rad = targetBearing * DEG;
+      const offsetLat = Math.cos(rad) * forwardGcDeg;
+      const offsetLon = (Math.sin(rad) * forwardGcDeg) / cosLat;
+
+      return {
+        flightId: curFlight.id,
+        planeLon: pos[0],
+        planeLat: pos[1],
+        offsetLon,
+        offsetLat,
+        zoom: targetZoom,
+        pitch: targetPitch,
+        bearing: targetBearing,
+        use3DCam,
+      };
+    };
+
+    const tickDamper = (now: number) => {
+      const map = mapRef.current;
+      const target = computeTargetPose();
+      if (!map || !target) {
+        camDamperRafRef.current = null;
+        camLiveRef.current = null;
+        return;
+      }
+
+      if (orbitRafRef.current !== null) {
+        cancelAnimationFrame(orbitRafRef.current);
+        orbitRafRef.current = null;
+      }
+
+      if (target.use3DCam && !terrainActiveRef.current) {
+        try {
+          map.setTerrain({
+            source: 'terrain-dem',
+            exaggeration: isSideBySideRef.current ? 2.2 : 1.9,
+          });
+          terrainActiveRef.current = true;
+        } catch {
+          // ignore
+        }
+      }
+
+      let st = camLiveRef.current;
+      if (!st || st.flightId !== target.flightId) {
+        const curCenter = map.getCenter();
+        let initOffLon = shortestAngleDiff(target.planeLon, curCenter.lng);
+        let initOffLat = curCenter.lat - target.planeLat;
+        const initHyp = Math.hypot(initOffLon, initOffLat);
+        if (initHyp > 2.4) {
+          const scale = 2.4 / initHyp;
+          initOffLon *= scale;
+          initOffLat *= scale;
+        }
+        st = {
+          flightId: target.flightId,
+          planeLon: target.planeLon,
+          planeLat: target.planeLat,
+          offsetLon: initOffLon,
+          offsetLat: initOffLat,
+          zoom: map.getZoom(),
+          pitch: map.getPitch(),
+          bearing: map.getBearing(),
+          lastTs: now,
+        };
+        camLiveRef.current = st;
+      }
+
+      const dt = Math.min(0.064, Math.max(0.004, (now - st.lastTs) / 1000));
+      st.lastTs = now;
+
+      // Lock 1:1 onto moving aircraft coordinates so plane NEVER lags behind or drifts off-screen!
+      st.planeLon = target.planeLon;
+      st.planeLat = target.planeLat;
+
+      const alpha = 1 - Math.exp(-dt * 5.8);
+      const alphaZoom = 1 - Math.exp(-dt * 4.8);
+      st.offsetLon += (target.offsetLon - st.offsetLon) * alpha;
+      st.offsetLat += (target.offsetLat - st.offsetLat) * alpha;
+      st.zoom += (target.zoom - st.zoom) * alphaZoom;
+      st.pitch += (target.pitch - st.pitch) * alpha;
+      st.bearing =
+        (st.bearing + shortestAngleDiff(st.bearing, target.bearing) * alpha + 360) % 360;
+
+      const nextLon = st.planeLon + st.offsetLon;
+      const nextLat = Math.max(-85, Math.min(85, st.planeLat + st.offsetLat));
+
+      isProgrammaticMoveRef.current = true;
+      map.jumpTo({
+        center: [nextLon, nextLat],
+        zoom: st.zoom,
+        pitch: st.pitch,
+        bearing: st.bearing,
+      });
+      redrawSvgRoutes();
+
+      const converged =
+        Math.abs(st.zoom - target.zoom) < 0.006 &&
+        Math.abs(st.pitch - target.pitch) < 0.08 &&
+        Math.abs(shortestAngleDiff(st.bearing, target.bearing)) < 0.1 &&
+        Math.hypot(st.offsetLon - target.offsetLon, st.offsetLat - target.offsetLat) < 0.0003;
+
+      if (isSimulatingRef.current || !converged) {
+        camDamperRafRef.current = requestAnimationFrame(tickDamper);
+      } else {
+        camDamperRafRef.current = null;
+      }
+    };
+
+    wakeCameraDamperRef.current = () => {
+      if (camDamperRafRef.current === null) {
+        if (camLiveRef.current) {
+          camLiveRef.current.lastTs = performance.now();
+        }
+        camDamperRafRef.current = requestAnimationFrame(tickDamper);
+      }
+    };
+
+    return () => {
+      wakeCameraDamperRef.current = null;
+      if (camDamperRafRef.current !== null) {
+        cancelAnimationFrame(camDamperRafRef.current);
+        camDamperRafRef.current = null;
+      }
+    };
+  }, [redrawSvgRoutes]);
+
+  useEffect(() => {
     const isMidRoutePoiPan =
       (!isSimulating || isAutoPoiPan) &&
       Boolean(selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__');
-    if (!map || !mapReady || !activeFlight || !windowViewSide || isMidRoutePoiPan) {
-      // Reset prevWindowModeRef when yielding to a 3D POI pan so returning to Chase smoothly easeTo glides back!
-      if (!windowViewSide || isMidRoutePoiPan) {
-        prevWindowModeRef.current = null;
+    if (!mapReady || !activeFlight || !windowViewSide || isMidRoutePoiPan) {
+      if (camDamperRafRef.current !== null) {
+        cancelAnimationFrame(camDamperRafRef.current);
+        camDamperRafRef.current = null;
       }
+      camLiveRef.current = null;
       return;
     }
-    // Cancel any leftover landmark orbit so Eye mode switches respond immediately
-    if (orbitRafRef.current !== null) {
-      cancelAnimationFrame(orbitRafRef.current);
-      orbitRafRef.current = null;
-    }
-    if (modeRef.current === '3d' && !terrainUnavailableRef.current && !terrainActiveRef.current) {
-      try {
-        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.2 : 1.9 });
-        terrainActiveRef.current = true;
-      } catch {
-        // ignore
-      }
-    }
-    const coords = tracksById[activeFlight.id] ?? [];
-    if (coords.length < 2) return;
-    const { pos, nextPos } = getPlanePosition(coords, flightProgressPct);
-    // Use corridor-consistent heading near runway endpoints (pct < 4% or > 96%) so a curved runway hook
-    // NEVER flips Left Window <-> Right Window 180° relative to the flight corridor!
-    const rawHeading = computeBearingDeg(pos, nextPos);
-    let heading = rawHeading;
-    if (flightProgressPct < 4 || flightProgressPct > 96) {
-      const refPct = flightProgressPct < 4 ? 6 : 94;
-      const refPos = getPlanePosition(coords, refPct);
-      const corridorHeading = computeBearingDeg(refPos.pos, refPos.nextPos);
-      if (Math.abs(shortestAngleDiff(rawHeading, corridorHeading)) > 40) {
-        heading = corridorHeading;
-      }
-    }
-
-    const offsetPoint = (distDeg: number, bearingDeg: number): [number, number] => {
-      const r = (bearingDeg * Math.PI) / 180;
-      const dLat = Math.cos(r) * distDeg;
-      const dLon = (Math.sin(r) * distDeg) / Math.max(0.25, Math.cos((pos[1] * Math.PI) / 180));
-      return [pos[0] + dLon, pos[1] + dLat];
-    };
-
-    // When looking out Left or Right window, strictly lock onto THAT side's viewing angle
-    // (never let a 'BOTH' centerline POI hijack Left/Right into looking forward or backward!).
-    const sidePoi =
-      windowViewSide === 'LEFT' || windowViewSide === 'RIGHT'
-        ? activeFlight.pois.find(
-            (p) => p.id === selectedPoiId && p.side === windowViewSide
-          ) ??
-          activeFlight.pois.find(
-            (p) =>
-              Math.abs(p.progressPct - flightProgressPct) <= 14 &&
-              p.side === windowViewSide
-          ) ??
-          null
-        : null;
-
-    const sideBearing =
-      windowViewSide === 'LEFT'
-        ? (heading - 90 + 360) % 360
-        : (heading + 90) % 360;
-
-    let lookBearing = windowViewSide === 'CHASE' ? heading : sideBearing;
-    if (windowViewSide !== 'CHASE' && sidePoi) {
-      const poiBrng = computeBearingDeg(pos, [sidePoi.lon, sidePoi.lat]);
-      const delta = shortestAngleDiff(sideBearing, poiBrng);
-      const clampedDelta = Math.max(-22, Math.min(22, delta));
-      lookBearing = (sideBearing + clampedDelta + 360) % 360;
-    }
-
-    const isTakeoffRoll = flightProgressPct < 2.2;
-    const isFinalLanding = flightProgressPct > 93.5;
-    const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
-    const rawSideTarget: [number, number] = sidePoi
-      ? [sidePoi.lon, sidePoi.lat]
-      : offsetPoint(0.085, sideBearing);
-    const blendedWindowCenter: [number, number] = [
-      pos[0] + (rawSideTarget[0] - pos[0]) * 0.32,
-      pos[1] + (rawSideTarget[1] - pos[1]) * 0.32,
-    ];
-
-    const targetCenter: [number, number] =
-      windowViewSide === 'CHASE'
-        ? offsetPoint(isTakeoffRoll || isFinalLanding ? 0.004 : 0.012, heading)
-        : blendedWindowCenter;
-
-    const use3DCam = modeRef.current === '3d' && !terrainUnavailableRef.current;
-    const targetPitch = use3DCam
-      ? windowViewSide === 'CHASE'
-        ? isTakeoffRoll || isFinalLanding
-          ? 56
-          : 52
-        : 62
-      : 0;
-    const targetZoom =
-      windowViewSide === 'CHASE'
-        ? isFinalLanding
-          ? 11.6
-          : isTakeoffRoll
-          ? 11.4
-          : isTerminalPhase
-          ? 9.8
-          : 8.4
-        : sidePoi
-        ? 10.6
-        : 9.8;
-
-    const modeOrPoiChanged =
-      prevWindowModeRef.current !== windowViewSide ||
-      prevWindowPoiRef.current !== (sidePoi?.id ?? null);
-    prevWindowModeRef.current = windowViewSide;
-    prevWindowPoiRef.current = sidePoi?.id ?? null;
-
-    isProgrammaticMoveRef.current = true;
-    if (modeOrPoiChanged) {
-      camTransitionUntilRef.current = performance.now() + 1200;
-      map.stop();
-      map.easeTo({
-        center: targetCenter,
-        zoom: targetZoom,
-        pitch: targetPitch,
-        bearing: lookBearing,
-        duration: 1150,
-        easing: (t) => 0.5 - 0.5 * Math.cos(t * Math.PI),
-        essential: true,
-      });
-    } else if (performance.now() >= camTransitionUntilRef.current) {
-      map.jumpTo({
-        center: targetCenter,
-        zoom: targetZoom,
-        pitch: targetPitch,
-        bearing: lookBearing,
-      });
-      redrawSvgRoutes();
-    }
-  }, [mapReady, activeFlight, tracksById, windowViewSide, flightProgressPct, selectedPoiId, isSimulating, isAutoPoiPan, isSideBySide, redrawSvgRoutes]);
+    wakeCameraDamperRef.current?.();
+  }, [
+    mapReady,
+    activeFlight,
+    tracksById,
+    windowViewSide,
+    flightProgressPct,
+    selectedPoiId,
+    isSimulating,
+    isAutoPoiPan,
+    mode,
+    isSideBySide,
+    isMobilePill,
+  ]);
 
   // Continuous smooth 60fps follow during playback (skipped whenever 3D Camera Suite owns the camera!)
   useEffect(() => {

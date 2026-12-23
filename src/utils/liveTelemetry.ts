@@ -127,9 +127,26 @@ export async function fetchLiveFlightTelemetry(
     const settled = await Promise.all(ADSB_PROVIDERS.map((p) => queryOne(callsign, p)));
     const valid = settled.filter((s): s is LiveTelemetrySnapshot => s !== null);
     if (valid.length > 0) {
-      // Prefer airborne observations with valid track/speed when multiple feeds respond
-      valid.sort((a, b) => Number(b.isAirborne) - Number(a.isAirborne) || b.altitudeFt - a.altitudeFt);
-      return valid[0];
+      // Multi-provider geographic consensus: when 3+ feeds respond, discard any rogue outlier >2.5 deg (~150 nm) from median
+      let pool = valid;
+      if (valid.length >= 3) {
+        const sortedLats = [...valid].map((v) => v.lat).sort((a, b) => a - b);
+        const sortedLons = [...valid].map((v) => v.lon).sort((a, b) => a - b);
+        const medLat = sortedLats[Math.floor(sortedLats.length / 2)];
+        const medLon = sortedLons[Math.floor(sortedLons.length / 2)];
+        const consensus = valid.filter(
+          (v) => Math.hypot(v.lat - medLat, v.lon - medLon) <= 2.5
+        );
+        if (consensus.length > 0) pool = consensus;
+      }
+      // Prefer airborne observations with valid groundspeed & altitude when multiple feeds respond
+      pool.sort(
+        (a, b) =>
+          Number(b.isAirborne) - Number(a.isAirborne) ||
+          Number(b.groundSpeedMph > 30) - Number(a.groundSpeedMph > 30) ||
+          b.altitudeFt - a.altitudeFt
+      );
+      return pool[0];
     }
   }
   return null;

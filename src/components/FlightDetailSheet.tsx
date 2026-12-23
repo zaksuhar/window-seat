@@ -99,6 +99,7 @@ interface FlightDetailSheetProps {
   onOpenSeatPicker: () => void;
   onReverseRoute: () => void;
   onCopyRouteLink: () => void;
+  onOpenShare?: (poi?: ScenicPOI) => void;
   onDownloadOfflinePack: () => void;
   onTriggerPoiAlert: (poi: ScenicPOI) => void;
   onAddAnotherFlight: () => void;
@@ -249,6 +250,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onOpenSeatPicker,
   onReverseRoute: _onReverseRoute,
   onCopyRouteLink,
+  onOpenShare,
   onDownloadOfflinePack: _onDownloadOfflinePack,
   onTriggerPoiAlert: _onTriggerPoiAlert,
   onAddAnotherFlight,
@@ -431,31 +433,52 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
         }}
         className="relative h-full px-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none overflow-hidden"
       >
-        {/* Bottom live flight progress bar inside the mobile pill with color-coded POI dots */}
+        {/* Interactive bottom live flight scrubber inside the mobile pill with POI dots + glowing white thumb */}
         <div
-          aria-hidden="true"
-          className="absolute bottom-[5px] left-5 right-5 h-[3px] rounded-full bg-white/[0.14]"
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-0 left-4 right-4 h-[18px] flex items-center z-20 touch-none"
         >
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[#FF9F0A] via-[#FBBF24] to-[#34D399] transition-all duration-150"
-            style={{ width: `${Math.max(2, Math.min(100, flightProgressPct))}%` }}
+            aria-hidden="true"
+            className="relative w-full h-[3.5px] rounded-full bg-white/[0.16]"
+          >
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#30D158] via-[#38BDF8] to-[#30D158]"
+              style={{ width: `${Math.max(0, Math.min(100, flightProgressPct))}%` }}
+            />
+            {flight.pois.map((poi) => {
+              const dotCls =
+                poi.side === 'LEFT'
+                  ? 'bg-[#38BDF8]'
+                  : poi.side === 'RIGHT'
+                  ? 'bg-[#FF9F0A]'
+                  : 'bg-[#30D158]';
+              const clamped = Math.max(3, Math.min(97, poi.progressPct));
+              return (
+                <span
+                  key={poi.id}
+                  style={{ left: `${clamped}%` }}
+                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[5.5px] h-[5.5px] rounded-full ring-[1.5px] ring-[#0E1623] ${dotCls}`}
+                />
+              );
+            })}
+            <span
+              style={{ left: `${Math.max(1.5, Math.min(98.5, flightProgressPct))}%` }}
+              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.95)] ring-[1.5px] ring-black/75 transition-[left] duration-75"
+            />
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step="any"
+            value={flightProgressPct}
+            onChange={(e) => onChangeProgress(Number(e.target.value))}
+            aria-label="Scrub flight progress"
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-30 touch-none"
           />
-          {flight.pois.map((poi) => {
-            const dotCls =
-              poi.side === 'LEFT'
-                ? 'bg-[#38BDF8]'
-                : poi.side === 'RIGHT'
-                ? 'bg-[#FF9F0A]'
-                : 'bg-[#30D158]';
-            const clamped = Math.max(3, Math.min(97, poi.progressPct));
-            return (
-              <span
-                key={poi.id}
-                style={{ left: `${clamped}%` }}
-                className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[5.5px] h-[5.5px] rounded-full ring-[1.5px] ring-[#0E1623] ${dotCls}`}
-              />
-            );
-          })}
         </div>
 
         <div className="flex items-center gap-2.5 min-w-0">
@@ -596,10 +619,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onCopyRouteLink}
-                aria-label="Share route link"
-                title="Copy shareable route link"
-                className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.17] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition shrink-0"
+                onClick={() => (onOpenShare ? onOpenShare() : onCopyRouteLink())}
+                aria-label="Share flight card"
+                title="Share flight card"
+                className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.17] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition shrink-0 cursor-pointer"
               >
                 <Share2 className="w-4 h-4 -ml-0.5" />
               </button>
@@ -913,33 +936,41 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </button>
               )}
 
-            {/* Single Clean 3-Mode Camera Toggle: Chase · Right · Left */}
+            {/* Unified 4-Mode 3D Camera Toggle: Auto · Chase · Right · Left */}
             {onToggleWindowView && (
               <button
                 type="button"
                 onClick={() => {
-                  const cycle: Array<Camera3DMode> = ['CHASE', 'RIGHT', 'LEFT', null];
+                  const cycle: Array<Exclude<Camera3DMode, null>> = [
+                    'AUTO',
+                    'CHASE',
+                    'RIGHT',
+                    'LEFT',
+                  ];
                   if (!windowViewSide) {
-                    const initial: Camera3DMode =
+                    const initial: Exclude<Camera3DMode, null> =
                       poiFilter === 'LEFT'
                         ? 'LEFT'
                         : poiFilter === 'RIGHT'
                         ? 'RIGHT'
-                        : 'CHASE';
+                        : 'AUTO';
                     onToggleWindowView(initial);
                   } else {
-                    const nextIdx = (cycle.indexOf(windowViewSide) + 1) % cycle.length;
-                    onToggleWindowView(cycle[nextIdx]);
+                    const idx = cycle.indexOf(windowViewSide);
+                    const nextMode = cycle[(idx + 1) % cycle.length];
+                    onToggleWindowView(nextMode);
                   }
                 }}
-                aria-label="Cycle 3D camera views (Chase, Right, Left)"
+                aria-label="Cycle 3D camera views (Auto, Chase, Right, Left)"
                 title={
                   windowViewSide
-                    ? `Camera: ${windowViewSide} (tap to switch)`
-                    : '3D Camera View (Chase · Right · Left)'
+                    ? `Camera: ${windowViewSide} (tap to cycle Auto · Chase · Right · Left)`
+                    : '3D Camera View (Auto · Chase · Right · Left)'
                 }
-                className={`w-9 h-9 rounded-full flex items-center justify-center transition shrink-0 active:scale-95 ${
-                  windowViewSide
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition shrink-0 active:scale-95 cursor-pointer ${
+                  windowViewSide === 'AUTO'
+                    ? 'bg-[#34D399]/20 text-[#34D399] ring-1 ring-[#34D399]/40'
+                    : windowViewSide
                     ? 'bg-white/24 text-white ring-1 ring-white/25'
                     : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/85'
                 }`}
@@ -1547,6 +1578,20 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
+                      {onOpenShare && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenShare(poi);
+                          }}
+                          aria-label={`Share ${poi.name}`}
+                          title={`Share ${poi.name} card`}
+                          className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.15] flex items-center justify-center text-white/65 hover:text-white transition cursor-pointer"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
