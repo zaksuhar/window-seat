@@ -94,6 +94,7 @@ interface FlightDetailSheetProps {
   onChangeProgress: (pct: number) => void;
   onToggleSimulate: () => void;
   onRestartFlight: () => void;
+  onStartFromProgress?: (pct: number, stopId?: '__origin__' | '__dest__') => void;
   onToggleFollowPlane: () => void;
   onSelectPoi: (poi: ScenicPOI) => void;
   onExpandPhoto: (photo: ExpandedPhotoState) => void;
@@ -244,6 +245,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onChangeProgress,
   onToggleSimulate,
   onRestartFlight,
+  onStartFromProgress,
   onSelectPoi,
   onExpandPhoto,
   onOpenSeatPicker,
@@ -1619,45 +1621,63 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </div>
               ) : null;
 
-              if (!timelineCompact) {
-                return (
-                  <>
-                    {livePlaneEl}
-                    {renderedItems}
-                  </>
-                );
-              }
+              const takeoffAnchor = (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onStartFromProgress) {
+                      onStartFromProgress(0, '__origin__');
+                    } else {
+                      onRestartFlight();
+                    }
+                  }}
+                  title={`Start flight from ${flight.origin.iata} takeoff`}
+                  className="relative w-full rounded-full px-3 py-1.5 bg-white/[0.06] hover:bg-white/[0.11] active:scale-[0.99] border border-white/[0.1] flex items-center justify-between text-[11px] transition cursor-pointer"
+                >
+                  <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white ring-4 ring-[#161619]" />
+                  <span className="font-semibold text-white flex items-center gap-1.5">
+                    <Plane className="w-3 h-3 text-white" />
+                    Takeoff · {flight.origin.iata}
+                  </span>
+                  <span className="font-mono-tabular text-white/75">
+                    {flight.departureLocalLabel}
+                    {originTzTag ? ` ${originTzTag}` : ''}
+                  </span>
+                </button>
+              );
+
+              const landingAnchor = (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onStartFromProgress) {
+                      onStartFromProgress(94, '__dest__');
+                    } else {
+                      onChangeProgress(94);
+                      if (!isSimulating) onToggleSimulate();
+                    }
+                  }}
+                  title={`Start final approach into ${flight.destination.iata}`}
+                  className="relative w-full rounded-full px-3 py-1.5 bg-white/[0.06] hover:bg-white/[0.11] active:scale-[0.99] border border-white/[0.1] flex items-center justify-between text-[11px] transition cursor-pointer"
+                >
+                  <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white ring-4 ring-[#161619]" />
+                  <span className="font-semibold text-white flex items-center gap-1.5">
+                    <Plane className="w-3 h-3 text-white rotate-90" />
+                    Landing · {flight.destination.iata}
+                  </span>
+                  <span className="font-mono-tabular text-white/75">
+                    {flight.arrivalLocalLabel}
+                    {destTzTag ? ` ${destTzTag}` : ''}
+                  </span>
+                </button>
+              );
 
               return (
                 <>
                   {livePlaneEl}
-                  {/* Compact Forecast Takeoff Anchor */}
-                  <div className="relative rounded-full px-3 py-1.5 bg-white/[0.06] border border-white/[0.09] flex items-center justify-between text-[11px]">
-                    <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white/80 ring-4 ring-[#161619]" />
-                    <span className="font-semibold text-white/85 flex items-center gap-1.5">
-                      <Plane className="w-3 h-3 text-white/70" />
-                      Takeoff · {flight.origin.iata}
-                    </span>
-                    <span className="font-mono-tabular text-white/60">
-                      {flight.departureLocalLabel}
-                      {originTzTag ? ` ${originTzTag}` : ''}
-                    </span>
-                  </div>
-
+                  {takeoffAnchor}
                   {renderedItems}
-
-                  {/* Compact Forecast Landing Anchor */}
-                  <div className="relative rounded-full px-3 py-1.5 bg-white/[0.06] border border-white/[0.09] flex items-center justify-between text-[11px]">
-                    <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#30D158] ring-4 ring-[#161619]" />
-                    <span className="font-semibold text-white/85 flex items-center gap-1.5">
-                      <Plane className="w-3 h-3 text-[#30D158] rotate-45" />
-                      Landing · {flight.destination.iata}
-                    </span>
-                    <span className="font-mono-tabular text-white/60">
-                      {flight.arrivalLocalLabel}
-                      {destTzTag ? ` ${destTzTag}` : ''}
-                    </span>
-                  </div>
+                  {landingAnchor}
                 </>
               );
             })()}

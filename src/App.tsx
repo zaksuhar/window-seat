@@ -2130,6 +2130,32 @@ export default function App() {
                   }}
                   onToggleSimulate={handleToggleSimulate}
                   onRestartFlight={handleRestartFlight}
+                  onStartFromProgress={(pct, stopId) => {
+                    isManualPlayRef.current = true;
+                    manualPoiLockUntilRef.current = 0;
+                    userManualCamRef.current = false;
+                    setAutoCamEnabled(true);
+                    setIsAutoPoiPan(false);
+                    if (autoTourTimerRef.current) {
+                      window.clearTimeout(autoTourTimerRef.current);
+                      autoTourTimerRef.current = null;
+                    }
+                    if (pct <= 1) {
+                      triggeredPoisRef.current.clear();
+                      autoTourVisitedRef.current.clear();
+                    }
+                    setHasPannedAway(false);
+                    setSelectedAirport(null);
+                    setSelectedExplorePoi(null);
+                    setSelectedPoiId(stopId ?? null);
+                    setFlightProgressPct(pct);
+                    setWindowViewSide('CHASE');
+                    setFollowPlane(true);
+                    setIsSimulating(true);
+                    if (!isWideScreen) {
+                      setDockDetent('pill');
+                    }
+                  }}
                   onToggleFollowPlane={() => setFollowPlane((f) => !f)}
                   onSelectPoi={(poi) => {
                     manualPoiLockUntilRef.current = Date.now() + 11000;
