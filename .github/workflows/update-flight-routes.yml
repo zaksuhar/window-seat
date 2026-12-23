@@ -58,7 +58,7 @@ jobs:
       - name: Build static PWA with fresh flight-route tables
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
-          VITE_DATA_PROXY_URL: ${{ vars.VITE_DATA_PROXY_URL }}
+          VITE_DATA_PROXY_URL: ${{ vars.VITE_DATA_PROXY_URL || 'https://window-seat-proxy.zaksuhar.workers.dev' }}
         run: |
           bun run build
           mkdir -p dist/data/flight-routes
