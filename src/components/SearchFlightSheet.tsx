@@ -714,7 +714,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden sheet-scroll p-4 pb-6 space-y-4">
         {/* PRIMARY: Universal Smart Search + From -> To */}
         <form
           onSubmit={handleSubmit}
@@ -1249,11 +1249,14 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </button>
           )}
 
-          <div className="relative flex items-stretch gap-2 min-w-0">
+          <div className="relative flex items-stretch gap-1.5 min-w-0">
             {/* From Input */}
             <div className="flex-1 min-w-0">
-              <label className="block text-xs font-medium text-white/75 mb-1.5 truncate">
-                From Airport / City
+              <label
+                style={{ fontVariant: 'small-caps' }}
+                className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60 mb-1.5 truncate"
+              >
+                FROM
               </label>
               <input
                 type="text"
@@ -1297,23 +1300,26 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               />
             </div>
 
-            {/* Swap Airports Button */}
+            {/* Swap Airports — Clean Plain Text Arrows */}
             <div className="flex items-end pb-0.5 shrink-0">
               <button
                 type="button"
                 onClick={handleSwapAirports}
                 aria-label="Swap origin and destination airports"
                 title="Swap airports"
-                className="w-11 h-[44px] rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 flex items-center justify-center text-white/80 active:scale-95 transition"
+                className="min-w-[32px] h-[44px] px-1 flex items-center justify-center text-[17px] leading-none font-medium text-white/60 hover:text-white active:scale-95 transition cursor-pointer"
               >
-                <ArrowLeftRight className="w-4 h-4" />
+                ⇄
               </button>
             </div>
 
             {/* To Input */}
             <div className="flex-1 min-w-0">
-              <label className="block text-xs font-medium text-white/75 mb-1.5 truncate">
-                To Airport / City
+              <label
+                style={{ fontVariant: 'small-caps' }}
+                className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60 mb-1.5 truncate"
+              >
+                TO
               </label>
               <input
                 type="text"
@@ -1456,26 +1462,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </div>
           </div>
 
-          {/* Exact Departure Time + Quick Sun Windows */}
-          <div className="min-w-0 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="ws-exact-dep-time"
-                className="text-[11px] font-medium text-white/50"
-              >
-                Departure Time (for Sun &amp; Lighting)
-              </label>
-              <input
-                id="ws-exact-dep-time"
-                type="time"
-                value={departureTime}
-                onChange={(e) => {
-                  if (e.target.value) setDepartureTime(e.target.value);
-                }}
-                aria-label="Exact departure time"
-                className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.07] border border-white/14 text-[16px] sm:text-xs font-mono-tabular font-semibold text-white [color-scheme:dark] focus:outline-none focus:border-[#38BDF8]"
-              />
-            </div>
+          {/* Quick Sun & Lighting Windows */}
+          <div className="min-w-0">
             <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
               {(
                 [

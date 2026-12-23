@@ -153,6 +153,9 @@
 .sheet-scroll {
   scrollbar-width: none;
   -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
 }
 
 .sheet-scroll::-webkit-scrollbar {

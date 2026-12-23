@@ -743,7 +743,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
       </div>
 
       {/* Scrollable Body: L/R Boxes -> Playback/Scrubber -> Timeline (POIs) -> Sun/Good-to-Know/Aircraft */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden sheet-scroll px-4 pb-6 space-y-3">
         {/* 2. Left vs Right Side Boxes (Brief <=0.3s Pill Pulse + X-Style Green Rating Illumination) */}
         <section>
           <div className="grid grid-cols-2 gap-2.5 min-w-0 items-stretch">

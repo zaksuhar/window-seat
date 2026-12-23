@@ -150,7 +150,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
       </div>
 
       {/* Scrollable Flights List */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden sheet-scroll pb-4">
         <div className="divide-y divide-white/[0.08]">
           {flights.length === 0 ? (
             <div className="px-5 py-7 flex flex-col items-center text-center gap-2.5">

@@ -202,7 +202,7 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto sheet-scroll p-5 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto sheet-scroll p-5 space-y-4">
           {/* Quick Left vs Right Window Selector Cards */}
           <div className="grid grid-cols-2 gap-3">
             <button

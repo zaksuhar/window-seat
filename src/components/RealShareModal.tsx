@@ -1383,7 +1383,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={spotlightPoi ? 'Share 3D landmark card' : 'Share flight overview card'}
-        className="w-full max-w-[436px] rounded-[28px] bg-[#090B10] border border-white/[0.14] shadow-[0_30px_95px_rgba(0,0,0,0.94)] p-4 sm:p-5 space-y-3.5 text-left"
+        className="w-full max-w-[436px] max-h-[92dvh] overflow-y-auto sheet-scroll rounded-[28px] bg-[#090B10] border border-white/[0.14] shadow-[0_30px_95px_rgba(0,0,0,0.94)] p-4 sm:p-5 space-y-3.5 text-left"
       >
         {/* Pop-Up Top Bar: Title + Satellite / Dark Toggle + Close */}
         <div className="flex items-center justify-between gap-2">
