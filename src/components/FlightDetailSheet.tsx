@@ -34,11 +34,13 @@ import { buildFlightTrackCoords, getPlanePosition } from '../utils/flightTrack';
 import {
   formatWhenToLook,
   getAircraftWindowLetters,
+  getAirlineSeatMapUrls,
   getFlightCompactTitle,
   getFlightSubtitle,
   getRealRegistration,
   hasRealFlightNumber,
 } from '../utils/flightDisplay';
+import { simplifyLandmarkName } from '../utils/landmarkNames';
 import { getPoiGoogleSearchUrl } from '../utils/poiSearch';
 import { getRatingBadgeStyle } from '../utils/liveRouteIntelligence';
 import {
@@ -1384,8 +1386,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 vis?.lighting === 'night' &&
                 poi.category === 'Skyline' &&
                 !/lights/i.test(poi.name)
-                  ? `Lights of ${poi.name.split(/\s*[&–—,]\s*/)[0].trim()}`
-                  : poi.name;
+                  ? `Lights of ${simplifyLandmarkName(poi.name)}`
+                  : simplifyLandmarkName(poi.name);
 
               const dotColor =
                 poi.side === 'LEFT'
@@ -1458,7 +1460,11 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <PoiCategoryIcon category={poi.category} className="w-3.5 h-3.5 shrink-0" />
+                          <PoiCategoryIcon
+                            category={poi.category}
+                            name={poi.name}
+                            className="w-3.5 h-3.5 shrink-0"
+                          />
                           <span className="text-[12.5px] font-semibold text-white leading-snug">
                             {compactDisplayName}
                           </span>
@@ -1548,9 +1554,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2 mt-1">
-                        <PoiCategoryIcon category={poi.category} className="w-4 h-4 shrink-0" />
+                        <PoiCategoryIcon
+                          category={poi.category}
+                          name={poi.name}
+                          badge
+                        />
                         <h4 className="text-sm font-bold text-white leading-snug">
-                          {poi.name}
+                          {simplifyLandmarkName(poi.name)}
                         </h4>
                       </div>
                     </div>
@@ -2035,6 +2045,19 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <a
                   href={
                     liveTrack?.icao24
+                      ? `https://wingbits.com/?lat=${liveLat.toFixed(4)}&lon=${liveLon.toFixed(4)}&zoom=6.5&flight=${encodeURIComponent(liveTrack.icao24.toLowerCase())}`
+                      : `https://wingbits.com/?lat=${liveLat.toFixed(4)}&lon=${liveLon.toFixed(4)}&zoom=6`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-[9.5px] min-[390px]:text-[10px] sm:text-[11px] tracking-[-0.01em] sm:tracking-normal font-medium text-[#0A84FF] hover:underline whitespace-nowrap"
+                >
+                  <ArrowUpRight className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                  <span>Wingbits</span>
+                </a>
+                <a
+                  href={
+                    liveTrack?.icao24
                       ? `https://globe.adsbexchange.com/?icao=${encodeURIComponent(liveTrack.icao24)}`
                       : `https://globe.adsbexchange.com/?lat=${liveLat.toFixed(4)}&lon=${liveLon.toFixed(4)}&zoom=8`
                   }
@@ -2044,6 +2067,15 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 >
                   <ArrowUpRight className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                   <span>ADS-B Exch</span>
+                </a>
+                <a
+                  href={getAirlineSeatMapUrls(flight.airlineCode).seatMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-[9.5px] min-[390px]:text-[10px] sm:text-[11px] tracking-[-0.01em] sm:tracking-normal font-medium text-[#38BDF8] hover:underline whitespace-nowrap"
+                >
+                  <ArrowUpRight className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                  <span>SeatMaps</span>
                 </a>
                 <a
                   href={googleAiOverviewUrl}

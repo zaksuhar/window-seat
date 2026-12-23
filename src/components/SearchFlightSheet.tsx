@@ -17,6 +17,7 @@ import {
   Moon,
   Sunset,
   Camera,
+  Dices,
   Upload,
   Sparkles,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ import {
   subscribeAirportsHydrated,
 } from '../data/airports';
 import { DarkDatePicker } from './DarkDatePicker';
+import { FEELING_LUCKY_ROUTES, REAL_POPULAR_SCENIC_ROUTES } from '../data/realPopularRoutes';
 import { loadGlobalAirports } from '../utils/geoDataLoader';
 import { buildRouteGuideFlight } from '../utils/routePlanner';
 import {
@@ -72,16 +74,7 @@ interface SearchFlightSheetProps {
   onClose: () => void;
 }
 
-const POPULAR_ROUTES = [
-  // 2 most heavily flown global routes
-  { label: 'JFK → LAX', origin: 'JFK', dest: 'LAX' },
-  { label: 'JFK → LHR', origin: 'JFK', dest: 'LHR' },
-  // 4 ultra-scenic routes
-  { label: 'KOA → HNL', origin: 'KOA', dest: 'HNL' },
-  { label: 'OGG → ITO', origin: 'OGG', dest: 'ITO' },
-  { label: 'SEA → ANC', origin: 'SEA', dest: 'ANC' },
-  { label: 'SFO → NRT', origin: 'SFO', dest: 'NRT' },
-];
+const POPULAR_ROUTES = REAL_POPULAR_SCENIC_ROUTES;
 
 const FLIGHT_NUMBER_CATALOG = [
   { flightNo: 'AS 1067', airline: 'Alaska Airlines', origin: 'KOA', dest: 'HNL', depTime: '11:20' },
@@ -948,8 +941,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   ))}
                 </div>
               )}
-            {/* Inline Compact Fast Import Strip (Gmail · Boarding Pass · CSV / .ics) */}
-            <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+            {/* 4-Across Fast Action Strip on Mobile & Desktop: Sync Gmail · Scan Ticket · Import CSV · Feeling Lucky */}
+            <div className="mt-2.5 space-y-1.5">
               <input
                 ref={boardingPassInputRef}
                 type="file"
@@ -964,59 +957,87 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 onChange={handleCsvOrIcsFile}
                 className="hidden"
               />
-              <button
-                type="button"
-                onClick={handleScanGmail}
-                disabled={isConnectingGmail || scanningGmail}
-                className="h-8 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[11px] font-semibold text-white/90 flex items-center gap-1.5 transition whitespace-nowrap"
-              >
-                {isConnectingGmail || scanningGmail ? (
-                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                ) : (
-                  <Mail className="w-3 h-3 text-white/75 shrink-0" />
-                )}
-                <span>{gmailToken ? 'Sync Gmail' : 'Sync Gmail'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => boardingPassInputRef.current?.click()}
-                disabled={scanningBoardingPass}
-                className="h-8 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[11px] font-semibold text-white/90 flex items-center gap-1.5 transition whitespace-nowrap"
-              >
-                {scanningBoardingPass ? (
-                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                ) : (
-                  <Camera className="w-3 h-3 text-white/75 shrink-0" />
-                )}
-                <span>Scan Ticket</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileImportInputRef.current?.click()}
-                disabled={importingFile}
-                className="h-8 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[11px] font-semibold text-white/90 flex items-center gap-1.5 transition whitespace-nowrap"
-              >
-                {importingFile ? (
-                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                ) : (
-                  <Upload className="w-3 h-3 text-white/75 shrink-0" />
-                )}
-                <span>Import CSV</span>
-              </button>
-              {gmailToken && (
+              <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleScanGmail}
+                  disabled={isConnectingGmail || scanningGmail}
+                  className="h-8 px-1 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[9.5px] min-[400px]:text-[10.5px] sm:text-[11px] tracking-[-0.02em] sm:tracking-normal font-semibold text-white/90 flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
+                >
+                  {isConnectingGmail || scanningGmail ? (
+                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                  ) : (
+                    <Mail className="w-3 h-3 text-white/75 shrink-0" />
+                  )}
+                  <span>Sync Gmail</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => boardingPassInputRef.current?.click()}
+                  disabled={scanningBoardingPass}
+                  className="h-8 px-1 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[9.5px] min-[400px]:text-[10.5px] sm:text-[11px] tracking-[-0.02em] sm:tracking-normal font-semibold text-white/90 flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
+                >
+                  {scanningBoardingPass ? (
+                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                  ) : (
+                    <Camera className="w-3 h-3 text-white/75 shrink-0" />
+                  )}
+                  <span>Scan Ticket</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileImportInputRef.current?.click()}
+                  disabled={importingFile}
+                  className="h-8 px-1 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[9.5px] min-[400px]:text-[10.5px] sm:text-[11px] tracking-[-0.02em] sm:tracking-normal font-semibold text-white/90 flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
+                >
+                  {importingFile ? (
+                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                  ) : (
+                    <Upload className="w-3 h-3 text-white/75 shrink-0" />
+                  )}
+                  <span>Import CSV</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setGmailResults(null);
-                    setGmailError(null);
-                    onDisconnectGmail();
+                    const curO = findAirport(originQuery)?.iata;
+                    const curD = findAirport(destinationQuery)?.iata;
+                    const candidates = FEELING_LUCKY_ROUTES.filter(
+                      (r) => !(r.origin === curO && r.dest === curD)
+                    );
+                    const pick =
+                      candidates[Math.floor(Math.random() * candidates.length)] ??
+                      FEELING_LUCKY_ROUTES[0];
+                    const luckyFlight = buildRouteGuideFlight({
+                      originQuery: pick.origin,
+                      destinationQuery: pick.dest,
+                      departureDate: departureDate || undefined,
+                      departureTime,
+                    });
+                    onAddFlight(luckyFlight);
                   }}
-                  aria-label="Sign out of Gmail"
-                  title={gmailUser?.email ? `Sign out (${gmailUser.email})` : 'Sign out of Gmail'}
-                  className="ml-auto h-8 w-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-white/60 hover:text-white transition shrink-0"
+                  title="Jump to a high-scoring 8.8+ scenic route"
+                  className="h-8 px-1 sm:px-2 rounded-full bg-[#38BDF8]/12 hover:bg-[#38BDF8]/22 border border-[#38BDF8]/30 text-[9.5px] min-[400px]:text-[10.5px] sm:text-[11px] tracking-[-0.02em] sm:tracking-normal font-semibold text-[#7DD3FC] hover:text-white flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <Dices className="w-3 h-3 shrink-0" />
+                  <span>Feeling Lucky</span>
                 </button>
+              </div>
+              {gmailToken && (
+                <div className="flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGmailResults(null);
+                      setGmailError(null);
+                      onDisconnectGmail();
+                    }}
+                    className="text-[10.5px] text-white/50 hover:text-white inline-flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    <span>Sign out {gmailUser?.email ? `(${gmailUser.email})` : 'Gmail'}</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1389,10 +1410,14 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             </div>
           </div>
 
-          {/* Popular Routes Quick Picks */}
+          {/* 8 Real High-Volume Scenic Routes (> 8.8 Scenic Score · BTS T-100 & OAG Top Corridors) */}
           <div className="min-w-0">
-            <div className="text-[11px] font-medium text-white/50 mb-1.5">Popular Routes</div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[11px] font-medium text-white/50">
+                Popular Scenic Routes (8.8+ Rated)
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
               {POPULAR_ROUTES.map((r) => (
                 <button
                   key={r.label}
@@ -1403,7 +1428,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     setFlightNumber('');
                     setErrorMsg(null);
                   }}
-                  className="min-h-[34px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-medium text-white transition whitespace-nowrap shrink-0"
+                  title={`${r.label} · ${r.highlight} (${r.score.toFixed(1)}/10)`}
+                  className="min-h-[34px] px-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[10.5px] sm:text-xs font-semibold font-mono-tabular text-white flex items-center justify-center transition whitespace-nowrap cursor-pointer"
                 >
                   {r.label}
                 </button>

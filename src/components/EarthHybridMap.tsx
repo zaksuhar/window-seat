@@ -30,6 +30,7 @@ import {
 } from '../utils/aerialCuration';
 import { KNOWN_LANDMARKS } from '../utils/routePlanner';
 import { AIRPORTS, formatFullAirportName } from '../data/airports';
+import { simplifyLandmarkName } from '../utils/landmarkNames';
 import {
   computeSunElevationDeg,
   getCrossingTimestampMs,
@@ -1109,6 +1110,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
   const redrawSvgRoutes = useMemo(() => {
     const DEG = Math.PI / 180;
+    // Pre-allocated scratch buffers & pose-deduplication key eliminate per-frame GC allocations
+    // and prevent MapLibre's paired move + render callbacks from projecting routes twice per frame!
+    let lastPoseSignature = '';
+    let scratchCap = 256;
+    let bufAx = new Float64Array(scratchCap);
+    let bufAy = new Float64Array(scratchCap);
+    let bufBx = new Float64Array(scratchCap);
+    let bufBy = new Float64Array(scratchCap);
+    const ensureScratch = (needed: number) => {
+      if (needed <= scratchCap) return;
+      scratchCap = Math.max(needed + 64, scratchCap * 2);
+      bufAx = new Float64Array(scratchCap);
+      bufAy = new Float64Array(scratchCap);
+      bufBx = new Float64Array(scratchCap);
+      bufBy = new Float64Array(scratchCap);
+    };
+
     const isPointVisibleOnGlobe = (
       lon: number,
       lat: number,
@@ -1235,9 +1253,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const allTracks = tracksByIdRef.current;
       const allFlights = flightsRef.current;
       const mapCenter = map.getCenter();
+      const curZoom = map.getZoom();
+      const curPitch = map.getPitch();
+      const curBearing = map.getBearing();
+      const poseSig = `${curActive?.id ?? 'none'}|${allFlights.length}|${mapCenter.lng.toFixed(5)}|${mapCenter.lat.toFixed(5)}|${curZoom.toFixed(3)}|${curPitch.toFixed(2)}|${curBearing.toFixed(2)}|${progressRef.current.toFixed(3)}|${terrainActiveRef.current ? 1 : 0}|${viewportSizeRef.current.w}x${viewportSizeRef.current.h}|${poiMarkersRef.current.size}|${exploreDomItemsRef.current.length}`;
+      if (poseSig === lastPoseSignature) {
+        return;
+      }
+      lastPoseSignature = poseSig;
 
       // Pixel-lock Airport Code Pills onto the exact same map.project() screen coordinates as route endpoints
-      const curZoom = map.getZoom();
       const mapBounds = map.getBounds();
       const viewW = viewportSizeRef.current.w;
       const viewH = viewportSizeRef.current.h;
@@ -1337,7 +1362,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             label.style.visibility = 'hidden';
             continue;
           }
-          const estW = Math.min(185, Math.max(76, poi.name.length * 6.2 + 16));
+          const shortPinLabel = simplifyLandmarkName(poi.name);
+          const estW = Math.min(185, Math.max(72, shortPinLabel.length * 6.2 + 16));
           const box = {
             x1: pt.x - estW / 2 - 4,
             y1: pt.y - 34,
@@ -1477,71 +1503,72 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         const smoothSegment = (s: number, e: number) => {
           const len = e - s + 1;
           if (len < 5) return;
-          let pts: Array<[number, number]> = [];
-          for (let k = s; k <= e; k++) pts.push([smoothedElevated[k]![0], smoothedElevated[k]![1]]);
+          ensureScratch(len);
+          for (let idx = 0; idx < len; idx++) {
+            const p = smoothedElevated[s + idx]!;
+            bufAx[idx] = p[0];
+            bufAy[idx] = p[1];
+          }
 
-          // Step 1: 3-round symmetric upper-envelope valley-bridging (r = 1..14) so deep gorges between
-          // mountain ridges NEVER pull the cruise ribbon downward into bumps!
+          // Step 1: Zero-allocation 3-round symmetric upper-envelope valley-bridging (r = 1..14)
           const maxR = Math.min(14, Math.floor((len - 1) / 2));
           for (let round = 0; round < 3; round++) {
             for (let r = 1; r <= maxR; r++) {
-              const next = pts.map((p) => [p[0], p[1]] as [number, number]);
+              for (let idx = 0; idx < len; idx++) bufBy[idx] = bufAy[idx];
               for (let idx = r; idx < len - r; idx++) {
-                const globalK = s + idx;
-                const pctK = (globalK / totalSteps) * 100;
+                const pctK = ((s + idx) / totalSteps) * 100;
                 const envWeight = Math.min(1, pctK / 10, (100 - pctK) / 10);
                 if (envWeight <= 0) continue;
-                const chordY = 0.5 * (pts[idx - r][1] + pts[idx + r][1]);
-                if (next[idx][1] > chordY) {
-                  next[idx][1] -= (next[idx][1] - chordY) * envWeight;
+                const chordY = 0.5 * (bufAy[idx - r] + bufAy[idx + r]);
+                if (bufBy[idx] > chordY) {
+                  bufBy[idx] -= (bufBy[idx] - chordY) * envWeight;
                 }
               }
-              pts = next;
+              for (let idx = r; idx < len - r; idx++) bufAy[idx] = bufBy[idx];
             }
           }
 
-          // Step 2: 36-pass Gaussian spline (strictly pinned at true airport runway endpoints s===0 & e===totalSteps)
+          // Step 2: Zero-allocation 36-pass Gaussian spline (pinned at true airport endpoints)
           const pinStart = s === 0;
           const pinEnd = e === totalSteps;
-          const runGaussian = (passes: number) => {
+          const runGaussianFast = (passes: number) => {
             for (let pass = 0; pass < passes; pass++) {
-              const next: Array<[number, number]> = new Array(len);
-              next[0] = pinStart
-                ? pts[0]
-                : [pts[0][0] * 0.75 + pts[1][0] * 0.25, pts[0][1] * 0.75 + pts[1][1] * 0.25];
+              bufBx[0] = pinStart ? bufAx[0] : bufAx[0] * 0.75 + bufAx[1] * 0.25;
+              bufBy[0] = pinStart ? bufAy[0] : bufAy[0] * 0.75 + bufAy[1] * 0.25;
               for (let idx = 1; idx < len - 1; idx++) {
-                next[idx] = [
-                  pts[idx - 1][0] * 0.25 + pts[idx][0] * 0.5 + pts[idx + 1][0] * 0.25,
-                  pts[idx - 1][1] * 0.25 + pts[idx][1] * 0.5 + pts[idx + 1][1] * 0.25,
-                ];
+                bufBx[idx] = bufAx[idx - 1] * 0.25 + bufAx[idx] * 0.5 + bufAx[idx + 1] * 0.25;
+                bufBy[idx] = bufAy[idx - 1] * 0.25 + bufAy[idx] * 0.5 + bufAy[idx + 1] * 0.25;
               }
-              next[len - 1] = pinEnd
-                ? pts[len - 1]
-                : [
-                    pts[len - 1][0] * 0.75 + pts[len - 2][0] * 0.25,
-                    pts[len - 1][1] * 0.75 + pts[len - 2][1] * 0.25,
-                  ];
-              pts = next;
+              bufBx[len - 1] = pinEnd
+                ? bufAx[len - 1]
+                : bufAx[len - 1] * 0.75 + bufAx[len - 2] * 0.25;
+              bufBy[len - 1] = pinEnd
+                ? bufAy[len - 1]
+                : bufAy[len - 1] * 0.75 + bufAy[len - 2] * 0.25;
+              for (let idx = 0; idx < len; idx++) {
+                bufAx[idx] = bufBx[idx];
+                bufAy[idx] = bufBy[idx];
+              }
             }
           };
-          runGaussian(36);
+          runGaussianFast(36);
 
-          // Step 3: Hard summit clearance floor (never droop closer than 88% of lift above any tall volcano/peak)
-          // followed by 10 finishing passes so the stratospheric arc stays C2 glass-smooth!
+          // Step 3: Hard summit clearance floor + 10 finishing passes
           for (let idx = 1; idx < len - 1; idx++) {
             const globalK = s + idx;
             const terr = rawTerrain[globalK];
             if (!terr) continue;
             const pctK = (globalK / totalSteps) * 100;
-            const minClearPx = liftAtPct(pctK) * 0.88;
-            const ceilingY = terr[1] - minClearPx;
-            if (pts[idx][1] > ceilingY) {
-              pts[idx][1] = ceilingY;
+            const ceilingY = terr[1] - liftAtPct(pctK) * 0.88;
+            if (bufAy[idx] > ceilingY) {
+              bufAy[idx] = ceilingY;
             }
           }
-          runGaussian(10);
+          runGaussianFast(10);
 
-          for (let k = s; k <= e; k++) smoothedElevated[k] = pts[k - s];
+          for (let idx = 0; idx < len; idx++) {
+            smoothedElevated[s + idx] = [bufAx[idx], bufAy[idx]];
+          }
         };
         for (let i = 0; i < rawElevated.length; i++) {
           const cur = rawElevated[i];
@@ -2783,7 +2810,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         'group relative w-7 h-7 flex items-center justify-center cursor-pointer select-none touch-manipulation transition-opacity duration-150';
 
       const label = document.createElement('div');
-      label.textContent = poi.name;
+      label.textContent = simplifyLandmarkName(poi.name);
 
       const pin = document.createElement('div');
       pin.className = 'rounded-full border border-black shadow-md transition-transform duration-150 group-hover:scale-125';
@@ -2838,8 +2865,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const { poi, marker, container, label, pin } = rec;
       const isSelected = id === selectedPoiId;
       const isNearby = nearbySet.has(id);
-      // Always display full untruncated POI name — never clip with ellipsis
-      label.textContent = poi.name;
+      // Display crisp simplified landmark name — never clip with ellipsis
+      label.textContent = simplifyLandmarkName(poi.name);
       const isUsersSide = !userSide || poi.side === 'BOTH' || poi.side === userSide;
       const poiVis = poiVisibilityById?.[id];
       const isDimmed = Boolean(poiVis?.isDimmed);

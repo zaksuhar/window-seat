@@ -19,6 +19,7 @@ interface LandmarkCardSpec {
   center: [number, number];
   pin: [number, number];
   pinElevationMeters: number;
+  padTop: number;
   zoom: number;
   pitch: number;
   bearing: number;
@@ -26,38 +27,42 @@ interface LandmarkCardSpec {
   isUrbanBuildings: boolean;
 }
 
+const URBAN_HEIGHT_SCALE = 0.58;
+
 const LANDMARK_CARDS: LandmarkCardSpec[] = [
   {
     id: 'manhattan',
-    title: 'Empire State & Midtown Skyline',
+    title: 'Empire State Building',
     stopIndexLabel: '3/12',
     etaLabel: '4m',
     altitudeLabel: '8,200 ft',
     side: 'RIGHT',
-    // Exact Empire State Building coordinates as the 360° 3D rotation axis; NW 318° at z14.15 / pitch 58° loads full z14 building:part tiers while framing the entire stepped Art Deco tower & antenna spire inside the card
-    center: [-73.985664, 40.748433],
-    pin: [-73.985664, 40.748433],
-    pinElevationMeters: 443,
-    zoom: 14.15,
-    pitch: 58,
+    // Exact OpenFreeMap z14 444m antenna spire centroid (-73.985669, 40.748419); z14.12 loads full stepped Art Deco building:part tiers while padTop + 0.58x height framing keeps the entire spire & sky inside the card
+    center: [-73.985669, 40.748419],
+    pin: [-73.985669, 40.748419],
+    pinElevationMeters: 444 * URBAN_HEIGHT_SCALE,
+    padTop: 68,
+    zoom: 14.12,
+    pitch: 55,
     bearing: 318,
-    orbitDelta: 24,
+    orbitDelta: 26,
     isUrbanBuildings: true,
   },
   {
     id: 'rainier',
-    title: 'Mount Rainier Summit',
+    title: 'Mount Rainier',
     stopIndexLabel: '10/12',
     etaLabel: '5h 18m',
     altitudeLabel: '28,000 ft',
     side: 'LEFT',
-    // Exact Mount Rainier Columbia Crest summit (14,411 ft) as the 360° 3D rotation axis, pulled back cleanly so the entire volcanic cone rises above the Cascades
-    center: [-121.7603, 46.8523],
-    pin: [-121.7603, 46.8523],
+    // Exact highest AWS Terrarium DEM summit pixel (-121.760616, 46.852796 · 14,397 ft Columbia Crest) viewed from the Puget Sound SSE crown angle so the summit peak is unmistakable
+    center: [-121.760616, 46.852796],
+    pin: [-121.760616, 46.852796],
     pinElevationMeters: 0,
-    zoom: 10.55,
-    pitch: 63,
-    bearing: 218,
+    padTop: 34,
+    zoom: 10.6,
+    pitch: 61,
+    bearing: 145,
     orbitDelta: 26,
     isUrbanBuildings: false,
   },
@@ -252,18 +257,26 @@ const DarkEarthLandmarkCard: React.FC<{
                     ['linear'],
                     ['coalesce', ['get', 'render_height'], 14],
                     0,
-                    '#161E2C',
-                    60,
-                    '#253449',
-                    150,
-                    '#3F5778',
-                    260,
-                    '#688CB9',
-                    350,
-                    '#A6CBF7',
+                    '#141C28',
+                    70,
+                    '#223044',
+                    180,
+                    '#384F6E',
+                    320,
+                    '#7FA6D6',
+                    395,
+                    '#D6EAFF',
                   ],
-                  'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 14],
-                  'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+                  'fill-extrusion-height': [
+                    '*',
+                    ['coalesce', ['get', 'render_height'], 14],
+                    URBAN_HEIGHT_SCALE,
+                  ],
+                  'fill-extrusion-base': [
+                    '*',
+                    ['coalesce', ['get', 'render_min_height'], 0],
+                    URBAN_HEIGHT_SCALE,
+                  ],
                   'fill-extrusion-opacity': 0.97,
                   'fill-extrusion-vertical-gradient': true,
                 },
@@ -297,28 +310,40 @@ const DarkEarthLandmarkCard: React.FC<{
         });
 
         mapRef.current = map;
+        if (spec.padTop > 0) {
+          map.setPadding({ top: spec.padTop, bottom: 0, left: 0, right: 0 });
+        }
 
         const DEG = Math.PI / 180;
+        const FOV_RAD = 0.6435011087932844; // Exact MapLibre 36.8699° vertical pinhole FOV
         const syncPinPosition = () => {
           if (!map || !pinElRef.current) return;
           const pt = map.project(spec.pin);
           if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-          // Lift urban tower pins (e.g. Empire State Building 443m antenna) up onto the literal spire tip!
+          // Exact MapLibre 512px Mercator pinhole perspective lift so the dot locks 0.0px onto the 444m Empire State antenna tip!
           let liftPx = 0;
           if (spec.pinElevationMeters > 0) {
+            const h = containerRef.current?.clientHeight || 188;
             const z = map.getZoom();
             const p = map.getPitch();
-            const metersPerPx =
-              (156543.03392 * Math.max(0.2, Math.cos(spec.pin[1] * DEG))) / Math.pow(2, z);
-            liftPx = (spec.pinElevationMeters * Math.sin(p * DEG)) / Math.max(0.4, metersPerPx);
+            const camDist = (0.5 / Math.tan(FOV_RAD / 2)) * h;
+            const worldSize = 512 * Math.pow(2, z);
+            const pxPerMeter =
+              worldSize / (40075016.68557849 * Math.max(0.2, Math.cos(spec.pin[1] * DEG)));
+            const zPx = spec.pinElevationMeters * pxPerMeter;
+            const yEye = zPx * Math.sin(p * DEG);
+            const zEye = Math.max(40, camDist - zPx * Math.cos(p * DEG));
+            liftPx = (yEye / zEye) * camDist;
           }
-          const finalY = Math.max(32, pt.y - liftPx);
+          const finalY = Math.max(18, pt.y - liftPx);
           pinElRef.current.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${finalY.toFixed(1)}px, 0) translate(-50%, -50%)`;
           pinElRef.current.style.opacity = '1';
         };
 
         map.on('render', syncPinPosition);
         map.on('move', syncPinPosition);
+        map.on('idle', syncPinPosition);
+        map.on('sourcedata', syncPinPosition);
 
         map.on('load', () => {
           if (cancelled || !map) return;

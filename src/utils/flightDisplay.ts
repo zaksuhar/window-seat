@@ -112,3 +112,70 @@ export function formatWhenToLook(
   }
   return timing;
 }
+
+const SEATMAPS_AIRLINE_SLUGS: Record<string, string> = {
+  AA: 'aa-american-airlines',
+  AC: 'ac-air-canada',
+  AF: 'af-air-france',
+  AS: 'as-alaska-airlines',
+  B6: 'b6-jetblue',
+  BA: 'ba-british-airways',
+  DL: 'dl-delta',
+  EK: 'ek-emirates',
+  F9: 'f9-frontier-airlines',
+  HA: 'ha-hawaiian-airlines',
+  IB: 'ib-iberia',
+  JL: 'jl-japan-airlines',
+  KL: 'kl-klm',
+  LH: 'lh-lufthansa',
+  LX: 'lx-swiss',
+  NH: 'nh-all-nippon-airways',
+  NK: 'nk-spirit-airlines',
+  NZ: 'nz-air-new-zealand',
+  QF: 'qf-qantas',
+  QR: 'qr-qatar-airways',
+  SK: 'sk-sas',
+  SQ: 'sq-singapore-airlines',
+  UA: 'ua-united-airlines',
+  VS: 'vs-virgin-atlantic',
+  WN: 'wn-southwest-airlines',
+};
+
+const AEROLOPA_AIRLINE_SLUGS: Record<string, string> = {
+  AA: 'aa',
+  AC: 'ac',
+  AF: 'af',
+  AS: 'as',
+  B6: 'b6',
+  BA: 'ba',
+  DL: 'dl',
+  EK: 'ek',
+  HA: 'ha',
+  IB: 'ib',
+  JL: 'jl',
+  KL: 'kl',
+  LH: 'lh',
+  LX: 'lx',
+  NH: 'nh',
+  NZ: 'nz',
+  QF: 'qf',
+  QR: 'qr',
+  SK: 'sk',
+  SQ: 'sq',
+  UA: 'ua',
+  VS: 'vs',
+  WN: 'wn',
+};
+
+export function getAirlineSeatMapUrls(airlineCode?: string): {
+  seatMapsUrl: string;
+  aeroLopaUrl: string;
+} {
+  const code = (airlineCode || '').trim().toUpperCase();
+  const smSlug = SEATMAPS_AIRLINE_SLUGS[code];
+  const alSlug = AEROLOPA_AIRLINE_SLUGS[code];
+  return {
+    seatMapsUrl: smSlug ? `https://seatmaps.com/airlines/${smSlug}/` : 'https://seatmaps.com/',
+    aeroLopaUrl: alSlug ? `https://www.aerolopa.com/${alSlug}` : 'https://www.aerolopa.com/',
+  };
+}

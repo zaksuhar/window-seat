@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { X, Armchair, Sparkles, Check, Compass, ExternalLink } from 'lucide-react';
 import type { CabinSeatPosition, FlightRecord, SeatAssignment } from '../types/flight';
+import { getAirlineSeatMapUrls } from '../utils/flightDisplay';
 
 interface SeatPickerModalProps {
   flight: FlightRecord;
@@ -530,30 +531,35 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
           </div>
         </div>
 
-        {/* Sticky Confirm CTA + Post-SeatGuru Exact Window Alignment Links (aeroLOPA & SeatMaps) */}
+        {/* Sticky Confirm CTA + Airline-Specific Exact Window Alignment Links (aeroLOPA & SeatMaps) */}
         <div className="p-4 border-t border-white/[0.08] bg-[#111215] pb-safe space-y-2.5">
-          <div className="flex items-center justify-center gap-3 text-[11px] text-white/55">
-            <span>Exact window alignment:</span>
-            <a
-              href="https://www.aerolopa.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[#38BDF8] hover:text-white font-semibold transition"
-            >
-              <span>aeroLOPA</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-            <span className="text-white/25">·</span>
-            <a
-              href="https://seatmaps.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[#38BDF8] hover:text-white font-semibold transition"
-            >
-              <span>SeatMaps</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
+          {(() => {
+            const { seatMapsUrl, aeroLopaUrl } = getAirlineSeatMapUrls(flight.airlineCode);
+            return (
+              <div className="flex items-center justify-center gap-3 text-[11px] text-white/55">
+                <span>Exact window alignment:</span>
+                <a
+                  href={aeroLopaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#38BDF8] hover:text-white font-semibold transition"
+                >
+                  <span>aeroLOPA</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                <span className="text-white/25">·</span>
+                <a
+                  href={seatMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#38BDF8] hover:text-white font-semibold transition"
+                >
+                  <span>SeatMaps</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            );
+          })()}
           <button
             type="button"
             onClick={handleSave}

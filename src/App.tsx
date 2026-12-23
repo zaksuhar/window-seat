@@ -66,6 +66,8 @@ import { PoiCategoryIcon } from './components/PoiCategoryIcon';
 import { PoiThumbnail } from './components/PoiThumbnail';
 import { getPoiThumbnailUrl } from './data/poiImages';
 import { getFlightCompactTitle, hasRealFlightNumber } from './utils/flightDisplay';
+import { getTopRealRoutesForAirport } from './data/realPopularRoutes';
+import { simplifyLandmarkName } from './utils/landmarkNames';
 import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './utils/flightTrack';
 import { getPoiGoogleSearchUrl } from './utils/poiSearch';
 import {
@@ -1039,7 +1041,7 @@ export default function App() {
       lastTime = now;
       accDt += dt;
 
-      if (accDt >= 0.016) {
+      if (accDt >= 0.028) {
         const elapsed = accDt;
         accDt = 0;
         const curFlight = activeFlightRef.current;
@@ -2211,21 +2213,33 @@ export default function App() {
                   }}
                   onToggleSimulate={handleToggleSimulate}
                   onRestartFlight={handleRestartFlight}
-                  onStartFromProgress={(pct) => {
-                    isManualPlayRef.current = true;
+                  onStartFromProgress={(pct, stopId) => {
                     manualPoiLockUntilRef.current = 0;
                     setIsAutoPoiPan(false);
                     if (autoTourTimerRef.current) {
                       window.clearTimeout(autoTourTimerRef.current);
                       autoTourTimerRef.current = null;
                     }
+                    setHasPannedAway(false);
+                    setSelectedAirport(null);
+                    setSelectedExplorePoi(null);
+                    if (stopId === '__origin__' || stopId === '__dest__') {
+                      isManualPlayRef.current = false;
+                      setIsSimulating(false);
+                      setFollowPlane(false);
+                      setWindowViewSide(null);
+                      setFlightProgressPct(stopId === '__origin__' ? 0 : 100);
+                      setSelectedPoiId(stopId);
+                      if (!isWideScreen) {
+                        setDockDetent('pill');
+                      }
+                      return;
+                    }
+                    isManualPlayRef.current = true;
                     if (pct <= 1) {
                       triggeredPoisRef.current.clear();
                       autoTourVisitedRef.current.clear();
                     }
-                    setHasPannedAway(false);
-                    setSelectedAirport(null);
-                    setSelectedExplorePoi(null);
                     setSelectedPoiId(null);
                     setFlightProgressPct(pct);
                     setWindowViewSide((prev) => prev ?? 'AUTO');
@@ -3091,28 +3105,16 @@ export default function App() {
                 </div>
               ) : null}
 
-              {/* Clickable Flights & Popular Routes from this Airport */}
+              {/* 4 Most Popular Real Commercial Flights from this Airport (BTS T-100 / OAG Volume Data) */}
               {(() => {
                 const iata = selectedAirport.iata;
-                const airportHubDestinations: Record<string, string[]> = {
-                  KOA: ['HNL', 'OGG', 'SFO', 'LAX'],
-                  HNL: ['KOA', 'OGG', 'JFK', 'SFO'],
-                  OGG: ['ITO', 'HNL', 'SEA', 'LAX'],
-                  ITO: ['OGG', 'HNL', 'KOA'],
-                  JFK: ['LHR', 'LAX', 'ZRH', 'HNL'],
-                  LGA: ['MKE', 'ORD', 'MIA', 'DEN'],
-                  MKE: ['LGA', 'DEN', 'SEA', 'LAS'],
-                  LHR: ['JFK', 'SFO', 'ZRH', 'CDG'],
-                  SFO: ['NRT', 'HNL', 'JFK', 'SEA'],
-                  SEA: ['ANC', 'SFO', 'OGG', 'JFK'],
-                };
-                const dests = airportHubDestinations[iata] ?? ['JFK', 'LAX', 'SFO', 'LHR'].filter((d) => d !== iata);
+                const dests = getTopRealRoutesForAirport(selectedAirport);
                 return (
                   <div className="pt-2 border-t border-white/10 space-y-1.5">
                     <div className="text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
-                      Explore Routes from {iata}
+                      Popular Flights from {iata}
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="grid grid-cols-4 gap-1.5">
                       {dests.slice(0, 4).map((destCode) => (
                         <button
                           key={destCode}
@@ -3126,7 +3128,7 @@ export default function App() {
                             setAirportMetar(null);
                             handleAddFlight(built);
                           }}
-                          className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 text-[11px] font-semibold font-mono-tabular text-white transition"
+                          className="py-1.5 px-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 text-[10.5px] font-semibold font-mono-tabular text-white flex items-center justify-center transition whitespace-nowrap cursor-pointer"
                         >
                           {iata} → {destCode}
                         </button>
@@ -3328,9 +3330,13 @@ export default function App() {
                   ) : (
                     selectedPoi && (
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <PoiCategoryIcon category={selectedPoi.category} className="w-4 h-4 shrink-0" />
+                        <PoiCategoryIcon
+                          category={selectedPoi.category}
+                          name={selectedPoi.name}
+                          badge
+                        />
                         <h3 className="text-[16px] lg:text-[17px] font-bold text-white tracking-tight leading-snug">
-                          {selectedPoi.name}
+                          {simplifyLandmarkName(selectedPoi.name)}
                         </h3>
                       </div>
                     )
@@ -3338,7 +3344,7 @@ export default function App() {
                 </div>
 
                 {airportStop ? (
-                  <div className="pt-0.5">
+                  <div className="pt-0.5 space-y-2.5">
                     <p className="text-xs lg:text-[13px] text-white/80 leading-relaxed">
                       {isOrigin
                         ? `Departing ${airportStop.city} (${airportStop.iata}) — tap › to step through every landmark along your flight corridor to ${activeFlight.destination.city}. `
@@ -3347,6 +3353,34 @@ export default function App() {
                         : `Arriving in ${airportStop.city} (${airportStop.iata}) after ${activeFlight.distanceMiles.toLocaleString()} miles — tap ‹ to revisit final approach landmarks. `}
                       <span className="text-white/65">{getAirportNearbyHighlights(airportStop)}</span>
                     </p>
+                    {airportStop.iata !== 'NP' && (() => {
+                      const popularOut = getTopRealRoutesForAirport(airportStop);
+                      return (
+                        <div className="pt-2 border-t border-white/10 space-y-1.5">
+                          <div className="text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                            Popular Flights from {airportStop.iata}
+                          </div>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {popularOut.slice(0, 4).map((destCode) => (
+                              <button
+                                key={destCode}
+                                type="button"
+                                onClick={() => {
+                                  const built = buildRouteGuideFlight({
+                                    originQuery: airportStop.iata,
+                                    destinationQuery: destCode,
+                                  });
+                                  handleAddFlight(built);
+                                }}
+                                className="py-1.5 px-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 text-[10.5px] font-semibold font-mono-tabular text-white flex items-center justify-center transition whitespace-nowrap cursor-pointer"
+                              >
+                                {airportStop.iata} → {destCode}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ) : (
                   selectedPoi && (

@@ -1156,7 +1156,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Jump to Google Earth and Search
               </h3>
               <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
-                Tap the Globe icon on any landmark to fly straight into 3D Google Earth, or tap the link icon for an instant Google Search.
+                Tap the globe icon on any landmark to fly into 3D Google Earth, or tap the link icon for instant Google Search context.
               </p>
             </div>
           </div>
