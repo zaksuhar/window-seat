@@ -891,51 +891,6 @@ function buildHybridStyle(
         },
       },
       {
-        id: 'world-3d-bridges-shadow',
-        type: 'line',
-        source: 'openfreemap-vector',
-        'source-layer': 'transportation',
-        minzoom: 12.2,
-        filter: [
-          'all',
-          ['==', ['get', 'brunnel'], 'bridge'],
-          ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'rail']]],
-        ],
-        layout: {
-          visibility: is3D ? 'visible' : 'none',
-          'line-cap': 'butt',
-          'line-join': 'round',
-        },
-        paint: {
-          'line-color': 'rgba(2, 6, 16, 0.72)',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12.2, 4, 14.5, 11, 16.5, 22],
-          'line-blur': 2.4,
-          'line-translate': [2, 3],
-        },
-      },
-      {
-        id: 'world-3d-bridges-deck',
-        type: 'line',
-        source: 'openfreemap-vector',
-        'source-layer': 'transportation',
-        minzoom: 12.2,
-        filter: [
-          'all',
-          ['==', ['get', 'brunnel'], 'bridge'],
-          ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'rail']]],
-        ],
-        layout: {
-          visibility: is3D ? 'visible' : 'none',
-          'line-cap': 'butt',
-          'line-join': 'round',
-        },
-        paint: {
-          'line-color': initialSatellite ? '#CBD5E1' : '#64748B',
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 12.2, 0.0, 13.2, initialSatellite ? 0.62 : 0.85, 15.5, initialSatellite ? 0.78 : 0.94],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12.2, 1.8, 14.5, 5.5, 16.5, 12],
-        },
-      },
-      {
         id: 'city-3d-buildings',
         type: 'fill-extrusion',
         source: 'openfreemap-vector',
@@ -943,9 +898,9 @@ function buildHybridStyle(
         minzoom: 12.8,
         filter: ['!', ['has', 'hide_3d']],
         layout: {
-          // Pure crisp satellite imagery without translucent grey boxes on Satellite 3D;
-          // solid architectural 3D towers render globally in Dark 3D mode
-          visibility: is3D && !initialSatellite ? 'visible' : 'none',
+          // 100% solid opaque global 3D OSM buildings in BOTH Satellite 3D and Dark 3D modes
+          // (opacity = 1 enables full WebGL depth-buffer sorting -> zero ghostly translucence!)
+          visibility: is3D ? 'visible' : 'none',
         },
         paint: {
           'fill-extrusion-color': initialSatellite
@@ -953,10 +908,10 @@ function buildHybridStyle(
                 'interpolate',
                 ['linear'],
                 ['coalesce', ['get', 'render_height'], 14],
-                0, '#1F2A38',
-                35, '#334358',
-                110, '#4E6482',
-                240, '#7692B5',
+                0, '#3B4654',
+                35, '#526072',
+                110, '#78889C',
+                240, '#B0C0D4',
               ]
             : [
                 'interpolate',
@@ -970,9 +925,7 @@ function buildHybridStyle(
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 16],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
           'fill-extrusion-vertical-gradient': true,
-          'fill-extrusion-opacity': initialSatellite
-            ? ['interpolate', ['linear'], ['zoom'], 12.8, 0.0, 13.8, 0.54, 15.2, 0.7]
-            : 0.92,
+          'fill-extrusion-opacity': 1,
         },
       },
       {
@@ -2383,9 +2336,21 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (modeRef.current !== '3d' || terrainUnavailableRef.current || isSimulatingRef.current) return;
       try {
         const z = map.getZoom();
-        const cLat = map.getCenter().lat;
-        if (z >= 3.8 || Boolean(windowViewSideRef.current)) {
-          const targetExag = computeRealisticTerrainExaggeration(z, cLat, isSideBySideRef.current);
+        const cCenter = map.getCenter();
+        const activePoiObj =
+          activeFlightRef.current && selectedPoiIdRef.current
+            ? activeFlightRef.current.pois.find((p) => p.id === selectedPoiIdRef.current)
+            : null;
+        const centerElevM = queryTerrainMeters(map, cCenter.lng, cCenter.lat);
+        const isFlatUrbanCloseup =
+          z >= 12.8 &&
+          (activePoiObj?.category === 'Skyline' ||
+            activePoiObj?.category === 'Monument' ||
+            activePoiObj?.category === 'Waterway' ||
+            centerElevM < 220);
+
+        if ((z >= 3.8 || Boolean(windowViewSideRef.current)) && !isFlatUrbanCloseup) {
+          const targetExag = computeRealisticTerrainExaggeration(z, cCenter.lat, isSideBySideRef.current);
           if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - targetExag) >= 0.08) {
             map.setTerrain({ source: 'terrain-dem', exaggeration: targetExag });
             terrainActiveRef.current = true;
@@ -2621,13 +2586,26 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       if (use3D) {
         const z = map.getZoom();
-        const cLat = map.getCenter().lat;
-        const targetProj = !satelliteEnabled && z >= 13.2 ? 'mercator' : 'globe';
-        if (modeChanged || satelliteEnabled) {
+        const cCenter = map.getCenter();
+        const centerElevM = queryTerrainMeters(map, cCenter.lng, cCenter.lat);
+        const activePoiObj =
+          activeFlightRef.current && selectedPoiIdRef.current
+            ? activeFlightRef.current.pois.find((p) => p.id === selectedPoiIdRef.current)
+            : null;
+        const isMonumentSat = Boolean(satelliteEnabled && activePoiObj?.category === 'Monument');
+        const isFlatUrbanCloseup =
+          z >= 12.8 &&
+          (activePoiObj?.category === 'Skyline' ||
+            activePoiObj?.category === 'Monument' ||
+            activePoiObj?.category === 'Waterway' ||
+            centerElevM < 220);
+
+        const targetProj = z >= 13.0 ? 'mercator' : 'globe';
+        if (modeChanged || targetProj === 'mercator') {
           map.setProjection({ type: targetProj });
         }
-        if (z >= 3.8 || Boolean(windowViewSideRef.current)) {
-          const zoomExag = computeRealisticTerrainExaggeration(z, cLat, isSideBySide);
+        if ((z >= 3.8 || Boolean(windowViewSideRef.current)) && !isFlatUrbanCloseup) {
+          const zoomExag = computeRealisticTerrainExaggeration(z, cCenter.lat, isSideBySide);
           map.setTerrain({ source: 'terrain-dem', exaggeration: zoomExag });
           terrainActiveRef.current = true;
           terrainExagRef.current = zoomExag;
@@ -2636,22 +2614,22 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           terrainActiveRef.current = false;
           terrainExagRef.current = 0;
         }
-        if (map.getLayer('world-3d-bridges-shadow')) {
-          map.setLayoutProperty('world-3d-bridges-shadow', 'visibility', 'visible');
-        }
-        if (map.getLayer('world-3d-bridges-deck')) {
-          map.setLayoutProperty('world-3d-bridges-deck', 'visibility', 'visible');
-          map.setPaintProperty(
-            'world-3d-bridges-deck',
-            'line-color',
-            satelliteEnabled ? '#CBD5E1' : '#64748B'
-          );
-        }
         if (map.getLayer('city-3d-buildings')) {
-          // Pure crisp satellite imagery (zero translucent grey boxes on Satellite 3D);
-          // solid architectural 3D towers globally on Dark 3D mode!
-          map.setLayoutProperty('city-3d-buildings', 'visibility', satelliteEnabled ? 'none' : 'visible');
-          if (!satelliteEnabled) {
+          // 100% solid opaque 3D buildings (opacity 1.0 -> zero translucence!) in BOTH Satellite & Dark 3D;
+          // hide only on close-up Satellite Monuments (e.g. Sydney Opera House) so real white roofs stay crisp.
+          map.setLayoutProperty('city-3d-buildings', 'visibility', isMonumentSat ? 'none' : 'visible');
+          if (satelliteEnabled) {
+            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-color', [
+              'interpolate',
+              ['linear'],
+              ['coalesce', ['get', 'render_height'], 14],
+              0, '#3B4654',
+              35, '#526072',
+              110, '#78889C',
+              240, '#B0C0D4',
+            ]);
+            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', 1);
+          } else {
             map.setPaintProperty('city-3d-buildings', 'fill-extrusion-color', [
               'interpolate',
               ['linear'],
@@ -2661,11 +2639,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
               120, '#2C3648',
               240, '#44536B',
             ]);
-            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', 0.92);
+            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', 1);
           }
         }
         if (map.getLayer('terrain-hillshade')) {
-          map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
+          map.setLayoutProperty('terrain-hillshade', 'visibility', isFlatUrbanCloseup ? 'none' : 'visible');
           map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', [
             'interpolate',
             ['linear'],
@@ -2705,12 +2683,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         map.stop();
         map.setTerrain(null);
         terrainActiveRef.current = false;
-        if (map.getLayer('world-3d-bridges-shadow')) {
-          map.setLayoutProperty('world-3d-bridges-shadow', 'visibility', 'none');
-        }
-        if (map.getLayer('world-3d-bridges-deck')) {
-          map.setLayoutProperty('world-3d-bridges-deck', 'visibility', 'none');
-        }
         if (map.getLayer('city-3d-buildings')) {
           map.setLayoutProperty('city-3d-buildings', 'visibility', 'none');
         }
@@ -3396,19 +3368,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       lastFocusedPoiRef.current = null;
       if (modeRef.current === '3d' && !terrainUnavailableRef.current) {
         try {
-          if (satelliteRef.current) {
-            map.setProjection({ type: 'globe' });
-          }
+          const z = map.getZoom();
+          map.setProjection({ type: z >= 13.0 ? 'mercator' : 'globe' });
           if (map.getLayer('city-3d-buildings')) {
-            map.setLayoutProperty(
-              'city-3d-buildings',
-              'visibility',
-              satelliteRef.current ? 'none' : 'visible'
-            );
+            map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
           }
-          if (!terrainActiveRef.current) {
+          if (!terrainActiveRef.current && z < 12.8) {
             const exag = computeRealisticTerrainExaggeration(
-              map.getZoom(),
+              z,
               map.getCenter().lat,
               isSideBySide
             );
@@ -3444,17 +3411,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const apt = selectedPoiId === '__origin__' ? curFlight.origin : curFlight.destination;
       if (use3D) {
         try {
-          map.setProjection({ type: satelliteRef.current ? 'globe' : 'mercator' });
-          const aptExag = computeRealisticTerrainExaggeration(13.8, apt.lat, isSideBySide);
-          map.setTerrain({ source: 'terrain-dem', exaggeration: aptExag });
-          terrainActiveRef.current = true;
-          terrainExagRef.current = aptExag;
+          map.setProjection({ type: 'mercator' });
+          // Flatten 30m urban DSM on airport close-ups so runways/terminals stay razor-flat
+          map.setTerrain(null);
+          terrainActiveRef.current = false;
+          terrainExagRef.current = 0;
           if (map.getLayer('city-3d-buildings')) {
-            map.setLayoutProperty(
-              'city-3d-buildings',
-              'visibility',
-              satelliteRef.current ? 'none' : 'visible'
-            );
+            map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+          }
+          if (map.getLayer('terrain-hillshade')) {
+            map.setLayoutProperty('terrain-hillshade', 'visibility', 'none');
           }
         } catch {
           // ignore
@@ -3474,33 +3440,43 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const poi = curFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 
-    // Always-on global 3D terrain + Dark 3D OpenStreetMap buildings:
-    // Keep realistic 1.0x–1.35x AWS Terrarium relief enabled everywhere (never flatten bridges/waterfronts!),
-    // with crisp satellite imagery (no translucent boxes) in Satellite mode and solid 3D towers in Dark mode.
-    const isUrban3D =
-      poi.category === 'Skyline' || poi.category === 'Monument' || poi.category === 'Waterway';
+    // Global 3D landmark framing:
+    // - On close-up urban skylines (Manhattan, SF, Chicago, Tokyo, London) & waterfront monuments (Sydney Opera House),
+    //   disable 30m DSM terrain so flat satellite water/streets/roofs NEVER melt into lumpy mounds or dark creases!
+    // - Render 100% solid opaque 3D OSM buildings on Skylines (zero translucence!), and hide generic boxes on
+    //   waterfront Monuments in Satellite mode so iconic white roofs (Sydney Opera House) stay crystal clear.
+    // - Keep full realistic 3D AWS DEM terrain ON for all Mountains, Volcanoes, Glaciers, Canyons & Coastlines!
+    const isSkyline3D = poi.category === 'Skyline';
+    const isMonument3D = poi.category === 'Monument';
+    const isUrban3D = isSkyline3D || isMonument3D || poi.category === 'Waterway';
     const isCoastal3D = poi.category === 'Coastline' || poi.category === 'Island';
 
     if (use3D) {
       try {
-        map.setProjection({ type: satelliteRef.current ? 'globe' : 'mercator' });
-        const approxZoom = isUrban3D ? 13.8 : isCoastal3D ? 12.4 : 11.1;
-        const poiExag = computeRealisticTerrainExaggeration(approxZoom, poi.lat, isSideBySide);
-        map.setTerrain({
-          source: 'terrain-dem',
-          exaggeration: poiExag,
-        });
-        terrainActiveRef.current = true;
-        terrainExagRef.current = poiExag;
+        map.setProjection({ type: isUrban3D ? 'mercator' : 'globe' });
+        if (isUrban3D) {
+          map.setTerrain(null);
+          terrainActiveRef.current = false;
+          terrainExagRef.current = 0;
+        } else {
+          const approxZoom = isCoastal3D ? 12.4 : 11.1;
+          const poiExag = computeRealisticTerrainExaggeration(approxZoom, poi.lat, isSideBySide);
+          map.setTerrain({
+            source: 'terrain-dem',
+            exaggeration: poiExag,
+          });
+          terrainActiveRef.current = true;
+          terrainExagRef.current = poiExag;
+        }
         if (map.getLayer('city-3d-buildings')) {
           map.setLayoutProperty(
             'city-3d-buildings',
             'visibility',
-            satelliteRef.current ? 'none' : 'visible'
+            satelliteRef.current && isMonument3D ? 'none' : 'visible'
           );
         }
         if (map.getLayer('terrain-hillshade')) {
-          map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
+          map.setLayoutProperty('terrain-hillshade', 'visibility', isUrban3D ? 'none' : 'visible');
         }
       } catch {
         // ignore if style mid-load
@@ -3629,15 +3605,28 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         qualityMode !== 'eco' &&
         (z >= 4.5 || Boolean(windowViewSide));
 
-      // Keep pure 3D Globe on Satellite (Google Earth horizon + smooth zoom-scaled DEM terrain with zero river cliffs).
-      // Skip projection/terrain swaps during active playback so flight playback never hitches!
+      // Seamless globe <-> crisp mercator street transition for BOTH Satellite 3D and Dark 3D!
+      // Skip projection/terrain swaps during active playback so flight playback never hitches.
       if (!isSimulatingRef.current) {
+        const activePoiObj =
+          activeFlightRef.current && selectedPoiId
+            ? activeFlightRef.current.pois.find((p) => p.id === selectedPoiId)
+            : null;
+        const cCenter = map.getCenter();
+        const centerElevM = queryTerrainMeters(map, cCenter.lng, cCenter.lat);
+        const isFlatUrbanCloseup =
+          z >= 12.8 &&
+          (activePoiObj?.category === 'Skyline' ||
+            activePoiObj?.category === 'Monument' ||
+            activePoiObj?.category === 'Waterway' ||
+            centerElevM < 220);
+
         try {
           if (mode === '3d' && !terrainUnavailableRef.current) {
             const curProj = (map as unknown as { getProjection?: () => { type?: string } }).getProjection?.()?.type;
-            if (!satelliteEnabled && z >= 13.2 && curProj !== 'mercator') {
+            if (z >= 13.0 && curProj !== 'mercator') {
               map.setProjection({ type: 'mercator' });
-            } else if ((satelliteEnabled || z < 12.6) && curProj !== 'globe') {
+            } else if (z < 12.4 && curProj !== 'globe') {
               map.setProjection({ type: 'globe' });
             }
           }
@@ -3646,9 +3635,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
 
         try {
-          if (enableTerrain) {
-            // Keep 3D terrain ALWAYS ON globally with realistic latitude-tapered 1.0x–1.35x scale
-            const exag = computeRealisticTerrainExaggeration(z, map.getCenter().lat, isSideBySide);
+          if (enableTerrain && !isFlatUrbanCloseup) {
+            const exag = computeRealisticTerrainExaggeration(z, cCenter.lat, isSideBySide);
             if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - exag) > 0.08) {
               terrainActiveRef.current = true;
               terrainExagRef.current = exag;
@@ -3658,6 +3646,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             terrainActiveRef.current = false;
             terrainExagRef.current = 0;
             map.setTerrain(null);
+          }
+          if (map.getLayer('terrain-hillshade')) {
+            map.setLayoutProperty(
+              'terrain-hillshade',
+              'visibility',
+              isFlatUrbanCloseup ? 'none' : 'visible'
+            );
           }
         } catch {
           // ignore if style mid-load
