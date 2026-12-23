@@ -238,7 +238,7 @@ export async function fetchAirportMetar(
           return {
             icao,
             iata: iata.toUpperCase(),
-            rawMetar: m.rawOb,
+            rawOb: m.rawOb,
             flightCategory,
             ceilingLabel,
             windLabel:
