@@ -12,6 +12,7 @@ import {
   Eye,
   Globe,
   Plane,
+  Share2,
   Wifi,
 } from 'lucide-react';
 import {
@@ -3174,7 +3175,7 @@ export default function App() {
                         onClick={handleRecenterOnPlane}
                         aria-label="Recenter on aircraft"
                         title="Recenter on plane"
-                        className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+                        className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
                       >
                         <Plane className="w-3.5 h-3.5" />
                       </button>
@@ -3185,9 +3186,9 @@ export default function App() {
                             href={`https://earth.google.com/web/@${selectedPoi.lat.toFixed(4)},${selectedPoi.lon.toFixed(4)},${Math.max(500, Math.round((selectedPoi.elevationFt || 1500) * 0.3048))}a,12000d,35y,0h,55t,0r`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label={`Explore ${selectedPoi.name} in Google Earth 3D`}
-                            title={`Open ${selectedPoi.name} in 3D Google Earth`}
-                            className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
+                            aria-label={`Open ${selectedPoi.name} in Google Earth 3D`}
+                            title="Open in 3D Google Earth"
+                            className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
                           >
                             <Globe className="w-3.5 h-3.5" />
                           </a>
@@ -3195,14 +3196,44 @@ export default function App() {
                             href={getPoiGoogleSearchUrl(selectedPoi)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label={`Open ${selectedPoi.name} in Google`}
-                            title={`Learn more about ${selectedPoi.name}`}
-                            className="w-8 h-8 rounded-full bg-white/[0.09] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition"
+                            aria-label={`Search ${selectedPoi.name} on Google`}
+                            title="Search landmark on Google"
+                            className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
                         </>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                            const url = new URL(window.location.href);
+                            url.searchParams.set('from', activeFlight.origin.iata);
+                            url.searchParams.set('to', activeFlight.destination.iata);
+                            navigator
+                              .share({
+                                title: selectedPoi
+                                  ? `${selectedPoi.name} · ${activeFlight.origin.iata} → ${activeFlight.destination.iata}`
+                                  : `${activeFlight.origin.iata} → ${activeFlight.destination.iata} · Window Seat`,
+                                text: selectedPoi
+                                  ? `Spotted ${selectedPoi.name} from the ${selectedPoi.side === 'BOTH' ? 'window' : `${selectedPoi.side.toLowerCase()} window`} on Window Seat!`
+                                  : `Check the best window side and 3D sights for ${activeFlight.origin.iata} → ${activeFlight.destination.iata} on Window Seat.`,
+                                url: url.toString(),
+                              })
+                              .catch(() => handleCopyRouteLink());
+                          } else {
+                            handleCopyRouteLink();
+                          }
+                        }}
+                        aria-label="Share flight route with friends"
+                        title="Share route with friends"
+                        className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                      </button>
+
                       <button
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
@@ -3220,7 +3251,7 @@ export default function App() {
                           }
                         }}
                         aria-label="Close stop card"
-                        className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition"
+                        className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -3253,6 +3284,8 @@ export default function App() {
                     <p className="text-xs lg:text-[13px] text-white/80 leading-relaxed">
                       {isOrigin
                         ? `Departing ${airportStop.city} (${airportStop.iata}) — tap › to step through every landmark along your flight corridor to ${activeFlight.destination.city}. `
+                        : activeFlight.origin.iata === 'NP' && isDest
+                        ? `Arriving in Chicago (${airportStop.iata}) — first stop of many! Passing the snowy North Shore and Winnetka’s Home Alone house before lifting off to the next city. `
                         : `Arriving in ${airportStop.city} (${airportStop.iata}) after ${activeFlight.distanceMiles.toLocaleString()} miles — tap ‹ to revisit final approach landmarks. `}
                       <span className="text-white/65">{getAirportNearbyHighlights(airportStop)}</span>
                     </p>

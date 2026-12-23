@@ -356,3 +356,30 @@
     radial-gradient(1.2px 1.2px at 74% 72%, rgba(255, 255, 255, 0.5), transparent);
 }
 
+/* Gentle animated snowfall for Santa's Sleigh Route */
+@keyframes ws-snow-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--snow-o, 0.72);
+  }
+  88% {
+    opacity: var(--snow-o, 0.72);
+  }
+  100% {
+    transform: translate3d(var(--snow-dx, 24px), 110vh, 0);
+    opacity: 0;
+  }
+}
+
+.ws-snowflake {
+  position: absolute;
+  top: -12px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.96) 0%, rgba(224, 242, 254, 0.45) 65%, transparent 100%);
+  will-change: transform, opacity;
+  animation: ws-snow-fall var(--snow-dur, 9s) linear var(--snow-delay, 0s) infinite;
+}
+

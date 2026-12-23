@@ -995,6 +995,17 @@ function describeArrivalView(origin: AirportInfo, dest: AirportInfo, bearingDeg:
     dest.lat,
     dest.lon
   );
+  if (origin.iata === 'NP' && (dest.iata === 'ORD' || dest.iata === 'WIN')) {
+    return {
+      name: 'Chicago & North Shore Rooftops · First Stop of Many!',
+      category: 'Skyline',
+      side: 'BOTH',
+      litAtNight: true,
+      summary:
+        'Gliding south along snow-dusted Lake Michigan past Winnetka’s Home Alone house on Lincoln Avenue into Chicago’s glowing skyline — the first stop of many on Christmas Eve!',
+      photographyTip: 'Watch the snowy Lake Michigan bluffs and glowing holiday lights across Chicago before liftoff to the next city.',
+    };
+  }
   if (dest.iata === 'WIN') {
     return {
       name: 'Winnetka & McCallister Rooftop (Home Alone)',

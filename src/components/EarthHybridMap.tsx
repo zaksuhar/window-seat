@@ -2394,6 +2394,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
 
     const isSantaFlight = activeFlight.origin.iata === 'NP';
+    // Aviation Altitude Phase Color: Warm Amber Taxi/Ground -> Emerald Green Low-Alt Scenic Climb/Descent -> Sky Blue Cruise
+    const activePhaseColor =
+      liveAlt.altitudeFt <= 500 || flightProgressPct <= 1.5 || flightProgressPct >= 98.5
+        ? '#FBBF24'
+        : liveAlt.altitudeFt < 18000 || flightProgressPct < 20 || flightProgressPct > 80
+        ? '#30D158'
+        : '#38BDF8';
     if (
       planeWrapperRef.current &&
       planeWrapperRef.current.dataset.isSanta !== (isSantaFlight ? '1' : '0')
@@ -2537,6 +2544,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       planeOverlayRef.current.appendChild(wrapper);
       planeWrapperRef.current = wrapper;
+    }
+
+    if (planeSvgRef.current && !isSantaFlight) {
+      planeSvgRef.current.style.filter = `drop-shadow(0 0 8px ${activePhaseColor}CC) drop-shadow(0 2px 6px rgba(0,0,0,0.9))`;
     }
 
     if (planeSvgRef.current) {
@@ -3078,9 +3089,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const activeCoords = tracksByIdRef.current[curFlight.id] ?? [];
     let targetCenter: [number, number] = [poi.lon, poi.lat];
     let targetBearing = map.getBearing();
-    // Cap zoom in remote Arctic/polar/open-ocean regions so Esri World Imagery NEVER hits "Map data not yet available" tiles!
-    const isRemotePolar = Math.abs(poi.lat) >= 65 || poi.category === 'Aurora';
-    const targetZoom = isRemotePolar ? 7.8 : isUrban3D ? 13.6 : isCoastal3D ? 13.2 : 12.8;
+    // Cap zoom in remote Arctic/sub-Arctic/polar water & ice regions (e.g. Hudson Bay, Baffin Bay, North Pole)
+    // so Esri World Imagery NEVER hits grey "Map data not yet available" placeholder tiles!
+    const isRemotePolar =
+      Math.abs(poi.lat) >= 64 ||
+      poi.category === 'Aurora' ||
+      (Math.abs(poi.lat) >= 54 && /hudson|baffin|arctic|polar|ice|greenland|nunavut/i.test(poi.name));
+    const targetZoom = isRemotePolar ? 7.6 : isUrban3D ? 13.6 : isCoastal3D ? 13.2 : 12.8;
     const targetPitch = use3D ? (isRemotePolar ? 48 : isUrban3D ? 60 : 64) : 0;
 
     if (activeCoords.length >= 2) {
@@ -3506,7 +3521,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         aria-hidden="true"
       >
         <defs>
-          {/* FlightDeck altitude gradient: Yellow/Green takeoff -> Cyan/Indigo cruise -> Cyan/Green/Yellow approach */}
+          {/* Cohesive Aviation Altitude Spectrum: Amber Taxi/Ground -> Emerald Green Climb/Descent -> Stratosphere Sky Blue Cruise */}
           <linearGradient
             ref={svgAltGradRef}
             id="wsFlightDeckGrad"
@@ -3516,13 +3531,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             x2="100"
             y2="0"
           >
-            <stop offset="0%" stopColor="#30D158" />
-            <stop offset="16%" stopColor="#30D158" />
+            <stop offset="0%" stopColor="#FBBF24" />
+            <stop offset="4%" stopColor="#30D158" />
+            <stop offset="18%" stopColor="#30D158" />
             <stop offset="30%" stopColor="#38BDF8" />
-            <stop offset="50%" stopColor="#E2F1FF" />
+            <stop offset="50%" stopColor="#60A5FA" />
             <stop offset="70%" stopColor="#38BDF8" />
-            <stop offset="84%" stopColor="#30D158" />
-            <stop offset="100%" stopColor="#30D158" />
+            <stop offset="82%" stopColor="#30D158" />
+            <stop offset="96%" stopColor="#30D158" />
+            <stop offset="100%" stopColor="#FBBF24" />
           </linearGradient>
         </defs>
         {/* Home / Passport dotted light-grey/white upcoming flight arcs (zero-cost wide halo, no SVG blur filter!) */}
@@ -3618,6 +3635,37 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeLinejoin="round"
         />
       </svg>
+      {/* Gentle Animated Snowfall on Santa's Sleigh Route (pure GPU CSS particles, zero map lag) */}
+      {activeFlight?.origin.iata === 'NP' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden z-[12]"
+        >
+          {Array.from({ length: 28 }, (_, i) => {
+            const leftPct = (i * 37 + 7) % 100;
+            const sizePx = 2.5 + ((i * 13) % 4);
+            const durSec = 6.5 + ((i * 19) % 7);
+            const delaySec = -((i * 2.3) % 11);
+            const dxPx = ((i % 2 === 0 ? 1 : -1) * (14 + ((i * 11) % 28)));
+            const opacity = 0.42 + ((i * 7) % 45) / 100;
+            return (
+              <span
+                key={i}
+                className="ws-snowflake"
+                style={{
+                  left: `${leftPct}%`,
+                  width: `${sizePx}px`,
+                  height: `${sizePx}px`,
+                  ['--snow-dur' as string]: `${durSec.toFixed(1)}s`,
+                  ['--snow-delay' as string]: `${delaySec.toFixed(1)}s`,
+                  ['--snow-dx' as string]: `${dxPx}px`,
+                  ['--snow-o' as string]: opacity.toFixed(2),
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
       {/* Clickable Grey Discovery Dots (Google Maps-progressive, shown at zoom >= 8.5) */}
       <div
         ref={exploreOverlayRef}

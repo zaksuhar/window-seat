@@ -123,10 +123,18 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={onClose}
+            aria-label="Back to active flight"
+            className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 text-white flex items-center justify-center transition shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={onGoHome}
             aria-label="Go to Window Seat homepage"
             title="Homepage"
-            className="w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 text-white/85 hover:text-white flex items-center justify-center transition"
+            className="w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 text-white/85 hover:text-white flex items-center justify-center transition shrink-0"
           >
             <Home className="w-4 h-4" />
           </button>
@@ -134,18 +142,10 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
             type="button"
             onClick={onOpenAddFlight}
             aria-label="Add flight or check route"
-            className="lg:hidden h-10 px-3.5 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 text-xs font-bold flex items-center gap-1.5 transition"
+            className="lg:hidden h-10 px-3.5 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 text-xs font-bold flex items-center gap-1.5 transition shrink-0 whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Flight</span>
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Back to active flight"
-            className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 text-white flex items-center justify-center transition"
-          >
-            <X className="w-4 h-4" />
           </button>
         </div>
       </div>

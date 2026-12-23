@@ -10,7 +10,9 @@ interface HeroMini3DPreviewProps {
 interface LandmarkCardSpec {
   id: 'manhattan' | 'glacier';
   title: string;
-  stopLabel: string;
+  stopIndexLabel: string;
+  etaLabel: string;
+  altitudeLabel: string;
   side: 'LEFT' | 'RIGHT';
   center: [number, number];
   pin: [number, number];
@@ -25,32 +27,38 @@ const LANDMARK_CARDS: LandmarkCardSpec[] = [
   {
     id: 'manhattan',
     title: 'Midtown Manhattan Skyline',
-    stopLabel: 'Manhattan Skyline · 8,200 ft',
+    stopIndexLabel: '3/12',
+    etaLabel: '4m',
+    altitudeLabel: '8,200 ft',
     side: 'RIGHT',
-    center: [-73.9857, 40.7484],
+    // Framed slightly south of Empire State Building looking NNE so the iconic spire & Midtown skyline rise cleanly in 3D
+    center: [-73.9857, 40.7455],
     pin: [-73.9857, 40.7484],
-    zoom: 14.3,
-    pitch: 64,
-    bearing: 28,
-    orbitDelta: 16,
+    zoom: 13.75,
+    pitch: 66,
+    bearing: 16,
+    orbitDelta: 18,
     isUrbanBuildings: true,
   },
   {
     id: 'glacier',
     title: 'Glacier National Park',
-    stopLabel: 'Glacier National Park · 36,000 ft',
+    stopIndexLabel: '8/12',
+    etaLabel: '3h 48m',
+    altitudeLabel: '36,000 ft',
     side: 'LEFT',
-    center: [-113.7825, 48.9408],
-    pin: [-113.7825, 48.9408],
-    zoom: 11.2,
-    pitch: 64,
-    bearing: 306,
-    orbitDelta: 16,
+    // Centered on Logan Pass / Mount Gould / Grinnell Glacier alpine ridge so jagged 3D mountain peaks fill the frame
+    center: [-113.7195, 48.7595],
+    pin: [-113.7195, 48.7595],
+    zoom: 11.45,
+    pitch: 68,
+    bearing: 294,
+    orbitDelta: 18,
     isUrbanBuildings: false,
   },
 ];
 
-function buildRouteGeoJson(pin: [number, number]): GeoJSON.FeatureCollection {
+function buildRouteGeoJson(): GeoJSON.FeatureCollection {
   const jfk: [number, number] = [-73.7781, 40.6413];
   const yvr: [number, number] = [-123.1815, 49.1967];
   const coords: Array<[number, number]> = [];
@@ -68,11 +76,6 @@ function buildRouteGeoJson(pin: [number, number]): GeoJSON.FeatureCollection {
           coordinates: coords,
         },
       },
-      {
-        type: 'Feature',
-        properties: { kind: 'pin' },
-        geometry: { type: 'Point', coordinates: pin },
-      },
     ],
   };
 }
@@ -84,6 +87,7 @@ const DarkEarthLandmarkCard: React.FC<{
 }> = ({ spec, inView, onLaunchRoute }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const pinElRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!inView || !containerRef.current) return;
@@ -97,13 +101,12 @@ const DarkEarthLandmarkCard: React.FC<{
         const mod = await import('maplibre-gl');
         if (cancelled || !containerRef.current) return;
         const MapLibre = mod.Map;
-        const pinColor = spec.side === 'LEFT' ? '#38BDF8' : '#FF9F0A';
 
         map = new MapLibre({
           container: containerRef.current,
           attributionControl: false,
           interactive: false,
-          maxPitch: 74,
+          maxPitch: 75,
           pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
           center: spec.center,
           zoom: spec.zoom,
@@ -112,6 +115,12 @@ const DarkEarthLandmarkCard: React.FC<{
           style: {
             version: 8,
             glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+            light: {
+              anchor: 'viewport',
+              color: '#E8F2FF',
+              intensity: 0.65,
+              position: [1.4, 210, 42],
+            },
             sources: {
               'dark-basemap': {
                 type: 'raster',
@@ -134,20 +143,20 @@ const DarkEarthLandmarkCard: React.FC<{
               },
               'route-data': {
                 type: 'geojson',
-                data: buildRouteGeoJson(spec.pin),
+                data: buildRouteGeoJson(),
               },
             },
             layers: [
-              { id: 'bg', type: 'background', paint: { 'background-color': '#090D14' } },
+              { id: 'bg', type: 'background', paint: { 'background-color': '#080C13' } },
               {
                 id: 'dark-base-layer',
                 type: 'raster',
                 source: 'dark-basemap',
                 paint: {
-                  'raster-opacity': 0.92,
-                  'raster-brightness-min': 0.02,
-                  'raster-brightness-max': 0.45,
-                  'raster-contrast': 0.25,
+                  'raster-opacity': 0.9,
+                  'raster-brightness-min': 0.03,
+                  'raster-brightness-max': 0.48,
+                  'raster-contrast': 0.28,
                 },
               },
               {
@@ -156,7 +165,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 source: 'openfreemap-vector',
                 'source-layer': 'water',
                 paint: {
-                  'fill-color': '#040811',
+                  'fill-color': '#030710',
                 },
               },
               {
@@ -165,8 +174,8 @@ const DarkEarthLandmarkCard: React.FC<{
                 source: 'openfreemap-vector',
                 'source-layer': 'park',
                 paint: {
-                  'fill-color': '#0E1C1A',
-                  'fill-opacity': 0.65,
+                  'fill-color': '#0C1A17',
+                  'fill-opacity': 0.72,
                 },
               },
               {
@@ -176,9 +185,9 @@ const DarkEarthLandmarkCard: React.FC<{
                 'source-layer': 'transportation',
                 minzoom: 9,
                 paint: {
-                  'line-color': '#1F2B3E',
-                  'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 14, 1.4],
-                  'line-opacity': 0.72,
+                  'line-color': '#233248',
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 14, 1.5],
+                  'line-opacity': 0.76,
                 },
               },
               {
@@ -190,10 +199,10 @@ const DarkEarthLandmarkCard: React.FC<{
                 },
                 paint: {
                   'hillshade-illumination-direction': 315,
-                  'hillshade-exaggeration': 0.78,
-                  'hillshade-shadow-color': '#02050A',
-                  'hillshade-highlight-color': '#3A536B',
-                  'hillshade-accent-color': '#182A3A',
+                  'hillshade-exaggeration': 0.88,
+                  'hillshade-shadow-color': '#02050B',
+                  'hillshade-highlight-color': '#6A94BD',
+                  'hillshade-accent-color': '#21384F',
                 },
               },
               {
@@ -201,7 +210,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 type: 'fill-extrusion',
                 source: 'openfreemap-vector',
                 'source-layer': 'building',
-                minzoom: 12.5,
+                minzoom: 12.2,
                 layout: {
                   visibility: spec.isUrbanBuildings ? 'visible' : 'none',
                 },
@@ -209,19 +218,21 @@ const DarkEarthLandmarkCard: React.FC<{
                   'fill-extrusion-color': [
                     'interpolate',
                     ['linear'],
-                    ['coalesce', ['get', 'render_height'], 12],
+                    ['coalesce', ['get', 'render_height'], 14],
                     0,
-                    '#171E2B',
+                    '#171F2E',
                     60,
-                    '#263143',
-                    180,
-                    '#3B4A62',
-                    350,
-                    '#556887',
+                    '#263449',
+                    160,
+                    '#3F5472',
+                    280,
+                    '#6482AD',
+                    380,
+                    '#8FB3E0',
                   ],
-                  'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 12],
+                  'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 14],
                   'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-                  'fill-extrusion-opacity': 0.95,
+                  'fill-extrusion-opacity': 0.96,
                   'fill-extrusion-vertical-gradient': true,
                 },
               },
@@ -233,7 +244,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 paint: {
                   'line-color': '#38BDF8',
                   'line-width': 9,
-                  'line-opacity': 0.36,
+                  'line-opacity': 0.34,
                   'line-blur': 4,
                 },
               },
@@ -244,32 +255,9 @@ const DarkEarthLandmarkCard: React.FC<{
                 filter: ['==', ['geometry-type'], 'LineString'],
                 paint: {
                   'line-color': '#38BDF8',
-                  'line-width': 2.6,
+                  'line-width': 2.5,
                   'line-dasharray': [2.2, 1.8],
                   'line-opacity': 0.95,
-                },
-              },
-              {
-                id: 'poi-ring',
-                type: 'circle',
-                source: 'route-data',
-                filter: ['==', ['geometry-type'], 'Point'],
-                paint: {
-                  'circle-radius': 9,
-                  'circle-color': pinColor,
-                  'circle-opacity': 0.34,
-                },
-              },
-              {
-                id: 'poi-dot',
-                type: 'circle',
-                source: 'route-data',
-                filter: ['==', ['geometry-type'], 'Point'],
-                paint: {
-                  'circle-radius': 4.5,
-                  'circle-color': pinColor,
-                  'circle-stroke-color': '#FFFFFF',
-                  'circle-stroke-width': 1.8,
                 },
               },
             ],
@@ -278,15 +266,28 @@ const DarkEarthLandmarkCard: React.FC<{
 
         mapRef.current = map;
 
+        const syncPinPosition = () => {
+          if (!map || !pinElRef.current) return;
+          const pt = map.project(spec.pin);
+          if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+            pinElRef.current.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+            pinElRef.current.style.opacity = '1';
+          }
+        };
+
+        map.on('render', syncPinPosition);
+        map.on('move', syncPinPosition);
+
         map.on('load', () => {
           if (cancelled || !map) return;
           try {
             if (!spec.isUrbanBuildings) {
-              map.setTerrain({ source: 'terrain-dem', exaggeration: 2.2 });
+              map.setTerrain({ source: 'terrain-dem', exaggeration: 2.55 });
             }
           } catch {
             // ignore if terrain unsupported
           }
+          syncPinPosition();
           const glide = () => {
             if (cancelled || !mapRef.current) return;
             mapRef.current.easeTo({
@@ -315,31 +316,60 @@ const DarkEarthLandmarkCard: React.FC<{
     };
   }, [inView, spec]);
 
+  const pinBg = spec.side === 'LEFT' ? '#38BDF8' : '#FF9F0A';
+
   return (
     <button
       type="button"
       onClick={onLaunchRoute}
-      className="group relative w-full h-[215px] sm:h-[245px] rounded-[24px] bg-[#080C13] border border-white/[0.1] hover:border-white/[0.24] overflow-hidden shadow-[0_20px_54px_rgba(0,0,0,0.85)] transition cursor-pointer text-left"
+      className="group relative w-full h-[228px] sm:h-[256px] rounded-[24px] bg-[#080C13] border border-white/[0.1] hover:border-white/[0.24] overflow-hidden shadow-[0_20px_54px_rgba(0,0,0,0.85)] transition cursor-pointer text-left"
     >
       <div ref={containerRef} className="absolute inset-0 w-full h-full pointer-events-none" />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-transparent to-black/25 z-10" />
 
-      {/* Floating Scenic Stop Pill Centered Above Landmark */}
-      <div className="pointer-events-none absolute top-3.5 left-4 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 border border-white/[0.14] backdrop-blur-md text-[10.5px] font-semibold text-white/90">
+      {/* Screen-Projected Glowing POI Pin (Never Buried Under 3D Skyscrapers or Mountain Terrain!) */}
+      <div
+        ref={pinElRef}
+        style={{ opacity: 0 }}
+        className="pointer-events-none absolute top-0 left-0 z-[15] flex items-center justify-center will-change-transform"
+        aria-hidden="true"
+      >
         <span
-          className={`w-2 h-2 rounded-full ${
-            spec.side === 'LEFT' ? 'bg-[#38BDF8]' : 'bg-[#FF9F0A]'
-          }`}
+          className="absolute w-7 h-7 rounded-full animate-ping opacity-35"
+          style={{ backgroundColor: pinBg }}
         />
-        <span>{spec.stopLabel}</span>
+        <span
+          className="relative w-3.5 h-3.5 rounded-full border-2 border-white shadow-[0_2px_12px_rgba(0,0,0,0.85)]"
+          style={{
+            backgroundColor: pinBg,
+            boxShadow: `0 0 0 5px ${pinBg}44, 0 2px 10px rgba(0,0,0,0.85)`,
+          }}
+        />
       </div>
 
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-transparent to-black/30 z-10" />
+
+      {/* Top Row: Stop Index (3/12 · 8/12) + Time + Altitude */}
+      <div className="pointer-events-none absolute top-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/78 border border-white/[0.14] backdrop-blur-md text-[10.5px] font-semibold text-white/92 font-mono-tabular">
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ backgroundColor: pinBg }}
+          />
+          <span>{spec.stopIndexLabel}</span>
+          <span className="text-white/35">·</span>
+          <span>{spec.etaLabel}</span>
+          <span className="text-white/35">·</span>
+          <span>{spec.altitudeLabel}</span>
+        </div>
+      </div>
+
+      {/* Bottom Row: Landmark Title + Side Badge */}
       <div className="absolute bottom-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2">
         <span className="text-[14px] sm:text-[15px] font-bold text-white tracking-tight group-hover:text-[#38BDF8] transition">
           {spec.title}
         </span>
         <span
-          className={`px-2 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md ${
+          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold backdrop-blur-md shrink-0 ${
             spec.side === 'LEFT'
               ? 'bg-[#38BDF8]/20 text-[#38BDF8] border border-[#38BDF8]/35'
               : 'bg-[#FF9F0A]/20 text-[#FF9F0A] border border-[#FF9F0A]/35'

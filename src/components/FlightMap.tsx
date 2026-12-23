@@ -215,13 +215,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
     }
   }, [focusPlaneTrigger]);
 
-  // Automatically switch to 3D Satellite when entering "Look Out Your Window" mode
-  useEffect(() => {
-    if (windowViewSide && !isOffline && !webglFailed) {
-      setMode('3d');
-      setSatelliteEnabled(true);
-    }
-  }, [windowViewSide, isOffline, webglFailed]);
+  // Respect user's explicit 2D/3D and Dark/Satellite toggles across the ENTIRE experience (never override 2D back to 3D!)
 
   const useMapLibreGlobe = !isOffline && !webglFailed;
   const showEarthHybrid = satelliteEnabled && useMapLibreGlobe;
@@ -1236,8 +1230,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
           - Desktop: sleek unified vertical map control rail */}
       {(() => {
         const isMobileExpanded = !isSideBySide && (mobileDockDetent === 'full' || hideFloatingControls);
-        const isCollapsedRail =
-          isMobileExpanded || (!isSideBySide && hasOpenMapCard) || railCollapsed;
+        const isCollapsedRail = isMobileExpanded || railCollapsed;
 
         return (
           <>

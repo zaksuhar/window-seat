@@ -8,9 +8,12 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  Globe,
   Lock,
+  Mail,
   Monitor,
   Plane,
+  Share2,
   Smartphone,
   Sparkles,
   Sun,
@@ -203,10 +206,10 @@ const ICONIC_LANDMARKS = [
   },
   {
     name: "🎄 Santa's Sleigh Route",
-    subtitle: 'North Pole to Home Alone house',
-    routeLabel: 'NP → WIN',
+    subtitle: 'North Pole to Chicago · First stop of many!',
+    routeLabel: 'NP → ORD',
     origin: 'NP',
-    dest: 'WIN',
+    dest: 'ORD',
     side: 'Both',
     lat: 74.5,
     lon: -78.5,
@@ -1037,6 +1040,109 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <HeroMini3DPreview onLaunchRoute={() => onSelectRoute('JFK', 'YVR')} />
       </section>
 
+      {/* Install Window Seat PWA + Flighty-Style Fast Import & Share Strip (Right Under Glacier 3D Module) */}
+      <section id="download" className="py-14 px-4 sm:px-6 border-t border-white/[0.08]">
+        <div className="max-w-5xl mx-auto space-y-4">
+          <div className="rounded-[28px] bg-[#0A0B0E] border border-white/[0.1] p-6 sm:p-8 space-y-5">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Progressive Web App</span>
+              </div>
+              <h2 className="font-display text-[24px] sm:text-[28px] font-bold text-white tracking-tight">
+                Install Window Seat
+              </h2>
+              <p className="text-[13px] text-[#9CA3AF] leading-relaxed max-w-2xl">
+                Add Window Seat to your Home Screen or Dock for instant full-screen launch and automatic Airplane-Mode maps at 35,000 ft, with no App Store download needed.
+              </p>
+            </div>
+
+            {isInstalled ? (
+              <div className="rounded-2xl bg-[#34D399]/10 border border-[#34D399]/30 px-4 py-3 text-[12.5px] font-semibold text-[#34D399] inline-flex items-center gap-2">
+                <Check className="w-4 h-4 shrink-0" />
+                <span>Window Seat is installed on this device</span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setInstallGuide('ios')}
+                  className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
+                >
+                  <AppleLogo className="w-4 h-4 shrink-0" />
+                  <span>Install on iOS</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isInstallable) {
+                      install();
+                    } else {
+                      setInstallGuide('android');
+                    }
+                  }}
+                  className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
+                >
+                  <AndroidLogo className="w-4 h-4 shrink-0 text-[#34D399]" />
+                  <span>Install on Android</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isInstallable) {
+                      install();
+                    } else {
+                      setInstallGuide('desktop');
+                    }
+                  }}
+                  className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
+                >
+                  <Monitor className="w-4 h-4 shrink-0 text-[#38BDF8]" />
+                  <span>Install on Desktop</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Flighty-Style Fast Import + Share & Explore Strip */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-[24px] bg-[#0A0B0E] border border-white/[0.09] p-5 sm:p-6 space-y-2.5">
+              <div className="w-9 h-9 rounded-xl bg-white/[0.07] text-[#38BDF8] flex items-center justify-center">
+                <Mail className="w-4 h-4" />
+              </div>
+              <h3 className="font-display text-[17px] font-bold text-white tracking-tight">
+                Import your flights in seconds
+              </h3>
+              <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
+                Pull upcoming trips from Gmail, scan a boarding pass screenshot, or drop in a Flighty CSV or Calendar (.ics) export. Zero manual typing.
+              </p>
+            </div>
+
+            <div className="rounded-[24px] bg-[#0A0B0E] border border-white/[0.09] p-5 sm:p-6 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-white/[0.07] text-[#34D399] flex items-center justify-center">
+                  <Share2 className="w-4 h-4" />
+                </div>
+                <div className="w-9 h-9 rounded-xl bg-white/[0.07] text-white/80 flex items-center justify-center">
+                  <Globe className="w-4 h-4" />
+                </div>
+                <div className="w-9 h-9 rounded-xl bg-white/[0.07] text-white/80 flex items-center justify-center">
+                  <ExternalLink className="w-4 h-4" />
+                </div>
+              </div>
+              <h3 className="font-display text-[17px] font-bold text-white tracking-tight">
+                Share views &amp; jump to Google Earth
+              </h3>
+              <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
+                Send your timed window guide to friends and travel companions in one tap, or open any landmark straight in 3D Google Earth and Google Search.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Featured Scenic Routes Grid (Norway · Matterhorn · Dolomites · Patagonia · Hawaiʻi · New Zealand) */}
       <section id="routes" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-5xl mx-auto space-y-8">
@@ -1277,72 +1383,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             {copiedPrompt ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
             <span>{copiedPrompt ? 'Copied Prompt' : 'Copy Prompt'}</span>
           </button>
-        </div>
-      </section>
-
-      {/* Install Window Seat PWA Section (iOS · Android · Desktop) */}
-      <section id="download" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
-        <div className="max-w-3xl mx-auto rounded-[28px] bg-[#0A0B0E] border border-white/[0.1] p-6 sm:p-8 space-y-5">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>Progressive Web App</span>
-            </div>
-            <h2 className="font-display text-[24px] sm:text-[28px] font-bold text-white tracking-tight">
-              Install Window Seat
-            </h2>
-            <p className="text-[13px] text-[#9CA3AF] leading-relaxed">
-              Add Window Seat to your Home Screen or Dock for instant full-screen launch and offline Airplane-Mode maps, with no App Store download needed.
-            </p>
-          </div>
-
-          {isInstalled ? (
-            <div className="rounded-2xl bg-[#34D399]/10 border border-[#34D399]/30 px-4 py-3 text-[12.5px] font-semibold text-[#34D399] inline-flex items-center gap-2">
-              <Check className="w-4 h-4 shrink-0" />
-              <span>Window Seat is installed on this device</span>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setInstallGuide('ios')}
-                className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
-              >
-                <AppleLogo className="w-4 h-4 shrink-0" />
-                <span>Install on iOS</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (isInstallable) {
-                    install();
-                  } else {
-                    setInstallGuide('android');
-                  }
-                }}
-                className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
-              >
-                <AndroidLogo className="w-4 h-4 shrink-0 text-[#34D399]" />
-                <span>Install on Android</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (isInstallable) {
-                    install();
-                  } else {
-                    setInstallGuide('desktop');
-                  }
-                }}
-                className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
-              >
-                <Monitor className="w-4 h-4 shrink-0 text-[#38BDF8]" />
-                <span>Install on Desktop</span>
-              </button>
-            </div>
-          )}
         </div>
       </section>
 
