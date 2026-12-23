@@ -681,8 +681,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <span>3D Scenic Flight Path Guide</span>
           </div>
 
-          <h1 className="font-display text-[40px] sm:text-[58px] font-bold tracking-[-0.03em] text-white leading-[1.03]">
-            Window Seat
+          <h1 className="mx-auto font-display text-[clamp(23px,6.3vw,56px)] font-bold tracking-[-0.03em] text-white leading-[1.06]">
+            <span className="block whitespace-nowrap">Stop Missing</span>
+            <span className="block whitespace-nowrap">Epic Views Out the Window</span>
           </h1>
 
           <p className="max-w-xl mx-auto text-[15px] sm:text-[17px] text-[#9CA3AF] leading-relaxed">
