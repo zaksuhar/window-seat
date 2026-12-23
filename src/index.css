@@ -378,8 +378,7 @@
   position: absolute;
   top: -16px;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.98) 0%, rgba(224, 242, 254, 0.72) 55%, rgba(186, 230, 253, 0) 100%);
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.75), 0 1px 4px rgba(15, 23, 42, 0.55);
+  background: rgba(240, 249, 255, 0.92);
   will-change: transform, opacity;
   animation: ws-snow-fall var(--snow-dur, 8s) linear var(--snow-delay, 0s) infinite;
 }

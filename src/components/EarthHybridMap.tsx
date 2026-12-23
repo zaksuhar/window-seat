@@ -1225,7 +1225,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const satelliteRef = useRef(satelliteEnabled);
   satelliteRef.current = satelliteEnabled;
   const progressRef = useRef(flightProgressPct);
-  progressRef.current = flightProgressPct;
+  // During active 60/120fps playback, flightPlaybackStore is the single source of truth —
+  // never overwrite progressRef backwards from React's 4Hz HUD state re-renders!
+  if (!isSimulating || flightPlaybackStore.getFlightId() !== activeFlight?.id) {
+    progressRef.current = flightProgressPct;
+  }
   const terrainUnavailableRef = useRef(terrainUnavailable);
   terrainUnavailableRef.current = terrainUnavailable;
   const activeFlightRef = useRef(activeFlight);
@@ -1265,6 +1269,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     let cachedActiveId: string | null = null;
     let cachedRawTerrain: Array<[number, number] | null> = [];
     let cachedSmoothedElevated: Array<[number, number] | null> = [];
+    let cachedTerrElevM: Float32Array = new Float32Array(0);
+    let secondaryHiddenForPlay = false;
+    let lastPoiCollisionTs = 0;
     let cachedMaxLiftPx = 0;
     let cachedMaxJumpPx = 1200;
     let cachedIs3DGlobe = true;
@@ -1442,12 +1449,34 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       if (cameraChanged) {
         lastCameraPoseSig = cameraPoseSig;
-        cachedActiveId = curActive?.id ?? null;
+        if (cachedActiveId !== (curActive?.id ?? null)) {
+          cachedActiveId = curActive?.id ?? null;
+          cachedTerrElevM = new Float32Array(0);
+        }
         cachedIs3DGlobe = is3DGlobe;
 
         const hasActive = Boolean(curActive);
+        const playing = isSimulatingRef.current;
+
+        // During active 60/120fps playback, hide secondary catalog airports & explore dots ONCE
+        // instead of projecting and mutating 150+ DOM elements on every single frame!
+        if (playing) {
+          if (!secondaryHiddenForPlay) {
+            secondaryHiddenForPlay = true;
+            for (const item of airportDomItemsRef.current) {
+              if (!item.isPrimary) item.el.style.display = 'none';
+            }
+            for (const { el } of exploreDomItemsRef.current) {
+              el.style.display = 'none';
+            }
+          }
+        } else if (secondaryHiddenForPlay) {
+          secondaryHiddenForPlay = false;
+        }
+
         for (const item of airportDomItemsRef.current) {
           const { apt, el, isPrimary } = item;
+          if (playing && !isPrimary) continue;
           if (!isPrimary && (curZoom < (hasActive ? 7.5 : 6.0) || (hasActive && curZoom >= 11.2))) {
             el.style.display = 'none';
             continue;
@@ -1485,33 +1514,38 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
         }
 
-        for (const { item, el } of exploreDomItemsRef.current) {
-          if (curZoom < 8.5) {
-            el.style.display = 'none';
-            continue;
+        if (!playing) {
+          for (const { item, el } of exploreDomItemsRef.current) {
+            if (curZoom < 8.5) {
+              el.style.display = 'none';
+              continue;
+            }
+            if (is3DGlobe && !isPointVisibleOnGlobe(item.lon, item.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
+              el.style.display = 'none';
+              continue;
+            }
+            const pt = projectGeoPoint(map, item.lon, item.lat, is3DGlobe, mapCenter.lng);
+            if (
+              !Number.isFinite(pt.x) ||
+              !Number.isFinite(pt.y) ||
+              pt.x < -28 ||
+              pt.x > viewW + 28 ||
+              pt.y < -28 ||
+              pt.y > viewH + 28
+            ) {
+              el.style.display = 'none';
+              continue;
+            }
+            el.style.display = '';
+            el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
           }
-          if (is3DGlobe && !isPointVisibleOnGlobe(item.lon, item.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
-            el.style.display = 'none';
-            continue;
-          }
-          const pt = projectGeoPoint(map, item.lon, item.lat, is3DGlobe, mapCenter.lng);
-          if (
-            !Number.isFinite(pt.x) ||
-            !Number.isFinite(pt.y) ||
-            pt.x < -28 ||
-            pt.x > viewW + 28 ||
-            pt.y < -28 ||
-            pt.y > viewH + 28
-          ) {
-            el.style.display = 'none';
-            continue;
-          }
-          el.style.display = '';
-          el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
         }
 
         // 3D Globe Backface Culling + 2D Date-Line Unwrapping + Label Collision Avoidance for POI Pins
-        if (poiMarkersRef.current.size > 0) {
+        // Throttled to ~8Hz during active playback so O(n^2) box checks never contend with 60/120fps frames
+        const nowColTs = performance.now();
+        if (poiMarkersRef.current.size > 0 && (!playing || nowColTs - lastPoiCollisionTs >= 120)) {
+          lastPoiCollisionTs = nowColTs;
           const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
           const entries = Array.from(poiMarkersRef.current.values()).sort(
             (a, b) => Number(b.container.dataset.baseZ || '5') - Number(a.container.dataset.baseZ || '5')
@@ -1626,6 +1660,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         const rawElevated: Array<[number, number] | null> = new Array(activeCoords.length);
         const activeTerrExag = terrainActiveRef.current ? terrainExagRef.current : 0;
 
+        if (cachedTerrElevM.length !== activeCoords.length) {
+          cachedTerrElevM = new Float32Array(activeCoords.length);
+          cachedTerrElevM.fill(-1);
+        }
+
+        let lastSampledElevM = 0;
         for (let i = 0; i < activeCoords.length; i++) {
           const [lon, lat] = activeCoords[i];
           if (is3DGlobe && !isFrontHemisphere(lon, lat, mapCenter.lng, mapCenter.lat)) {
@@ -1646,9 +1686,31 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           }
           rawTerrain[i] = [pt.x, pt.y];
           const lift = maxLiftPx > 0.5 && altRatios ? altRatios[i] * maxLiftPx : 0;
-          // Subtract underlying DEM terrain pixel height so the cruise path stays dead-level above
-          // sea level while 3D mountains roll smoothly underneath (eliminates mountain bounce!).
-          const terrElevM = activeTerrExag > 0 && lift > 2 ? queryTerrainMeters(map, lon, lat) : 0;
+          // O(1) cached terrain elevation: only sample DEM for visible on-screen stride-4 vertices once,
+          // eliminating 320x/frame DEM raycasts while keeping the cruise line dead-level above 3D mountains!
+          let terrElevM = 0;
+          if (activeTerrExag > 0 && lift > 2) {
+            const cachedVal = cachedTerrElevM[i];
+            if (cachedVal >= 0) {
+              terrElevM = cachedVal;
+              lastSampledElevM = cachedVal;
+            } else {
+              const onScreen =
+                pt.x >= -90 && pt.x <= viewW + 90 && pt.y >= -90 && pt.y <= viewH + 90;
+              if (onScreen && (i % 4 === 0 || i === activeCoords.length - 1)) {
+                const q = queryTerrainMeters(map, lon, lat);
+                if (q > 0) {
+                  cachedTerrElevM[i] = q;
+                  terrElevM = q;
+                  lastSampledElevM = q;
+                } else {
+                  terrElevM = lastSampledElevM * 0.5;
+                }
+              } else if (onScreen) {
+                terrElevM = lastSampledElevM;
+              }
+            }
+          }
           const terrPx =
             terrElevM > 0
               ? computeTerrainPixelOffset(terrElevM, curZoom, lat, curPitch, activeTerrExag)
@@ -2740,9 +2802,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : '';
     const brandMeta = getAirlineBrandMeta(activeFlight.airlineCode, activeFlight.brandColor);
 
-    // Sync Day/Night globe shadow only when scrubbing/paused or every >= 10% during active playback (zero mid-flight hitches)
-    const nightDeltaThreshold = isSimulatingRef.current ? 10 : 2;
-    if (Math.abs(flightProgressPct - lastNightPctRef.current) >= nightDeltaThreshold) {
+    // Sync Day/Night globe shadow only when paused or scrubbing — never re-triangulate GeoJSON on the WebGL worker mid-flight!
+    if (!isSimulatingRef.current && Math.abs(flightProgressPct - lastNightPctRef.current) >= 2) {
       lastNightPctRef.current = flightProgressPct;
       const nightSrc = map.getSource('night-terminator') as GeoJSONSource | undefined;
       if (nightSrc) {
@@ -2926,7 +2987,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (planeCallsignRef.current && planeCallsignRef.current.textContent !== labelText) {
       planeCallsignRef.current.textContent = labelText;
     }
-    redrawSvgRoutes();
+    // During active playback, flightPlaybackStore already drives redrawSvgRoutes at 60/120fps — skip redundant 4Hz redraws
+    if (!isSimulatingRef.current) {
+      redrawSvgRoutes();
+    }
   }, [mapReady, styleRevision, activeFlight, tracksById, flightProgressPct, planeLabelMode, windowViewSide, redrawSvgRoutes]);
 
   // Manage Origin / Destination Airport Code Pills (screen-locked directly to exact SVG route endpoints)
@@ -3851,23 +3915,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         orbitRafRef.current = null;
       }
 
-      if (target.use3DCam) {
+      // Initialize 3D terrain ONCE when playback starts — NEVER call setTerrain() mid-flight
+      // (rebuilding MapLibre's GPU terrain mesh while flying across latitudes causes 100-250ms hitches!)
+      if (target.use3DCam && !terrainActiveRef.current) {
         const desiredExag = computeRealisticTerrainExaggeration(
           target.zoom,
           target.planeLat,
           isSideBySideRef.current
         );
-        if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - desiredExag) >= 0.14) {
-          try {
-            map.setTerrain({
-              source: 'terrain-dem',
-              exaggeration: desiredExag,
-            });
-            terrainActiveRef.current = true;
-            terrainExagRef.current = desiredExag;
-          } catch {
-            // ignore
-          }
+        try {
+          map.setTerrain({
+            source: 'terrain-dem',
+            exaggeration: desiredExag,
+          });
+          terrainActiveRef.current = true;
+          terrainExagRef.current = desiredExag;
+        } catch {
+          // ignore
         }
       }
 
@@ -4026,6 +4090,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         camDamperRafRef.current = null;
       }
       camLiveRef.current = null;
+      return;
+    }
+    // While actively playing, flightPlaybackStore drives stepDamperOnce inside the single rAF loop —
+    // never double-step out-of-phase when React's 4Hz flightProgressPct updates!
+    if (isSimulating && camLiveRef.current && camLiveRef.current.flightId === activeFlight.id) {
       return;
     }
     wakeCameraDamperRef.current?.();
@@ -4233,19 +4302,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeLinejoin="round"
         />
       </svg>
-      {/* Soft Animated Snowfall on Santa's Sleigh Route (z-18 above map & markers, pure GPU CSS particles) */}
+      {/* Lightweight Animated Snowfall on Santa's Sleigh Route (18 GPU-friendly particles, zero box-shadow overhead) */}
       {activeFlight?.origin.iata === 'NP' && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 overflow-hidden z-[18]"
         >
-          {Array.from({ length: 44 }, (_, i) => {
-            const leftPct = (i * 29 + 3) % 100;
-            const sizePx = 3 + ((i * 11) % 5);
-            const durSec = 5.5 + ((i * 17) % 6.5);
-            const delaySec = -((i * 1.7) % 9);
-            const dxPx = (i % 2 === 0 ? 1 : -1) * (16 + ((i * 13) % 34));
-            const opacity = 0.65 + ((i * 7) % 30) / 100;
+          {Array.from({ length: 18 }, (_, i) => {
+            const leftPct = (i * 37 + 5) % 100;
+            const sizePx = 3 + ((i * 7) % 4);
+            const durSec = 6.0 + ((i * 13) % 5.5);
+            const delaySec = -((i * 1.9) % 9);
+            const dxPx = (i % 2 === 0 ? 1 : -1) * (14 + ((i * 11) % 28));
+            const opacity = 0.6 + ((i * 9) % 30) / 100;
             return (
               <span
                 key={i}
