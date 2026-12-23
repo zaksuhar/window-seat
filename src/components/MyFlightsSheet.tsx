@@ -15,7 +15,6 @@ import { getFlightPrimaryTitle, hasRealFlightNumber } from '../utils/flightDispl
 import { computeDaysUntil } from '../utils/flightSchedule';
 import { AirlineEmblem } from './AirlineEmblem';
 import type { DockDetent } from './FlightDetailSheet';
-import { OnboardingExperience } from './OnboardingExperience';
 import { PassportIcon } from './PassportIcon';
 
 interface MyFlightsSheetProps {
@@ -154,15 +153,27 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll">
         <div className="divide-y divide-white/[0.08]">
           {flights.length === 0 ? (
-            <OnboardingExperience
-              mode="inline"
-              onExploreRoute={onOpenAddFlight}
-              onAddToAgent={onOpenAgents}
-              onSelectSampleRoute={onSelectSampleRoute}
-              onSignInWithGoogle={onSignInWithGoogle}
-              onGoHome={onGoHome}
-              isConnectingGoogle={isConnectingGoogle}
-            />
+            <div className="px-5 py-7 flex flex-col items-center text-center gap-2.5">
+              <div className="w-11 h-11 rounded-2xl bg-white/[0.06] border border-white/[0.1] flex items-center justify-center text-white/75">
+                <PassportIcon className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 max-w-[270px]">
+                <div className="text-[15px] font-bold text-white tracking-tight">
+                  No upcoming flights yet
+                </div>
+                <p className="text-[12px] text-white/55 leading-relaxed">
+                  Add a booked flight, sync Gmail, or log any route preview to track it here.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenAddFlight}
+                className="mt-1 h-9 px-4 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Flight</span>
+              </button>
+            </div>
           ) : (
             flights.map((flight) => {
               const seatConfirmed = !!flight.seat?.confirmedBeforeTakeoff;

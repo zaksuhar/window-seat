@@ -27,7 +27,7 @@ interface LandmarkCardSpec {
   isUrbanBuildings: boolean;
 }
 
-const URBAN_HEIGHT_SCALE = 0.58;
+const URBAN_HEIGHT_SCALE = 0.56;
 
 const LANDMARK_CARDS: LandmarkCardSpec[] = [
   {
@@ -37,15 +37,15 @@ const LANDMARK_CARDS: LandmarkCardSpec[] = [
     etaLabel: '4m',
     altitudeLabel: '8,200 ft',
     side: 'RIGHT',
-    // Exact OpenFreeMap z14 444m antenna spire centroid (-73.985669, 40.748419); z14.12 loads full stepped Art Deco building:part tiers while padTop + 0.58x height framing keeps the entire spire & sky inside the card
+    // Exact OpenFreeMap z14 444m antenna spire centroid (-73.985669, 40.748419); z14.72 keeps the entire visible Midtown skyline inside full z14 3D building tiles (zero flat background gaps) while keeping the full spire tip in frame
     center: [-73.985669, 40.748419],
     pin: [-73.985669, 40.748419],
     pinElevationMeters: 444 * URBAN_HEIGHT_SCALE,
-    padTop: 68,
-    zoom: 14.12,
-    pitch: 55,
+    padTop: 66,
+    zoom: 14.72,
+    pitch: 56,
     bearing: 318,
-    orbitDelta: 26,
+    orbitDelta: 24,
     isUrbanBuildings: true,
   },
   {
@@ -55,15 +55,15 @@ const LANDMARK_CARDS: LandmarkCardSpec[] = [
     etaLabel: '5h 18m',
     altitudeLabel: '28,000 ft',
     side: 'LEFT',
-    // Exact highest AWS Terrarium DEM summit pixel (-121.760616, 46.852796 · 14,397 ft Columbia Crest) viewed from the Puget Sound SSE crown angle so the summit peak is unmistakable
+    // Exact highest AWS Terrarium DEM summit pixel (-121.760616, 46.852796 · 14,397 ft Columbia Crest) framed further out at z9.72 so the full volcanic cone & surrounding Cascades sit cleanly inside the card
     center: [-121.760616, 46.852796],
     pin: [-121.760616, 46.852796],
     pinElevationMeters: 0,
-    padTop: 34,
-    zoom: 10.6,
-    pitch: 61,
+    padTop: 46,
+    zoom: 9.72,
+    pitch: 58,
     bearing: 145,
-    orbitDelta: 26,
+    orbitDelta: 24,
     isUrbanBuildings: false,
   },
 ];
@@ -180,6 +180,12 @@ const DarkEarthLandmarkCard: React.FC<{
                 data: buildRouteGeoJson(),
               },
             },
+            terrain: spec.isUrbanBuildings
+              ? undefined
+              : {
+                  source: 'terrain-dem',
+                  exaggeration: 1.9,
+                },
             layers: [
               { id: 'bg', type: 'background', paint: { 'background-color': '#070B12' } },
               {
@@ -244,7 +250,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 type: 'fill-extrusion',
                 source: 'openfreemap-vector',
                 'source-layer': 'building',
-                minzoom: 12,
+                minzoom: 11,
                 // CRITICAL OpenMapTiles / ArcGIS 3D rule: exclude hide_3d bounding-box shells so detailed
                 // stepped 3D building:part tiers (Empire State Building Art Deco setbacks + spire!) render cleanly!
                 filter: ['!', ['has', 'hide_3d']],
@@ -316,8 +322,26 @@ const DarkEarthLandmarkCard: React.FC<{
 
         const DEG = Math.PI / 180;
         const FOV_RAD = 0.6435011087932844; // Exact MapLibre 36.8699° vertical pinhole FOV
+        const mountTs = performance.now();
+        let summitReady = spec.isUrbanBuildings;
         const syncPinPosition = () => {
           if (!map || !pinElRef.current) return;
+          // For 3D mountain peaks (Mount Rainier), wait until AWS Terrarium DEM elevation has loaded
+          // at the summit so the dot fades in directly ON the 14,411 ft peak instead of climbing from base!
+          if (!summitReady) {
+            try {
+              const elev = map.queryTerrainElevation(spec.pin);
+              if ((typeof elev === 'number' && elev > 2200) || performance.now() - mountTs > 2800) {
+                summitReady = true;
+              } else {
+                pinElRef.current.style.opacity = '0';
+                return;
+              }
+            } catch {
+              if (performance.now() - mountTs > 1500) summitReady = true;
+              else return;
+            }
+          }
           const pt = map.project(spec.pin);
           if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
           // Exact MapLibre 512px Mercator pinhole perspective lift so the dot locks 0.0px onto the 444m Empire State antenna tip!
