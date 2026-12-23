@@ -36,7 +36,7 @@ const FEATURED_ROUTES = [
     bestSide: 'RIGHT' as const,
     leftScore: '8.4',
     rightScore: '9.4',
-    highlight: 'Vestfjorden granite walls & Arctic emerald reefs',
+    highlight: 'Vestfjorden walls & Lofoten reefs',
   },
   {
     origin: 'GVA',
@@ -46,7 +46,7 @@ const FEATURED_ROUTES = [
     bestSide: 'LEFT' as const,
     leftScore: '9.6',
     rightScore: '8.7',
-    highlight: 'Mont Blanc massif, Matterhorn horn & Lake Maggiore',
+    highlight: 'Mont Blanc, Matterhorn & Maggiore',
   },
   {
     origin: 'ZRH',
@@ -56,7 +56,7 @@ const FEATURED_ROUTES = [
     bestSide: 'RIGHT' as const,
     leftScore: '8.8',
     rightScore: '9.5',
-    highlight: 'Snowy Alpine spine, Dolomite towers & Venice Lagoon',
+    highlight: 'Swiss Alps, Dolomites & Venice',
   },
   {
     origin: 'SCL',
@@ -66,7 +66,7 @@ const FEATURED_ROUTES = [
     bestSide: 'LEFT' as const,
     leftScore: '9.7',
     rightScore: '8.2',
-    highlight: 'High Andes wall, Cerro Fitz Roy & Perito Moreno Glacier',
+    highlight: 'Andes wall, Fitz Roy & Glaciers',
   },
   {
     origin: 'KOA',
@@ -76,7 +76,7 @@ const FEATURED_ROUTES = [
     bestSide: 'RIGHT' as const,
     leftScore: '6.8',
     rightScore: '9.6',
-    highlight: 'Haleakalā summit, West Maui ridges & Waikīkī',
+    highlight: 'Haleakalā, West Maui & Waikīkī',
   },
   {
     origin: 'AKL',
@@ -86,7 +86,7 @@ const FEATURED_ROUTES = [
     bestSide: 'LEFT' as const,
     leftScore: '9.5',
     rightScore: '8.6',
-    highlight: 'Mount Taranaki, Southern Alps & Lake Wakatipu',
+    highlight: 'Taranaki, Southern Alps & Wakatipu',
   },
 ];
 
@@ -179,9 +179,9 @@ const ICONIC_LANDMARKS = [
     zoom: 14,
   },
   {
-    name: "🎅 Santa's Sleigh Route",
-    subtitle: 'Polar Aurora to Home Alone House',
-    routeLabel: 'North Pole → Winnetka, IL',
+    name: "🎄 Santa's Sleigh Route",
+    subtitle: 'North Pole to Home Alone house',
+    routeLabel: 'NP → WIN',
     origin: 'NP',
     dest: 'WIN',
     side: 'Both',
@@ -353,7 +353,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       scrollRafRef.current = requestAnimationFrame(() => {
         scrollRafRef.current = null;
         const y = el.scrollTop;
-        const t = Math.max(0, Math.min(1, (y - 20) / 420));
+        // Unhurried 760px scroll span so the Left vs. Right -> Sunset Peak logo morph feels cinematic on desktop & mobile
+        const t = Math.max(0, Math.min(1, (y - 20) / 760));
         setScrollMorphT(t);
       });
     };
@@ -715,14 +716,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
               </div>
 
-              {/* Scroll-Driven Morph Stage: Left vs. Right Converges -> Yellow-Line Mountain Peak at Sunset Logo */}
+              {/* Scroll-Driven Morph Stage: Cleanly staged so Left vs. Right exits before Window Seat sunset logo draws */}
               {(() => {
-                const cardsOpacity = Math.max(0, 1 - scrollMorphT * 1.45);
-                const cardsShift = scrollMorphT * 26;
-                const logoOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.16) / 0.62));
-                const peakDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.22) / 0.68));
-                const frameDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.1) / 0.65));
-                const sunsetOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.25) / 0.65));
+                const cardsOpacity = Math.max(0, 1 - scrollMorphT / 0.36);
+                const cardsShift = Math.min(1, scrollMorphT / 0.4) * 28;
+                const logoOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.34) / 0.24));
+                const frameDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.36) / 0.34));
+                const peakDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.56) / 0.36));
+                const sunsetOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.52) / 0.38));
                 return (
                   <div className="relative min-h-[86px]">
                     {/* Layer A: Left vs Right Cards (Converge Inward on Scroll) */}
@@ -893,7 +894,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Iconic Corridors
               </div>
               <h2 className="font-display text-[26px] sm:text-[32px] font-bold text-white tracking-tight mt-1">
-                Explore Scenic Routes in 3D
+                Explore Scenic 3D Routes
               </h2>
             </div>
             <button
@@ -921,11 +922,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     </div>
                     <div className="text-[11.5px] text-[#9CA3AF]">{r.region}</div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-[#34D399]/18 text-[#34D399] text-[10.5px] font-bold whitespace-nowrap">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold whitespace-nowrap ${
+                      r.bestSide === 'LEFT'
+                        ? 'bg-[#38BDF8]/18 text-[#38BDF8]'
+                        : 'bg-[#FF9F0A]/18 text-[#FF9F0A]'
+                    }`}
+                  >
                     {r.bestSide === 'LEFT' ? '← Left' : 'Right →'}
                   </span>
                 </div>
-                <p className="text-[12px] text-[#9CA3AF] leading-snug">{r.highlight}</p>
+                <p className="text-[12px] text-[#9CA3AF] leading-snug whitespace-nowrap">{r.highlight}</p>
                 <div className="flex items-center justify-between pt-1 text-[11px] font-mono-tabular">
                   <div className="flex items-center gap-1.5">
                     <span className="px-2 py-0.5 rounded-full bg-[#16181E] text-white/85 font-semibold">
@@ -1095,7 +1102,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {AGENT_LINKS.map((ag) => (
               <a
                 key={ag.name}
@@ -1103,17 +1110,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleCopyPrompt}
-                className="h-9 px-3.5 rounded-full bg-[#13151B] hover:bg-[#1B1E26] border border-white/[0.1] text-[12px] font-semibold text-white inline-flex items-center gap-2 transition"
+                className="rounded-2xl bg-[#0A0B0E] hover:bg-[#14161D] border border-white/[0.09] hover:border-white/[0.22] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12.5px] font-medium text-[#E5E7EB] transition"
               >
                 {ag.renderIcon()}
                 <span>{ag.name}</span>
-                <ExternalLink className="w-3 h-3 text-[#9CA3AF]" />
+                <ExternalLink className="w-3 h-3 text-white/40" />
               </a>
             ))}
             <button
               type="button"
               onClick={handleCopyPrompt}
-              className="h-9 px-4 rounded-full bg-white hover:bg-white/90 text-black text-[12px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+              className="rounded-2xl bg-white hover:bg-white/90 border border-white px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12.5px] font-bold text-black transition cursor-pointer"
             >
               {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedPrompt ? 'Copied Prompt' : 'Copy Prompt'}</span>
