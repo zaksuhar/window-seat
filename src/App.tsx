@@ -118,6 +118,7 @@ import {
 import { tryBuildRouteGuideFlight } from './utils/routePlanner';
 import {
   computePlaybackPctPerSec,
+  findTriggeredPoiOnStep,
   flightPlaybackStore,
   type PlaybackSpeedMultiplier,
 } from './utils/flightPlaybackStore';
@@ -316,6 +317,7 @@ export default function App() {
   >({});
 
   const triggeredPoisRef = useRef<Set<string>>(new Set());
+  const prevCalloutPctRef = useRef<number>(0);
   const userInteractedRef = useRef<boolean>(false);
   const hasHydratedSavedRef = useRef<boolean>(false);
   const zoomSpeedFactorRef = useRef<number>(1);
@@ -1269,36 +1271,41 @@ export default function App() {
   }, [isSimulating, activeFlightIdForLoop]);
 
   useEffect(() => {
-    if (!isSimulating || !activeFlight || !notifSettings.enabled) return;
-    const leadPct =
-      activeFlight.durationMinutes > 0
-        ? (notifSettings.leadMinutes / activeFlight.durationMinutes) * 100
-        : 2;
+    if (!isSimulating || !activeFlight) {
+      prevCalloutPctRef.current = flightProgressPct;
+      return;
+    }
+    const prevPct = prevCalloutPctRef.current;
+    prevCalloutPctRef.current = flightProgressPct;
 
-    for (const poi of activeFlight.pois) {
-      const key = `${activeFlight.id}:${poi.id}`;
-      if (triggeredPoisRef.current.has(key)) continue;
+    // Reset if scrubbed backwards
+    if (flightProgressPct < prevPct - 1.5) return;
 
-      const targetPct = Math.max(1, poi.progressPct - leadPct);
-      if (Math.abs(flightProgressPct - targetPct) <= 1.2) {
-        const userSide = activeFlight.seat?.confirmedBeforeTakeoff
-          ? activeFlight.seat.side
-          : null;
-        if (
-          notifSettings.onlyMySide &&
-          userSide &&
-          poi.side !== 'BOTH' &&
-          poi.side !== userSide
-        ) {
-          continue;
-        }
-        if (poi.category === 'Aurora' && !notifSettings.auroraAlerts) {
-          continue;
-        }
-        triggeredPoisRef.current.add(key);
-        triggerPoiAlert(activeFlight, poi, notifSettings.leadMinutes);
-        break;
-      }
+    const isPreviewPlayback = activeFlight.status !== 'In Flight' || isManualPlayRef.current;
+    // Always show on-screen scenic callouts during playback preview; respect notifSettings.enabled for live flights
+    if (!isPreviewPlayback && !notifSettings.enabled) return;
+
+    const userSide = activeFlight.seat?.confirmedBeforeTakeoff
+      ? activeFlight.seat.side
+      : null;
+
+    const match = findTriggeredPoiOnStep({
+      pois: activeFlight.pois,
+      flightId: activeFlight.id,
+      durationMinutes: activeFlight.durationMinutes,
+      prevPct,
+      curPct: flightProgressPct,
+      leadMinutes: notifSettings.leadMinutes,
+      isPreviewPlayback,
+      triggeredKeys: triggeredPoisRef.current,
+      onlyMySide: notifSettings.onlyMySide,
+      userSide,
+      auroraAlerts: notifSettings.auroraAlerts,
+    });
+
+    if (match) {
+      triggeredPoisRef.current.add(`${activeFlight.id}:${match.poi.id}`);
+      triggerPoiAlert(activeFlight, match.poi, match.effectiveLeadMin);
     }
   }, [flightProgressPct, isSimulating, activeFlight, notifSettings]);
 

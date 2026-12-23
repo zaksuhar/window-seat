@@ -104,7 +104,7 @@ test('Prompt 7.5: adaptive track sampling and watchable smooth playback pacing',
   assert.equal(smoothstep(0, 10, 5), 0.5);
   assert.equal(smoothstep(0, 10, 15), 1);
 
-  // Watchable 1x speed: full flight completes in ~40-68s (cruise speed > 1.2%/sec, not 0.48%/sec)
+  // Calm, watchable 1x speed: transcon completes in ~100-115s (~0.85-1.15%/sec in cruise, slowing gently near POIs)
   const cruiseSpeed = computePlaybackPctPerSec({
     distanceMiles: 2400,
     durationMinutes: 330,
@@ -112,7 +112,7 @@ test('Prompt 7.5: adaptive track sampling and watchable smooth playback pacing',
     nearPoiDistancePct: 20,
     speedMultiplier: 1,
   });
-  assert.ok(cruiseSpeed >= 1.4 && cruiseSpeed <= 3.0, `Expected watchable 1x cruise speed, got ${cruiseSpeed}`);
+  assert.ok(cruiseSpeed >= 0.75 && cruiseSpeed <= 1.8, `Expected calm watchable 1x cruise speed, got ${cruiseSpeed}`);
 
   // Slows smoothly near takeoff and near a POI
   const takeoffSpeed = computePlaybackPctPerSec({

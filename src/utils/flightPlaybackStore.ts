@@ -45,21 +45,23 @@ export function computePlaybackPctPerSec(params: {
   }
 
   const dist = Math.max(50, params.distanceMiles || 500);
-  // Target watchable end-to-end duration: ~40s (short hop) to ~68s (ultra-long-haul)
-  const targetDurationSec = Math.min(68, Math.max(38, 34 + Math.sqrt(dist) * 0.36));
+  // Relaxed, scenic 1x end-to-end duration across all route lengths:
+  // ~65s (short hop) -> ~80s (medium ~750 mi) -> ~105s (transcon JFK-LAX) -> ~130s (ultra-long-haul)
+  // Users can tap 2x / 4x whenever they want a faster overview.
+  const targetDurationSec = Math.min(130, Math.max(60, 48 + Math.sqrt(dist) * 1.15));
   const basePctPerSec = 100 / targetDurationSec;
 
-  // Smooth terminal easing (0..8% takeoff climb, 92..100% final approach)
+  // Smooth terminal easing (0..10% takeoff climb, 90..100% final approach)
   const pct = Math.max(0, Math.min(100, params.progressPct));
-  const takeoffEase = 0.58 + 0.42 * smoothstep(0, 9, pct);
-  const landingEase = 0.58 + 0.42 * smoothstep(0, 9, 100 - pct);
+  const takeoffEase = 0.5 + 0.5 * smoothstep(0, 10, pct);
+  const landingEase = 0.5 + 0.5 * smoothstep(0, 10, 100 - pct);
   const terminalFactor = Math.min(takeoffEase, landingEase);
 
-  // Smooth POI proximity slow-down within +/- 4.5% of any scenic sight
-  let poiFactor = 1.08; // slightly brisker glide across open cruise stretches
+  // Smooth POI proximity slow-down within +/- 5.5% of any scenic sight so landmarks never zip by
+  let poiFactor = 1.05; // steady glide across open cruise stretches
   if (params.nearPoiDistancePct !== null && Number.isFinite(params.nearPoiDistancePct)) {
-    const proximity = 1 - smoothstep(0.5, 4.5, Math.abs(params.nearPoiDistancePct));
-    poiFactor = 1.08 - proximity * 0.46; // smoothly dips to ~0.62x at abeam
+    const proximity = 1 - smoothstep(0.6, 5.5, Math.abs(params.nearPoiDistancePct));
+    poiFactor = 1.05 - proximity * 0.59; // smoothly dips to ~0.46x at abeam
   }
 
   const panFactor = params.isAutoPoiPan ? 0.42 : 1;
@@ -114,3 +116,77 @@ class FlightPlaybackStore {
 }
 
 export const flightPlaybackStore = new FlightPlaybackStore();
+
+export interface PoiCalloutCandidate {
+  id: string;
+  progressPct: number;
+  side: 'LEFT' | 'RIGHT' | 'BOTH';
+  category: string;
+}
+
+/**
+ * Interval-crossing POI callout detector used globally across all flights.
+ * Unlike narrow point-distance checks (which skip POIs during fast playback or right after takeoff),
+ * this checks whether [prevPct, curPct] crossed a POI's trigger window — guaranteeing takeoff
+ * landmarks (like Midtown Manhattan off LGA) and mid-route sights always fire reliably.
+ */
+export function findTriggeredPoiOnStep<T extends PoiCalloutCandidate>(params: {
+  pois: T[];
+  flightId: string;
+  durationMinutes: number;
+  prevPct: number;
+  curPct: number;
+  leadMinutes: number;
+  isPreviewPlayback: boolean;
+  triggeredKeys: ReadonlySet<string>;
+  onlyMySide?: boolean;
+  userSide?: 'LEFT' | 'RIGHT' | null;
+  auroraAlerts?: boolean;
+}): { poi: T; effectiveLeadMin: number } | null {
+  const {
+    pois,
+    flightId,
+    durationMinutes,
+    prevPct,
+    curPct,
+    leadMinutes,
+    isPreviewPlayback,
+    triggeredKeys,
+    onlyMySide = false,
+    userSide = null,
+    auroraAlerts = true,
+  } = params;
+
+  if (curPct < prevPct - 0.5 || curPct <= 0.05) return null;
+
+  const rawLeadPct =
+    durationMinutes > 0 ? (Math.max(0, leadMinutes) / durationMinutes) * 100 : 2;
+  // Cap preview lead to <= 2.4% so short flights (e.g. LGA->MKE, KOA->HNL) call out sights right before passing
+  const effectiveLeadPct = isPreviewPlayback
+    ? Math.min(2.4, Math.max(0.4, rawLeadPct))
+    : Math.min(8, Math.max(0.5, rawLeadPct));
+
+  const sorted = [...pois].sort((a, b) => a.progressPct - b.progressPct);
+  for (const poi of sorted) {
+    const key = `${flightId}:${poi.id}`;
+    if (triggeredKeys.has(key)) continue;
+    if (onlyMySide && userSide && poi.side !== 'BOTH' && poi.side !== userSide) continue;
+    if (poi.category === 'Aurora' && !auroraAlerts) continue;
+
+    // Allow takeoff landmarks near 0-3.5% to fire immediately after liftoff (0.15%+)
+    const triggerPct = Math.max(0.15, poi.progressPct - effectiveLeadPct);
+    const crossedTrigger = prevPct <= triggerPct + 0.05 && curPct >= triggerPct;
+    const immediateTakeoffMatch =
+      prevPct <= 0.6 && curPct >= 0.15 && poi.progressPct <= 3.5 && curPct <= poi.progressPct + 2.0;
+    const withinPassingWindow =
+      curPct >= triggerPct && curPct <= Math.min(100, poi.progressPct + 1.5);
+
+    if (crossedTrigger || immediateTakeoffMatch || withinPassingWindow) {
+      const remainingPct = Math.max(0, poi.progressPct - curPct);
+      const effectiveLeadMin =
+        durationMinutes > 0 ? Math.round((remainingPct / 100) * durationMinutes) : 0;
+      return { poi, effectiveLeadMin };
+    }
+  }
+  return null;
+}

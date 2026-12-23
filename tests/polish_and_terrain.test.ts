@@ -8,6 +8,10 @@ import {
 } from '../src/utils/terrainMath';
 import { buildWhenToLookChartData } from '../src/utils/whenToLookData';
 import { buildCorridorWaypoints, type RouteCorridorData } from '../src/utils/corridorLoader';
+import {
+  computePlaybackPctPerSec,
+  findTriggeredPoiOnStep,
+} from '../src/utils/flightPlaybackStore';
 import { tryBuildRouteGuideFlight } from '../src/utils/routePlanner';
 
 test('3D terrain exaggeration stays realistic globally and tapers at Arctic latitudes', () => {
@@ -113,4 +117,55 @@ test('buildCorridorWaypoints upgrades flights with observed adsb.lol centerline 
   assert.ok(wps && wps.length === 6);
   assert.equal(wps![0].lat, built.flight.origin.lat);
   assert.equal(wps![wps!.length - 1].lon, built.flight.destination.lon);
+});
+
+test('global POI callouts reliably trigger takeoff landmarks (e.g. Midtown off LGA) and calm 1x JFK->LAX pace', () => {
+  const jfkLaxCruise = computePlaybackPctPerSec({
+    distanceMiles: 2475,
+    durationMinutes: 340,
+    progressPct: 45,
+    nearPoiDistancePct: null,
+    speedMultiplier: 1,
+  });
+  const jfkLaxNearPoi = computePlaybackPctPerSec({
+    distanceMiles: 2475,
+    durationMinutes: 340,
+    progressPct: 45,
+    nearPoiDistancePct: 0.4,
+    speedMultiplier: 1,
+  });
+  assert.ok(jfkLaxCruise < 1.15 && jfkLaxCruise > 0.75, `expected calm JFK->LAX 1x pace, got ${jfkLaxCruise}`);
+  assert.ok(jfkLaxNearPoi < jfkLaxCruise * 0.55, `expected noticeable POI slow-down, got ${jfkLaxNearPoi}`);
+
+  const triggered = new Set<string>();
+  const hit = findTriggeredPoiOnStep({
+    pois: [
+      { id: 'midtown', progressPct: 0.9, side: 'LEFT', category: 'Skyline' },
+      { id: 'lake-michigan', progressPct: 92.0, side: 'RIGHT', category: 'Coastline' },
+    ],
+    flightId: 'lga-mke',
+    durationMinutes: 135,
+    prevPct: 0,
+    curPct: 0.65,
+    leadMinutes: 5,
+    isPreviewPlayback: true,
+    triggeredKeys: triggered,
+  });
+  assert.ok(hit && hit.poi.id === 'midtown', 'expected Midtown Manhattan takeoff callout to fire');
+
+  triggered.add('lga-mke:midtown');
+  const midHit = findTriggeredPoiOnStep({
+    pois: [
+      { id: 'midtown', progressPct: 0.9, side: 'LEFT', category: 'Skyline' },
+      { id: 'lake-michigan', progressPct: 92.0, side: 'RIGHT', category: 'Coastline' },
+    ],
+    flightId: 'lga-mke',
+    durationMinutes: 135,
+    prevPct: 87.5,
+    curPct: 91.5,
+    leadMinutes: 5,
+    isPreviewPlayback: true,
+    triggeredKeys: triggered,
+  });
+  assert.ok(midHit && midHit.poi.id === 'lake-michigan', 'expected fast-step interval crossing to fire Lake Michigan');
 });

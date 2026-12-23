@@ -172,7 +172,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
         <div className="min-w-0">
           <h1 className="text-[22px] font-bold tracking-tight text-white leading-tight truncate">Settings</h1>
           <p className="text-[12px] text-white/55 mt-0.5 truncate">
-            Gmail sync, scenic notifications &amp; auto-offline cache
+            Scenic notifications, auto-offline cache &amp; imports
           </p>
         </div>
 
@@ -187,50 +187,6 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
       </div>
 
       <div className="flex-1 overflow-y-auto overflow-x-hidden sheet-scroll p-4 space-y-4">
-        {/* Gmail Itinerary Sync */}
-        <section className="ios-glass-card rounded-[22px] p-4 space-y-3">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-white/[0.08] text-white flex items-center justify-center shrink-0">
-              <Mail className="w-4 h-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-bold text-white">Scan Gmail for Flights</h2>
-              <p className="text-xs text-white/55 mt-0.5">
-                {gmailToken && gmailUser?.email
-                  ? `Connected: ${gmailUser.email}`
-                  : 'Connect Gmail to read flight confirmation emails with your permission.'}
-              </p>
-            </div>
-          </div>
-
-          {!gmailToken ? (
-            <GoogleSignInButton
-              onClick={async () => {
-                const tok = await onConnectGmail();
-                if (tok) onOpenGmailScan();
-              }}
-              loading={isConnectingGmail}
-            />
-          ) : (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onOpenGmailScan}
-                className="flex-1 min-h-[44px] rounded-full bg-white hover:bg-white/90 text-black text-xs font-bold transition"
-              >
-                Scan Inbox Now
-              </button>
-              <button
-                type="button"
-                onClick={onDisconnectGmail}
-                className="min-h-[44px] px-4 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white/80 text-xs font-semibold transition"
-              >
-                Disconnect
-              </button>
-            </div>
-          )}
-        </section>
-
         {/* In-App PWA Install Prompt (iOS & Android) */}
         {!isInstalled && (
           <div className="ios-glass-card rounded-[22px] p-4 space-y-3">
@@ -487,6 +443,50 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
             )}
           </div>
         )}
+
+        {/* Gmail Itinerary Sync (placed at bottom of Settings while Google review is pending) */}
+        <section className="ios-glass-card rounded-[22px] p-4 space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-white/[0.08] text-white flex items-center justify-center shrink-0">
+              <Mail className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-bold text-white">Scan Gmail for Flights</h2>
+              <p className="text-xs text-white/55 mt-0.5">
+                {gmailToken && gmailUser?.email
+                  ? `Connected: ${gmailUser.email}`
+                  : 'Connect Gmail to read flight confirmation emails with your permission.'}
+              </p>
+            </div>
+          </div>
+
+          {!gmailToken ? (
+            <GoogleSignInButton
+              onClick={async () => {
+                const tok = await onConnectGmail();
+                if (tok) onOpenGmailScan();
+              }}
+              loading={isConnectingGmail}
+            />
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenGmailScan}
+                className="flex-1 min-h-[44px] rounded-full bg-white hover:bg-white/90 text-black text-xs font-bold transition"
+              >
+                Scan Inbox Now
+              </button>
+              <button
+                type="button"
+                onClick={onDisconnectGmail}
+                className="min-h-[44px] px-4 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white/80 text-xs font-semibold transition"
+              >
+                Disconnect
+              </button>
+            </div>
+          )}
+        </section>
       </div>
 
       {/* iOS Safari Install Guide Modal */}

@@ -943,8 +943,9 @@ function buildHybridStyle(
         minzoom: 12.8,
         filter: ['!', ['has', 'hide_3d']],
         layout: {
-          // Global OpenStreetMap 3D buildings in BOTH Satellite 3D and Dark 3D modes
-          visibility: is3D ? 'visible' : 'none',
+          // Pure crisp satellite imagery without translucent grey boxes on Satellite 3D;
+          // solid architectural 3D towers render globally in Dark 3D mode
+          visibility: is3D && !initialSatellite ? 'visible' : 'none',
         },
         paint: {
           'fill-extrusion-color': initialSatellite
@@ -2585,27 +2586,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           );
         }
         if (map.getLayer('city-3d-buildings')) {
-          // Global OpenStreetMap 3D buildings in BOTH Satellite 3D & Dark 3D modes!
-          map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
-          if (satelliteEnabled) {
-            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-color', [
-              'interpolate',
-              ['linear'],
-              ['coalesce', ['get', 'render_height'], 14],
-              0, '#1F2A38',
-              35, '#334358',
-              110, '#4E6482',
-              240, '#7692B5',
-            ]);
-            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              12.8, 0.0,
-              13.8, 0.54,
-              15.2, 0.7,
-            ]);
-          } else {
+          // Pure crisp satellite imagery (zero translucent grey boxes on Satellite 3D);
+          // solid architectural 3D towers globally on Dark 3D mode!
+          map.setLayoutProperty('city-3d-buildings', 'visibility', satelliteEnabled ? 'none' : 'visible');
+          if (!satelliteEnabled) {
             map.setPaintProperty('city-3d-buildings', 'fill-extrusion-color', [
               'interpolate',
               ['linear'],
@@ -3352,7 +3336,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             map.setProjection({ type: 'globe' });
           }
           if (map.getLayer('city-3d-buildings')) {
-            map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+            map.setLayoutProperty(
+              'city-3d-buildings',
+              'visibility',
+              satelliteRef.current ? 'none' : 'visible'
+            );
           }
           if (!terrainActiveRef.current) {
             const exag = computeRealisticTerrainExaggeration(
@@ -3398,7 +3386,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           terrainActiveRef.current = true;
           terrainExagRef.current = aptExag;
           if (map.getLayer('city-3d-buildings')) {
-            map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+            map.setLayoutProperty(
+              'city-3d-buildings',
+              'visibility',
+              satelliteRef.current ? 'none' : 'visible'
+            );
           }
         } catch {
           // ignore
@@ -3418,9 +3410,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const poi = curFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 
-    // Always-on global 3D terrain + OpenStreetMap 3D buildings & bridges:
+    // Always-on global 3D terrain + Dark 3D OpenStreetMap buildings:
     // Keep realistic 1.0x–1.35x AWS Terrarium relief enabled everywhere (never flatten bridges/waterfronts!),
-    // with latitude taper so polar peaks stay crisp and OSM 3D towers rise cleanly over satellite cities.
+    // with crisp satellite imagery (no translucent boxes) in Satellite mode and solid 3D towers in Dark mode.
     const isUrban3D =
       poi.category === 'Skyline' || poi.category === 'Monument' || poi.category === 'Waterway';
     const isCoastal3D = poi.category === 'Coastline' || poi.category === 'Island';
@@ -3437,7 +3429,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         terrainActiveRef.current = true;
         terrainExagRef.current = poiExag;
         if (map.getLayer('city-3d-buildings')) {
-          map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+          map.setLayoutProperty(
+            'city-3d-buildings',
+            'visibility',
+            satelliteRef.current ? 'none' : 'visible'
+          );
         }
         if (map.getLayer('terrain-hillshade')) {
           map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
