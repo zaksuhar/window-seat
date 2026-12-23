@@ -71,6 +71,7 @@ import { MorphIcon } from './MorphIcon';
 import { RollingNumber } from './RollingNumber';
 import { AircraftLiveryRender } from './AircraftLiveryRender';
 import { CabinSunDial } from './CabinSunDial';
+import { WhenToLookChart } from './WhenToLookChart';
 import type { Camera3DMode } from './EarthHybridMap';
 import type { LiveTrackState } from '../utils/liveTrackEngine';
 import { PoiCategoryIcon } from './PoiCategoryIcon';
@@ -296,6 +297,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const weatherDetailsRef = useRef<HTMLElement | null>(null);
   const scrubberFillRef = useRef<HTMLDivElement | null>(null);
   const scrubberInputRef = useRef<HTMLInputElement | null>(null);
+  const pillScrubberFillRef = useRef<HTMLDivElement | null>(null);
+  const pillScrubberThumbRef = useRef<HTMLSpanElement | null>(null);
+  const pillScrubberInputRef = useRef<HTMLInputElement | null>(null);
   const [flightInfoExpanded, setFlightInfoExpanded] = useState<boolean>(true);
   const [showMoreFlightInfo, setShowMoreFlightInfo] = useState<boolean>(true);
   const celestial = useMemo(
@@ -303,16 +307,26 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
     [flight, auroraForecast.kpIndex]
   );
 
-  // Keep scrubber bar fill & thumb gliding at locked 60/120fps directly from flightPlaybackStore
+  // Keep both full-sheet & collapsed-pill scrubber bars gliding at locked 60/120fps directly from flightPlaybackStore
   useEffect(() => {
     return flightPlaybackStore.subscribe((evt) => {
       if (evt.flightId !== flight.id) return;
-      const pctStr = `${Math.max(0, Math.min(100, evt.progressPct))}%`;
+      const clamped = Math.max(0, Math.min(100, evt.progressPct));
+      const pctStr = `${clamped}%`;
       if (scrubberFillRef.current) {
         scrubberFillRef.current.style.width = pctStr;
       }
       if (scrubberInputRef.current && document.activeElement !== scrubberInputRef.current) {
-        scrubberInputRef.current.value = String(evt.progressPct);
+        scrubberInputRef.current.value = String(clamped);
+      }
+      if (pillScrubberFillRef.current) {
+        pillScrubberFillRef.current.style.width = pctStr;
+      }
+      if (pillScrubberThumbRef.current) {
+        pillScrubberThumbRef.current.style.left = `${Math.max(1.5, Math.min(98.5, clamped))}%`;
+      }
+      if (pillScrubberInputRef.current && document.activeElement !== pillScrubberInputRef.current) {
+        pillScrubberInputRef.current.value = String(clamped);
       }
     });
   }, [flight.id]);
@@ -464,7 +478,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const remH = Math.floor(remainingMin / 60);
   const remM = remainingMin % 60;
 
-  // DOCK STATE 1: Minimal Optimal Mobile Pill with Dedicated Best Side & Sights Columns on Far Right
+  // DOCK STATE 1: Uniform 76px Mobile Pill — top lane for Pause · Title · Best/Sights · X, dedicated bottom scrubber lane (zero overlap!)
   if (dockDetent === 'pill') {
     return (
       <div
@@ -477,20 +491,21 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             onExpandToHalf();
           }
         }}
-        className="relative h-full px-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none overflow-hidden"
+        className="relative h-full px-3.5 pb-4 pt-1 flex items-center justify-between gap-2.5 cursor-pointer select-none overflow-hidden"
       >
-        {/* Interactive bottom live flight scrubber inside the mobile pill with POI dots + glowing white thumb */}
+        {/* Dedicated bottom scrubber lane (bottom-2 left-5 right-5) — zero overlap with Pause or X, glides at 60/120fps */}
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-0 left-4 right-4 h-[18px] flex items-center z-20 touch-none"
+          className="absolute bottom-1.5 left-5 right-5 h-[14px] flex items-center z-20 touch-none"
         >
           <div
             aria-hidden="true"
             className="relative w-full h-[3.5px] rounded-full bg-white/[0.16]"
           >
             <div
+              ref={pillScrubberFillRef}
               className="h-full rounded-full bg-gradient-to-r from-[#30D158] via-[#38BDF8] to-[#30D158]"
               style={{ width: `${Math.max(0, Math.min(100, flightProgressPct))}%` }}
             />
@@ -506,16 +521,18 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 <span
                   key={poi.id}
                   style={{ left: `${clamped}%` }}
-                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[5.5px] h-[5.5px] rounded-full ring-[1.5px] ring-[#0E1623] ${dotCls}`}
+                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[5px] h-[5px] rounded-full ring-[1.5px] ring-[#0E1623] ${dotCls}`}
                 />
               );
             })}
             <span
+              ref={pillScrubberThumbRef}
               style={{ left: `${Math.max(1.5, Math.min(98.5, flightProgressPct))}%` }}
-              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.95)] ring-[1.5px] ring-black/75 transition-[left] duration-75"
+              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.95)] ring-[1.5px] ring-black/75"
             />
           </div>
           <input
+            ref={pillScrubberInputRef}
             type="range"
             min={0}
             max={100}
@@ -548,7 +565,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             )}
           </button>
           <div className="min-w-0">
-            <div className="text-[14.5px] font-bold text-white tracking-tight leading-tight truncate">
+            <div className="text-[14px] font-bold text-white tracking-tight leading-tight truncate">
               {getFlightCompactTitle(flight)}
             </div>
             <div className="text-[11px] font-medium text-white/55 tracking-wide mt-0.5 truncate">
@@ -559,7 +576,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
         <div className="flex items-center gap-3 shrink-0">
           <div className="text-right">
-            <div className="text-[14.5px] font-bold text-white tabular-nums leading-tight">
+            <div className="text-[14px] font-bold text-white tabular-nums leading-tight">
               {seatConfirmed ? flight.seat!.code : sideLetter}
             </div>
             <div className="text-[10px] font-medium text-white/55 leading-none mt-0.5">
@@ -568,7 +585,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
 
           <div className="text-right">
-            <div className="text-[14.5px] font-bold text-white tabular-nums leading-tight">
+            <div className="text-[14px] font-bold text-white tabular-nums leading-tight">
               {headerSightCount}
             </div>
             <div className="text-[10px] font-medium text-white/55 leading-none mt-0.5">
@@ -585,7 +602,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               onClose();
             }}
             aria-label="Back to My Flights"
-            className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
+            className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -691,13 +708,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           </div>
         </div>
 
-        {/* One-Tap Quick Actions: Reverse · Pick Seat · Save · Google Earth */}
-        <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+        {/* One-Tap Quick Actions: Reverse · Pick Seat · Save (Google Earth pill removed so Play stays above the fold) */}
+        <div className="mt-2 flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={onReverseRoute}
             title={`Reverse route (${flight.destination.iata} → ${flight.origin.iata})`}
-            className="min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap cursor-pointer"
+            className="min-h-[32px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap cursor-pointer"
           >
             <ArrowLeftRight className="w-3 h-3 shrink-0" />
             <span>Reverse</span>
@@ -706,7 +723,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <button
               type="button"
               onClick={onOpenSeatPicker}
-              className="min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap cursor-pointer"
+              className="min-h-[32px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap cursor-pointer"
             >
               <Armchair className="w-3 h-3 shrink-0" />
               <span>Pick Seat</span>
@@ -716,22 +733,12 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             <button
               type="button"
               onClick={onLogPreviewFlight}
-              className="min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white/20 text-white border border-white/25 hover:bg-white/28 active:scale-95 transition whitespace-nowrap cursor-pointer"
+              className="min-h-[32px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1 bg-white/20 text-white border border-white/25 hover:bg-white/28 active:scale-95 transition whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-3 h-3 shrink-0" />
               <span>Save Flight</span>
             </button>
           )}
-          <a
-            href={googleEarthUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Open route in Google Earth"
-            className="min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-white/[0.08] text-white/90 border border-white/14 hover:bg-white/[0.15] active:scale-95 transition whitespace-nowrap"
-          >
-            <Globe className="w-3 h-3 shrink-0" />
-            <span>Google Earth</span>
-          </a>
         </div>
       </div>
 
@@ -911,38 +918,6 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 );
               })()}
             </button>
-          </div>
-
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-            <span
-              title={pathTrust.detail}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border whitespace-nowrap ${
-                pathTrust.isStale
-                  ? 'bg-[#FF9F0A]/12 border-[#FF9F0A]/30 text-[#FDE68A]'
-                  : pathTrust.kind === 'live' || pathTrust.kind === 'gps'
-                  ? 'bg-[#30D158]/14 border-[#30D158]/35 text-[#86EFAC]'
-                  : pathTrust.kind === 'typical'
-                  ? 'bg-[#38BDF8]/12 border-[#38BDF8]/30 text-[#7DD3FC]'
-                  : 'bg-white/[0.06] border-white/12 text-white/65'
-              }`}
-            >
-              {(pathTrust.kind === 'live' || pathTrust.kind === 'gps') && (
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    pathTrust.isStale ? 'bg-[#FF9F0A]' : 'bg-[#30D158]'
-                  }`}
-                />
-              )}
-              <span>{pathTrust.label}</span>
-              {(pathTrust.kind === 'live' || pathTrust.kind === 'gps') && (
-                <span className="text-white/55">· {pathTrust.detail}</span>
-              )}
-            </span>
-            {flight.aiOverview.limitedData && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9F0A]/12 border border-[#FF9F0A]/25 text-[#FDE68A] whitespace-nowrap">
-                Limited live data
-              </span>
-            )}
           </div>
         </section>
 
@@ -1215,14 +1190,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
           )}
         </div>
 
-        {/* 5. Timeline Section (Clean Header: TIMELINE + Compact/Cards Toggle + Filter Pills) */}
-        <section className="space-y-3 pt-1">
-          <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
-            <div className="flex items-center gap-2 shrink-0">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
-                Timeline ({flight.pois.length})
-              </h2>
-              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08]">
+        {/* 5. Timeline Section: TIMELINE label + Single-Line [Compact | Cards] & [All | ← Left | Right →] Controls */}
+        <section className="space-y-2.5 pt-1">
+          <div className="space-y-1.5 px-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-white/60">
+              Timeline ({flight.pois.length})
+            </h2>
+            <div className="flex items-center justify-between gap-1.5 flex-nowrap">
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] shrink-0">
                 {(
                   [
                     { compact: true, label: 'Compact' },
@@ -1235,7 +1210,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                       key={mode.label}
                       type="button"
                       onClick={() => setTimelineCompact(mode.compact)}
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold transition-all duration-200 active:scale-[0.97] ${
+                      className={`px-2 sm:px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition-all duration-200 active:scale-[0.97] whitespace-nowrap ${
                         isActiveMode
                           ? 'bg-white text-black shadow-sm'
                           : 'text-white/55 hover:text-white'
@@ -1246,32 +1221,37 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   );
                 })}
               </div>
-            </div>
-            <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] shrink-0">
-              {[
-                { id: 'all', label: 'All' },
-                ...(userSide
-                  ? [{ id: 'mine', label: `Mine (${userSide === 'LEFT' ? 'L' : 'R'})` }]
-                  : []),
-                { id: 'LEFT', label: '← Left' },
-                { id: 'RIGHT', label: 'Right →' },
-              ].map((tab) => {
-                const isActiveTab = poiFilter === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => applyPoiFilter(tab.id as typeof poiFilter)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all duration-200 active:scale-[0.97] whitespace-nowrap ${
-                      isActiveTab
-                        ? 'bg-white/[0.18] text-white shadow-sm'
-                        : 'text-white/55 hover:text-white'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] shrink-0">
+                {[
+                  { id: 'all', label: 'All' },
+                  {
+                    id: 'LEFT',
+                    label: seatConfirmed && userSide === 'LEFT' ? '← Left (Mine)' : '← Left',
+                  },
+                  {
+                    id: 'RIGHT',
+                    label: seatConfirmed && userSide === 'RIGHT' ? 'Right (Mine) →' : 'Right →',
+                  },
+                ].map((tab) => {
+                  const isActiveTab =
+                    poiFilter === tab.id ||
+                    (poiFilter === 'mine' && userSide === tab.id);
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => applyPoiFilter(tab.id as typeof poiFilter)}
+                      className={`px-2 sm:px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition-all duration-200 active:scale-[0.97] whitespace-nowrap ${
+                        isActiveTab
+                          ? 'bg-white/[0.18] text-white shadow-sm'
+                          : 'text-white/55 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -1887,6 +1867,13 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               );
             })()}
           </div>
+
+          {/* Interactive "When to Look" Chart at the bottom of Timeline, right before Flight Information */}
+          <WhenToLookChart
+            flight={flight}
+            flightProgressPct={flightProgressPct}
+            onChangeProgress={onChangeProgress}
+          />
         </section>
 
         {/* 6. Unified Single Toggleable FLIGHT INFORMATION Section (Auto-Expanded by Default) */}
@@ -1908,6 +1895,37 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
           {flightInfoExpanded && (
             <div className="space-y-2.5">
+              {/* Honest Path Source Badge (moved here from top so Play stays above the fold on mobile) */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] px-0.5">
+                <span
+                  title={pathTrust.detail}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border whitespace-nowrap ${
+                    pathTrust.isStale
+                      ? 'bg-[#FF9F0A]/12 border-[#FF9F0A]/30 text-[#FDE68A]'
+                      : pathTrust.kind === 'live' || pathTrust.kind === 'gps'
+                      ? 'bg-[#30D158]/14 border-[#30D158]/35 text-[#86EFAC]'
+                      : pathTrust.kind === 'typical'
+                      ? 'bg-[#38BDF8]/12 border-[#38BDF8]/30 text-[#7DD3FC]'
+                      : 'bg-white/[0.06] border-white/12 text-white/65'
+                  }`}
+                >
+                  {(pathTrust.kind === 'live' || pathTrust.kind === 'gps') && (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        pathTrust.isStale ? 'bg-[#FF9F0A]' : 'bg-[#30D158]'
+                      }`}
+                    />
+                  )}
+                  <span>{pathTrust.label}</span>
+                  <span className="text-white/50">· {pathTrust.detail}</span>
+                </span>
+                {flight.aiOverview.limitedData && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9F0A]/12 border border-[#FF9F0A]/25 text-[#FDE68A] whitespace-nowrap">
+                    Limited live data
+                  </span>
+                )}
+              </div>
+
               {/* 1. Draggable Live Cabin Sun Path + 2. Sleep / Views / Avoid */}
               <CabinSunDial
                 flight={flight}

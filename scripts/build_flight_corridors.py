@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """
-Window Seat — 10-Route Real Flight Corridor Pilot & FAA Preferred Routes Builder
+Window Seat — Global Real Flight Corridors & FAA Preferred Routes Builder
 
 Builds tiny per-route corridor JSON files under <out-dir>/corridors/{ORIG}-{DEST}.json
 from two 100% free, commercially reusable data sources:
   1. adsb.lol daily globe history archives (ODbL — credit adsb.lol)
-     - Filters to the 10 pilot routes (both directions = 20 directional pairs)
+     - Captures 80+ curated global scenic/popular routes (160+ directional pairs across
+       North America, Europe, Asia-Pacific, Latin America, Middle East & Africa)
+       PLUS auto-discovers the top N most-flown commercial routes worldwide
      - Rejects incomplete, diverted, implausible-speed, and wrong-endpoint legs
      - Resamples each clean leg onto 41 uniform arc-length stations
-     - Computes median centerline, 10th-90th percentile lateral corridor spread (nm),
+     - Computes median centerline, 85th-percentile lateral corridor spread (nm),
        and dominant takeoff / landing runway heading clusters
   2. FAA Preferred IFR Routes database (public domain):
      https://www.fly.faa.gov/rmt/data_file/prefroutes_db.csv
 
-Outputs are saved into the GitHub Actions cache / deploy artifact (never committed to git).
+Outputs are saved into the GitHub Actions cache / deploy artifact (never committed to git)
+and fetched lazily one 2–3 KB file at a time for the active flight only.
 """
 
 from __future__ import annotations
@@ -43,28 +46,42 @@ from build_flight_routes import (
 
 FAA_PREF_ROUTES_URL = "https://www.fly.faa.gov/rmt/data_file/prefroutes_db.csv"
 
-# 10 popular scenic & benchmark pilot routes (both directions)
+# Curated global scenic & major hub routes (automatically expanded in both directions)
+_CURATED_UNDIRECTED_ROUTES: List[Tuple[str, str]] = [
+    # US & Canada scenic & trunk corridors
+    ("JFK", "SEA"), ("LAX", "SEA"), ("SFO", "SEA"), ("JFK", "LAX"), ("JFK", "SFO"),
+    ("EWR", "SFO"), ("EWR", "LAX"), ("BOS", "SFO"), ("BOS", "LAX"), ("DCA", "SFO"),
+    ("IAD", "SFO"), ("IAD", "LAX"), ("ORD", "SEA"), ("ORD", "SFO"), ("ORD", "LAX"),
+    ("ORD", "DEN"), ("DEN", "SFO"), ("DEN", "SEA"), ("DEN", "LAX"), ("DEN", "LAS"),
+    ("DEN", "JAC"), ("DEN", "ASE"), ("SLC", "SEA"), ("SLC", "SFO"), ("SLC", "JAC"),
+    ("LAS", "SFO"), ("LAS", "LAX"), ("PHX", "SEA"), ("PHX", "SFO"), ("SAN", "SFO"),
+    ("SAN", "SEA"), ("ATL", "LAX"), ("ATL", "SEA"), ("ATL", "SFO"), ("DFW", "SEA"),
+    ("DFW", "SFO"), ("DFW", "LAX"), ("MIA", "JFK"), ("MIA", "LAX"), ("LGA", "MKE"),
+    ("LGA", "ORD"), ("LGA", "DEN"), ("SEA", "ANC"), ("ANC", "FAI"), ("SEA", "JNU"),
+    ("SFO", "HNL"), ("LAX", "HNL"), ("SEA", "HNL"), ("KOA", "HNL"), ("OGG", "HNL"),
+    ("OGG", "ITO"), ("LIH", "HNL"), ("YVR", "YYZ"), ("YVR", "YYC"), ("YVR", "SFO"),
+    ("YVR", "SEA"), ("YYZ", "YUL"),
+    # Transatlantic & Europe
+    ("JFK", "LHR"), ("EWR", "LHR"), ("BOS", "LHR"), ("LAX", "LHR"), ("SFO", "LHR"),
+    ("ORD", "LHR"), ("JFK", "CDG"), ("JFK", "AMS"), ("JFK", "FCO"), ("JFK", "ZRH"),
+    ("JFK", "DUB"), ("JFK", "LIS"), ("JFK", "KEF"), ("BOS", "KEF"), ("SEA", "KEF"),
+    ("LHR", "GVA"), ("LHR", "ZRH"), ("LHR", "INN"), ("LHR", "FCO"), ("LHR", "LIS"),
+    ("LHR", "ATH"), ("LHR", "KEF"), ("LHR", "BCN"), ("CDG", "NCE"), ("CDG", "ZRH"),
+    ("FRA", "FCO"), ("MUC", "FCO"), ("ZRH", "NAP"), ("OSL", "TOS"), ("OSL", "BGO"),
+    ("OSL", "BOO"),
+    # Transpacific & Asia-Pacific
+    ("SFO", "NRT"), ("SFO", "HND"), ("LAX", "HND"), ("LAX", "NRT"), ("SEA", "HND"),
+    ("JFK", "HND"), ("LAX", "SYD"), ("SFO", "SYD"), ("LAX", "AKL"), ("SFO", "AKL"),
+    ("AKL", "HNL"), ("AKL", "ZQN"), ("SYD", "ZQN"), ("SYD", "MEL"), ("SYD", "CNS"),
+    ("SIN", "SYD"), ("SIN", "HND"), ("HKG", "HND"), ("ICN", "NRT"), ("HND", "CTS"),
+    ("HND", "OKA"), ("DEL", "IXL"), ("KTM", "LUA"), ("SYD", "AKL"),
+    # Latin America, Middle East & Africa
+    ("MIA", "CUN"), ("LAX", "SJD"), ("DFW", "CUN"), ("SCL", "PUQ"), ("GRU", "IGU"),
+    ("LIM", "CUZ"), ("BOG", "CTG"), ("DXB", "LHR"), ("DXB", "JFK"), ("DXB", "SYD"),
+    ("DOH", "LHR"), ("CPT", "JNB"),
+]
 PILOT_ROUTE_PAIRS: List[Tuple[str, str]] = [
-    ("JFK", "SEA"),
-    ("SEA", "JFK"),
-    ("SFO", "NRT"),
-    ("NRT", "SFO"),
-    ("AKL", "ZQN"),
-    ("ZQN", "AKL"),
-    ("KOA", "HNL"),
-    ("HNL", "KOA"),
-    ("LAX", "SEA"),
-    ("SEA", "LAX"),
-    ("JFK", "LAX"),
-    ("LAX", "JFK"),
-    ("JFK", "LHR"),
-    ("LHR", "JFK"),
-    ("SEA", "ANC"),
-    ("ANC", "SEA"),
-    ("SFO", "HNL"),
-    ("HNL", "SFO"),
-    ("LGA", "MKE"),
-    ("MKE", "LGA"),
+    pair for a, b in _CURATED_UNDIRECTED_ROUTES for pair in ((a, b), (b, a))
 ]
 PILOT_ROUTE_SET = set(PILOT_ROUTE_PAIRS)
 
@@ -73,7 +90,8 @@ MAX_TRACE_GAP_SEC = 45 * 60
 LOW_ALT_FT = 12_000
 MAX_AIRPORT_MATCH_NM = 15.0
 MAX_AIRPORT_MATCH_AGL_FT = 6_000.0
-MAX_STORED_LEGS_PER_ROUTE = 120
+MAX_STORED_LEGS_PER_ROUTE = 48
+DEFAULT_MAX_AUTO_ROUTES = 350
 
 
 def bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -133,11 +151,13 @@ def resample_track(points: List[Tuple[float, float]], n: int = NUM_STATIONS) -> 
 def extract_pilot_tracks_from_trace(
     trace_doc: dict,
     airports: AirportIndex,
-    target_pairs: set,
+    target_pairs: Optional[set] = None,
 ) -> List[dict]:
     """
-    Extracts complete, validated flight polylines from a single adsb.lol trace_full_*.json
-    that match one of target_pairs. Rejects incomplete, diverted, and implausible-speed legs.
+    Extracts complete, validated flight polylines from a single adsb.lol trace_full_*.json.
+    When target_pairs is provided, filters to that set; when None, captures all valid global
+    commercial routes so we can auto-discover the top flown corridors worldwide.
+    Rejects incomplete, diverted, and implausible-speed legs.
     """
     trace = trace_doc.get("trace")
     if not isinstance(trace, list) or len(trace) < 12:
@@ -161,7 +181,10 @@ def extract_pilot_tracks_from_trace(
         last_lat_s, last_lon_s, last_alt, last_ts = seg_pts[-1]
         orig = airports.match_airport(first_lat, first_lon, first_alt)
         dest = airports.match_airport(last_lat_s, last_lon_s, last_alt)
-        if not orig or not dest or orig == dest or (orig, dest) not in target_pairs:
+        if not orig or not dest or orig == dest:
+            seg_pts = []
+            return
+        if target_pairs is not None and (orig, dest) not in target_pairs:
             seg_pts = []
             return
 
@@ -169,7 +192,7 @@ def extract_pilot_tracks_from_trace(
         gc_nm = haversine_nm(first_lat, first_lon, last_lat_s, last_lon_s)
         dur_hr = max(0.05, (last_ts - first_ts) / 3600.0)
         avg_kt = gc_nm / dur_hr
-        if gc_nm < 15.0 or avg_kt < 75.0 or avg_kt > 680.0:
+        if gc_nm < 25.0 or avg_kt < 95.0 or avg_kt > 680.0:
             seg_pts = []
             return
 
@@ -348,11 +371,17 @@ def cluster_route_corridor(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build 10-route real flight corridors + FAA routes")
+    parser = argparse.ArgumentParser(description="Build global real flight corridors + FAA routes")
     parser.add_argument("--airports", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--days", type=int, default=1)
+    parser.add_argument(
+        "--max-auto-routes",
+        type=int,
+        default=DEFAULT_MAX_AUTO_ROUTES,
+        help="Additional top flown global directional routes to retain beyond curated priority pairs",
+    )
     parser.add_argument("--skip-adsb", action="store_true", help="Only fetch FAA preferred routes")
     args = parser.parse_args()
 
@@ -372,11 +401,14 @@ def main() -> int:
     today = datetime.now(timezone.utc).date()
     dates = [today - timedelta(days=i) for i in range(max(1, args.days), 0, -1)]
 
+    # Stream all valid global flights when auto-discovery is enabled, or only curated priority pairs when 0
+    stream_filter = None if args.max_auto_routes > 0 else PILOT_ROUTE_SET
+
     if not args.skip_adsb:
         for d in dates:
             date_iso = d.isoformat()
             urls = discover_release_tar_urls(d)
-            print(f"[corridors] Streaming adsb.lol {date_iso} for 10 pilot routes...")
+            print(f"[corridors] Streaming adsb.lol {date_iso} for global flight corridors...")
             stream = MultiUrlStream(urls)
             try:
                 with tarfile.open(fileobj=io.BufferedReader(stream, buffer_size=1024 * 1024), mode="r|") as tf:
@@ -402,7 +434,7 @@ def main() -> int:
                             doc = json.loads(raw.decode("utf-8", errors="ignore"))
                         except Exception:
                             continue
-                        matched = extract_pilot_tracks_from_trace(doc, airports, PILOT_ROUTE_SET)
+                        matched = extract_pilot_tracks_from_trace(doc, airports, stream_filter)
                         for m in matched:
                             rkey = f"{m['origin']}-{m['dest']}"
                             m["date"] = date_iso
@@ -418,22 +450,51 @@ def main() -> int:
     # Prune entries older than 30 days
     cutoff = (today - timedelta(days=30)).isoformat()
     for rkey in list(state.keys()):
-        state[rkey] = [leg for leg in state[rkey] if leg.get("date", "9999-99-99") >= cutoff]
+        pruned = [leg for leg in state[rkey] if leg.get("date", "9999-99-99") >= cutoff]
+        if pruned:
+            state[rkey] = pruned[-MAX_STORED_LEGS_PER_ROUTE:]
+        else:
+            del state[rkey]
 
-    state_path.write_text(json.dumps(state), encoding="utf-8")
+    # Retain all curated priority pairs + top N busiest global directional routes to keep Actions cache compact
+    priority_keys = {f"{o}-{d}" for o, d in PILOT_ROUTE_PAIRS}
+    non_priority_ranked = sorted(
+        ((k, len(v)) for k, v in state.items() if k not in priority_keys and len(v) >= 2),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+    keep_auto_keys = {k for k, _ in non_priority_ranked[: max(0, args.max_auto_routes)]}
+    keep_keys = priority_keys | keep_auto_keys
+    state = {k: v for k, v in state.items() if k in keep_keys}
 
-    faa_by_pair = fetch_faa_preferred_routes(PILOT_ROUTE_SET)
+    state_path.write_text(json.dumps(state, separators=(",", ":")), encoding="utf-8")
+
+    # Build final pair set for FAA preferred routes + output files
+    output_pairs: List[Tuple[str, str]] = list(PILOT_ROUTE_PAIRS)
+    seen_pair_keys = set(priority_keys)
+    for rkey in sorted(keep_auto_keys):
+        parts = rkey.split("-")
+        if len(parts) == 2 and rkey not in seen_pair_keys:
+            output_pairs.append((parts[0], parts[1]))
+            seen_pair_keys.add(rkey)
+
+    faa_by_pair = fetch_faa_preferred_routes(set(output_pairs))
     date_from = cutoff
     date_to = today.isoformat()
 
     manifest: Dict[str, dict] = {}
-    for orig, dest in PILOT_ROUTE_PAIRS:
+    for orig, dest in output_pairs:
         rkey = f"{orig}-{dest}"
+        legs = state.get(rkey, [])
+        faa_routes = faa_by_pair.get(rkey, [])
+        # For auto-discovered routes, only emit once we have >= 3 legs so coverage is genuinely useful
+        if rkey not in priority_keys and len(legs) < 3:
+            continue
         corridor = cluster_route_corridor(
             orig,
             dest,
-            state.get(rkey, []),
-            faa_by_pair.get(rkey, []),
+            legs,
+            faa_routes,
             (date_from, date_to),
         )
         if corridor["sampleCount"] > 0 or corridor["faaPreferredRoutes"]:
@@ -446,10 +507,18 @@ def main() -> int:
             }
 
     (corridors_out / "index.json").write_text(
-        json.dumps({"updatedAt": datetime.now(timezone.utc).isoformat(), "routes": manifest}, indent=2),
+        json.dumps(
+            {
+                "updatedAt": datetime.now(timezone.utc).isoformat(),
+                "totalRoutes": len(manifest),
+                "curatedPairCount": len(PILOT_ROUTE_PAIRS),
+                "routes": manifest,
+            },
+            indent=2,
+        ),
         encoding="utf-8",
     )
-    print(f"[corridors] Wrote {len(manifest)} pilot corridor files to {corridors_out}")
+    print(f"[corridors] Wrote {len(manifest)} global corridor files to {corridors_out}")
     return 0
 
 

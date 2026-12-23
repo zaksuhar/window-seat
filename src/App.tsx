@@ -76,6 +76,7 @@ import {
 } from './data/poiImages';
 import { resolveAircraftFromIcao } from './data/aircraftFamilies';
 import {
+  buildCorridorWaypoints,
   fetchRouteCorridor,
   type RouteCorridorData,
 } from './utils/corridorLoader';
@@ -646,17 +647,26 @@ export default function App() {
     if (!activeFlight || !activeCorridorKey) return;
     if (activeCorridorKey in routeCorridorByKey) return;
     let cancelled = false;
+    const targetFlightId = activeFlight.id;
     fetchRouteCorridor(activeFlight.origin.iata, activeFlight.destination.iata, {
       isOffline: effectivelyOffline,
     }).then((corridor) => {
-      if (!cancelled) {
-        setRouteCorridorByKey((prev) => ({ ...prev, [activeCorridorKey]: corridor }));
+      if (cancelled) return;
+      setRouteCorridorByKey((prev) => ({ ...prev, [activeCorridorKey]: corridor }));
+      if (corridor && corridor.sampleCount >= 5) {
+        const applyToFlight = (f: FlightRecord): FlightRecord => {
+          if (f.id !== targetFlightId) return f;
+          const nextWps = buildCorridorWaypoints(f, corridor);
+          return nextWps ? { ...f, waypoints: nextWps } : f;
+        };
+        setActivePreviewFlight((prev) => (prev ? applyToFlight(prev) : prev));
+        setFlights((prev) => prev.map(applyToFlight));
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [activeFlight?.origin.iata, activeFlight?.destination.iata, activeCorridorKey, effectivelyOffline]);
+  }, [activeFlight?.origin.iata, activeFlight?.destination.iata, activeFlight?.id, activeCorridorKey, effectivelyOffline]);
 
   useEffect(() => {
     if (!expandedPhoto?.url) {
@@ -1242,8 +1252,8 @@ export default function App() {
         return;
       }
 
-      // Throttle React HUD / timeline state updates to ~9Hz to prevent main-thread re-render stutter
-      if (now - lastReactSync >= 110) {
+      // Throttle React HUD / timeline text sync to 4Hz (250ms) — map, plane, scrubbers & chart glide at 60/120fps via flightPlaybackStore
+      if (now - lastReactSync >= 250) {
         lastReactSync = now;
         setFlightProgressPct(nextPct);
       }
@@ -2065,7 +2075,7 @@ export default function App() {
   const isFullMobileSheet = !isWideScreen && activeMobileVh >= 72;
   const renderedDetent: DockDetent = isWideScreen ? 'full' : dockDetent;
   const controlsBottomOffset = isPillMode
-    ? 'calc(96px + env(safe-area-inset-bottom))'
+    ? 'calc(104px + env(safe-area-inset-bottom))'
     : `calc(${activeMobileVh}dvh + 16px)`;
 
   const handleRecenterOnPlane = () => {
@@ -2286,7 +2296,7 @@ export default function App() {
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
-            ? 'h-[68px] ios-glass-pill bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 sm:max-w-[460px] sm:mx-auto rounded-full'
+            ? 'h-[76px] ios-glass-pill bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 sm:max-w-[460px] sm:mx-auto rounded-[28px]'
             : 'h-[86dvh] max-h-[calc(100dvh-env(safe-area-inset-top)-14px)] ios-glass-sheet bottom-0 left-0 right-0 sm:max-w-[560px] sm:mx-auto lg:max-w-none rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t pb-[env(safe-area-inset-bottom)] lg:pb-0'
         }`}
       >

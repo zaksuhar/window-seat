@@ -269,7 +269,7 @@ const FAQ_ITEMS: Array<{ q: string; a: React.ReactNode }> = [
           href="https://x.com/zaksuhar"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#38BDF8] font-semibold underline underline-offset-2 hover:text-white transition"
+          className="text-white font-semibold underline underline-offset-2 hover:text-white/80 transition"
         >
           @zaksuhar
         </a>{' '}
@@ -1611,9 +1611,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button type="button" onClick={() => scrollToSection('download')} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
               Download
             </button>
-            <button type="button" onClick={() => scrollToSection('explore-more')} className="text-[#34D399] hover:text-[#6EE7B7] transition cursor-pointer">
-              Explore More
-            </button>
           </div>
         </div>
 
@@ -1633,7 +1630,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               href="https://lnt.org/why/7-principles/"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#34D399] hover:text-[#6EE7B7] font-semibold underline underline-offset-2 transition"
+              className="text-white hover:text-white/80 font-semibold underline underline-offset-2 transition"
             >
               Leave No Trace
             </a>

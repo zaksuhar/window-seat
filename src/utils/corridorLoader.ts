@@ -1,4 +1,5 @@
 import type * as GeoJSON from 'geojson';
+import type { FlightRecord } from '../types/flight';
 import type { LiveTrackState } from './liveTrackEngine';
 import {
   computeBearingDeg,
@@ -222,4 +223,32 @@ export function resolvePathTrustBadge(params: {
     label: 'Estimated route',
     detail: 'Great-circle path with typical runway alignment',
   };
+}
+
+/**
+ * Converts an observed adsb.lol median corridor centerline into smooth waypoints
+ * pinned to the exact airport origin & destination coordinates, so the flight track
+ * follows the real flown corridor whenever >= 5 flights have been observed.
+ */
+export function buildCorridorWaypoints(
+  flight: Pick<FlightRecord, 'origin' | 'destination' | 'waypoints'>,
+  corridor: RouteCorridorData | null
+): Array<{ lat: number; lon: number }> | null {
+  if (!corridor || corridor.sampleCount < 5 || corridor.centerline.length < 6) {
+    return null;
+  }
+  // Keep user/live custom waypoints if already supplied
+  if (flight.waypoints && flight.waypoints.length > 2) {
+    return null;
+  }
+  const interior = corridor.centerline
+    .slice(1, -1)
+    .filter(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat))
+    .map(([lon, lat]) => ({ lat, lon }));
+  if (interior.length < 4) return null;
+  return [
+    { lat: flight.origin.lat, lon: flight.origin.lon },
+    ...interior,
+    { lat: flight.destination.lat, lon: flight.destination.lon },
+  ];
 }

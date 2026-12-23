@@ -22,6 +22,12 @@ import {
 } from '../utils/flightTrack';
 import { flightPlaybackStore, smoothstep } from '../utils/flightPlaybackStore';
 import {
+  computePlaybackCameraZoom,
+  computeRealisticTerrainExaggeration,
+  computeSafeMaxLiftPx,
+  computeTerrainPixelOffset,
+} from '../utils/terrainMath';
+import {
   buildCorridorBandPolygon,
   type RouteCorridorData,
 } from '../utils/corridorLoader';
@@ -57,6 +63,41 @@ try {
 }
 
 export type Camera3DMode = 'AUTO' | 'CHASE' | 'RIGHT' | 'LEFT' | null;
+
+type MapWithTerrainElevation = MapLibreMap & {
+  queryTerrainElevation?: (lngLat: [number, number]) => number | null;
+  setCenterElevation?: (elevation: number) => void;
+};
+
+/**
+ * Locks MapLibre camera target elevation to sea level (0m) when stepping the flight camera so
+ * 3D mountains roll smoothly underneath without bouncing the camera vertically over ridges.
+ */
+function jumpToSeaLevel(
+  map: MapLibreMap,
+  opts: Parameters<MapLibreMap['jumpTo']>[0]
+): void {
+  const m = map as MapWithTerrainElevation;
+  m.jumpTo({ ...opts, elevation: 0 } as Parameters<MapLibreMap['jumpTo']>[0]);
+  if (typeof m.setCenterElevation === 'function') {
+    try {
+      m.setCenterElevation(0);
+    } catch {
+      // ignore if unsupported by this MapLibre runtime
+    }
+  }
+}
+
+function queryTerrainMeters(map: MapLibreMap, lon: number, lat: number): number {
+  const m = map as MapWithTerrainElevation;
+  if (typeof m.queryTerrainElevation !== 'function') return 0;
+  try {
+    const val = m.queryTerrainElevation([lon, lat]);
+    return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export interface ExploreMapPoi {
   id: string;
@@ -850,16 +891,60 @@ function buildHybridStyle(
         },
       },
       {
+        id: 'world-3d-bridges-shadow',
+        type: 'line',
+        source: 'openfreemap-vector',
+        'source-layer': 'transportation',
+        minzoom: 12.2,
+        filter: [
+          'all',
+          ['==', ['get', 'brunnel'], 'bridge'],
+          ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'rail']]],
+        ],
+        layout: {
+          visibility: is3D ? 'visible' : 'none',
+          'line-cap': 'butt',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': 'rgba(2, 6, 16, 0.72)',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12.2, 4, 14.5, 11, 16.5, 22],
+          'line-blur': 2.4,
+          'line-translate': [2, 3],
+        },
+      },
+      {
+        id: 'world-3d-bridges-deck',
+        type: 'line',
+        source: 'openfreemap-vector',
+        'source-layer': 'transportation',
+        minzoom: 12.2,
+        filter: [
+          'all',
+          ['==', ['get', 'brunnel'], 'bridge'],
+          ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'rail']]],
+        ],
+        layout: {
+          visibility: is3D ? 'visible' : 'none',
+          'line-cap': 'butt',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': initialSatellite ? '#CBD5E1' : '#64748B',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 12.2, 0.0, 13.2, initialSatellite ? 0.62 : 0.85, 15.5, initialSatellite ? 0.78 : 0.94],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12.2, 1.8, 14.5, 5.5, 16.5, 12],
+        },
+      },
+      {
         id: 'city-3d-buildings',
         type: 'fill-extrusion',
         source: 'openfreemap-vector',
         'source-layer': 'building',
-        minzoom: 13,
+        minzoom: 12.8,
         filter: ['!', ['has', 'hide_3d']],
         layout: {
-          // Pure Google Earth satellite imagery without translucent grey boxes over cities;
-          // shown in Dark 3D mode (and optionally on airport close-ups)
-          visibility: is3D && !initialSatellite ? 'visible' : 'none',
+          // Global OpenStreetMap 3D buildings in BOTH Satellite 3D and Dark 3D modes
+          visibility: is3D ? 'visible' : 'none',
         },
         paint: {
           'fill-extrusion-color': initialSatellite
@@ -867,9 +952,10 @@ function buildHybridStyle(
                 'interpolate',
                 ['linear'],
                 ['coalesce', ['get', 'render_height'], 14],
-                0, '#263344',
-                30, '#33455C',
-                90, '#435A77',
+                0, '#1F2A38',
+                35, '#334358',
+                110, '#4E6482',
+                240, '#7692B5',
               ]
             : [
                 'interpolate',
@@ -880,10 +966,12 @@ function buildHybridStyle(
                 120, '#38587E',
                 240, '#5A84B4',
               ],
-          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 18],
+          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 16],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
           'fill-extrusion-vertical-gradient': true,
-          'fill-extrusion-opacity': initialSatellite ? 0.72 : 0.92,
+          'fill-extrusion-opacity': initialSatellite
+            ? ['interpolate', ['linear'], ['zoom'], 12.8, 0.0, 13.8, 0.54, 15.2, 0.7]
+            : 0.92,
         },
       },
       {
@@ -1515,9 +1603,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const altRatios = altRatiosByIdRef.current[curActive.id];
 
       if (cameraChanged || cachedSmoothedElevated.length !== activeCoords.length) {
+        const isMobView = !isSideBySideRef.current;
+        const padHForLift = isMobView
+          ? isMobilePillRef.current
+            ? 124
+            : Math.round(viewH * 0.34)
+          : 0;
+        const usableHForLift = Math.max(240, viewH - padHForLift);
         const maxLiftPx =
           modeRef.current === '3d' && curPitch > 6
-            ? Math.sin(curPitch * DEG) * Math.min(134, Math.max(48, (curZoom - 1.5) * 14.2))
+            ? computeSafeMaxLiftPx(curPitch, curZoom, usableHForLift, isMobView)
             : 0;
         const maxSpan = Math.max(viewW, viewH, 700);
         const maxJumpPx = maxSpan * 1.65;
@@ -1528,6 +1623,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
         const rawTerrain: Array<[number, number] | null> = new Array(activeCoords.length);
         const rawElevated: Array<[number, number] | null> = new Array(activeCoords.length);
+        const activeTerrExag = terrainActiveRef.current ? terrainExagRef.current : 0;
 
         for (let i = 0; i < activeCoords.length; i++) {
           const [lon, lat] = activeCoords[i];
@@ -1549,7 +1645,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           }
           rawTerrain[i] = [pt.x, pt.y];
           const lift = maxLiftPx > 0.5 && altRatios ? altRatios[i] * maxLiftPx : 0;
-          rawElevated[i] = [pt.x, pt.y - lift];
+          // Subtract underlying DEM terrain pixel height so the cruise path stays dead-level above
+          // sea level while 3D mountains roll smoothly underneath (eliminates mountain bounce!).
+          const terrElevM = activeTerrExag > 0 && lift > 2 ? queryTerrainMeters(map, lon, lat) : 0;
+          const terrPx =
+            terrElevM > 0
+              ? computeTerrainPixelOffset(terrElevM, curZoom, lat, curPitch, activeTerrExag)
+              : 0;
+          const seaLevelY = pt.y + terrPx;
+          // Keep a clean 6px clearance over extreme 8,000m peaks without mirroring ridge undulations
+          const minClearancePx = lift > 2 ? Math.min(6, lift * 0.45) : 0;
+          rawElevated[i] = [pt.x, Math.min(pt.y - minClearancePx, seaLevelY - lift)];
         }
 
         // Fast ~10x-lighter elevated ribbon smoothing (1-round 4-radius valley bridge + 6-pass Gaussian + 2 finishing)
@@ -1610,7 +1716,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
               const terr = rawTerrain[globalK];
               if (!terr) continue;
               const liftK = maxLiftPx > 0.5 && altRatios ? altRatios[globalK] * maxLiftPx : 0;
-              const ceilingY = terr[1] - liftK * 0.88;
+              // Gentle terrain-clearance floor only (6px) — never push the cruise line up by 88% of every peak!
+              const ceilingY = terr[1] - (liftK > 2 ? Math.min(6, liftK * 0.45) : 0);
               if (bufAy[idx] > ceilingY) {
                 bufAy[idx] = ceilingY;
               }
@@ -2213,10 +2320,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (modeRef.current !== '3d' || terrainUnavailableRef.current || isSimulatingRef.current) return;
       try {
         const z = map.getZoom();
-        if (z >= 4.2 || Boolean(windowViewSideRef.current)) {
-          const targetExag =
-            z >= 13.4 ? 1.0 : z >= 11.5 ? 1.45 : isSideBySide ? 2.1 : 1.85;
-          if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - targetExag) >= 0.2) {
+        const cLat = map.getCenter().lat;
+        if (z >= 3.8 || Boolean(windowViewSideRef.current)) {
+          const targetExag = computeRealisticTerrainExaggeration(z, cLat, isSideBySideRef.current);
+          if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - targetExag) >= 0.08) {
             map.setTerrain({ source: 'terrain-dem', exaggeration: targetExag });
             terrainActiveRef.current = true;
             terrainExagRef.current = targetExag;
@@ -2451,12 +2558,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       if (use3D) {
         const z = map.getZoom();
+        const cLat = map.getCenter().lat;
         const targetProj = !satelliteEnabled && z >= 13.2 ? 'mercator' : 'globe';
         if (modeChanged || satelliteEnabled) {
           map.setProjection({ type: targetProj });
         }
-        if (z >= 4.2 || Boolean(windowViewSideRef.current)) {
-          const zoomExag = z >= 13.4 ? 1.0 : z >= 11.5 ? 1.45 : isSideBySide ? 2.1 : 1.85;
+        if (z >= 3.8 || Boolean(windowViewSideRef.current)) {
+          const zoomExag = computeRealisticTerrainExaggeration(z, cLat, isSideBySide);
           map.setTerrain({ source: 'terrain-dem', exaggeration: zoomExag });
           terrainActiveRef.current = true;
           terrainExagRef.current = zoomExag;
@@ -2465,15 +2573,48 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           terrainActiveRef.current = false;
           terrainExagRef.current = 0;
         }
+        if (map.getLayer('world-3d-bridges-shadow')) {
+          map.setLayoutProperty('world-3d-bridges-shadow', 'visibility', 'visible');
+        }
+        if (map.getLayer('world-3d-bridges-deck')) {
+          map.setLayoutProperty('world-3d-bridges-deck', 'visibility', 'visible');
+          map.setPaintProperty(
+            'world-3d-bridges-deck',
+            'line-color',
+            satelliteEnabled ? '#CBD5E1' : '#64748B'
+          );
+        }
         if (map.getLayer('city-3d-buildings')) {
-          // Pure Google Earth satellite imagery (zero grey boxes on Satellite, crisp dark-navy towers on Dark Mode!)
-          map.setLayoutProperty('city-3d-buildings', 'visibility', satelliteEnabled ? 'none' : 'visible');
-          if (!satelliteEnabled) {
-            map.setPaintProperty(
-              'city-3d-buildings',
-              'fill-extrusion-color',
-              ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#14171F', 45, '#1E2430', 120, '#2C3648', 240, '#44536B']
-            );
+          // Global OpenStreetMap 3D buildings in BOTH Satellite 3D & Dark 3D modes!
+          map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+          if (satelliteEnabled) {
+            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-color', [
+              'interpolate',
+              ['linear'],
+              ['coalesce', ['get', 'render_height'], 14],
+              0, '#1F2A38',
+              35, '#334358',
+              110, '#4E6482',
+              240, '#7692B5',
+            ]);
+            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              12.8, 0.0,
+              13.8, 0.54,
+              15.2, 0.7,
+            ]);
+          } else {
+            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-color', [
+              'interpolate',
+              ['linear'],
+              ['coalesce', ['get', 'render_height'], 18],
+              0, '#14171F',
+              45, '#1E2430',
+              120, '#2C3648',
+              240, '#44536B',
+            ]);
             map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', 0.92);
           }
         }
@@ -2518,6 +2659,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         map.stop();
         map.setTerrain(null);
         terrainActiveRef.current = false;
+        if (map.getLayer('world-3d-bridges-shadow')) {
+          map.setLayoutProperty('world-3d-bridges-shadow', 'visibility', 'none');
+        }
+        if (map.getLayer('world-3d-bridges-deck')) {
+          map.setLayoutProperty('world-3d-bridges-deck', 'visibility', 'none');
+        }
         if (map.getLayer('city-3d-buildings')) {
           map.setLayoutProperty('city-3d-buildings', 'visibility', 'none');
         }
@@ -3163,8 +3310,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const use3D = modeRef.current === '3d' && !terrainUnavailableRef.current;
     if (use3D && !terrainActiveRef.current) {
       try {
-        map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.4 : 2.1 });
+        const focusExag = computeRealisticTerrainExaggeration(10.6, targetPos[1], isSideBySide);
+        map.setTerrain({ source: 'terrain-dem', exaggeration: focusExag });
         terrainActiveRef.current = true;
+        terrainExagRef.current = focusExag;
       } catch {
         // ignore
       }
@@ -3201,13 +3350,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         try {
           if (satelliteRef.current) {
             map.setProjection({ type: 'globe' });
-            if (map.getLayer('city-3d-buildings')) {
-              map.setLayoutProperty('city-3d-buildings', 'visibility', 'none');
-            }
+          }
+          if (map.getLayer('city-3d-buildings')) {
+            map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
           }
           if (!terrainActiveRef.current) {
-            map.setTerrain({ source: 'terrain-dem', exaggeration: isSideBySide ? 2.4 : 2.1 });
+            const exag = computeRealisticTerrainExaggeration(
+              map.getZoom(),
+              map.getCenter().lat,
+              isSideBySide
+            );
+            map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
             terrainActiveRef.current = true;
+            terrainExagRef.current = exag;
           }
         } catch {
           // ignore
@@ -3238,14 +3393,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (use3D) {
         try {
           map.setProjection({ type: satelliteRef.current ? 'globe' : 'mercator' });
-          map.setTerrain({ source: 'terrain-dem', exaggeration: 1.15 });
+          const aptExag = computeRealisticTerrainExaggeration(13.8, apt.lat, isSideBySide);
+          map.setTerrain({ source: 'terrain-dem', exaggeration: aptExag });
           terrainActiveRef.current = true;
+          terrainExagRef.current = aptExag;
           if (map.getLayer('city-3d-buildings')) {
-            map.setLayoutProperty(
-              'city-3d-buildings',
-              'visibility',
-              satelliteRef.current ? 'none' : 'visible'
-            );
+            map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
           }
         } catch {
           // ignore
@@ -3265,10 +3418,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const poi = curFlight.pois.find((p) => p.id === selectedPoiId);
     if (!poi) return;
 
-    // Pure Google Earth 3D landmark framing:
-    // - On Satellite close-ups of waterfront monuments/skylines (e.g. Sydney Opera House, Manhattan),
-    //   disable DEM exaggeration so low-res coastal DSM data NEVER melts buildings into brown mounds!
-    // - Keep dramatic 2.2x-2.6x AWS Terrarium 3D relief on Mountains, Volcanoes, Glaciers & Canyons!
+    // Always-on global 3D terrain + OpenStreetMap 3D buildings & bridges:
+    // Keep realistic 1.0x–1.35x AWS Terrarium relief enabled everywhere (never flatten bridges/waterfronts!),
+    // with latitude taper so polar peaks stay crisp and OSM 3D towers rise cleanly over satellite cities.
     const isUrban3D =
       poi.category === 'Skyline' || poi.category === 'Monument' || poi.category === 'Waterway';
     const isCoastal3D = poi.category === 'Coastline' || poi.category === 'Island';
@@ -3276,43 +3428,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (use3D) {
       try {
         map.setProjection({ type: satelliteRef.current ? 'globe' : 'mercator' });
-        if (satelliteRef.current && isUrban3D) {
-          map.setTerrain(null);
-          terrainActiveRef.current = false;
-          terrainExagRef.current = 0;
-        } else {
-          const isHighPeak = (poi.elevationFt ?? 0) >= 8500 || poi.category === 'Mountain' || poi.category === 'Volcano' || poi.category === 'Glacier';
-          const poiExag = isUrban3D
-            ? 0.9
-            : isCoastal3D
-            ? 1.15
-            : isHighPeak
-            ? isSideBySide
-              ? 1.95
-              : 1.75
-            : isSideBySide
-            ? 2.2
-            : 1.95;
-          map.setTerrain({
-            source: 'terrain-dem',
-            exaggeration: poiExag,
-          });
-          terrainActiveRef.current = true;
-          terrainExagRef.current = poiExag;
-        }
+        const approxZoom = isUrban3D ? 13.8 : isCoastal3D ? 12.4 : 11.1;
+        const poiExag = computeRealisticTerrainExaggeration(approxZoom, poi.lat, isSideBySide);
+        map.setTerrain({
+          source: 'terrain-dem',
+          exaggeration: poiExag,
+        });
+        terrainActiveRef.current = true;
+        terrainExagRef.current = poiExag;
         if (map.getLayer('city-3d-buildings')) {
-          map.setLayoutProperty(
-            'city-3d-buildings',
-            'visibility',
-            satelliteRef.current ? 'none' : 'visible'
-          );
+          map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
         }
         if (map.getLayer('terrain-hillshade')) {
-          map.setLayoutProperty(
-            'terrain-hillshade',
-            'visibility',
-            satelliteRef.current && isUrban3D ? 'none' : 'visible'
-          );
+          map.setLayoutProperty('terrain-hillshade', 'visibility', 'visible');
         }
       } catch {
         // ignore if style mid-load
@@ -3458,26 +3586,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
 
         try {
-          // When zoomed tight into an urban/harbor landmark (e.g. Sydney Opera House) on Satellite,
-          // keep terrain flat so coastal DSM noise never distorts waterfront buildings!
-          const activePoiObj =
-            activeFlightRef.current && selectedPoiId
-              ? activeFlightRef.current.pois.find((p) => p.id === selectedPoiId)
-              : null;
-          const isTightUrbanSat =
-            satelliteEnabled &&
-            z >= 12.6 &&
-            Boolean(
-              activePoiObj &&
-                (activePoiObj.category === 'Skyline' ||
-                  activePoiObj.category === 'Monument' ||
-                  activePoiObj.category === 'Waterway')
-            );
-          if (enableTerrain && !isTightUrbanSat) {
-            // Smoothly taper DEM exaggeration when zoomed right into coastal/river cities (z13.5+) so rivers
-            // like the Hudson never show jagged stairstep walls, while mountain ranges stay dramatic at flight zoom!
-            const exag = z >= 13.5 ? 1.0 : z >= 11.5 ? 1.45 : isSideBySide ? 2.2 : 1.95;
-            if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - exag) > 0.05) {
+          if (enableTerrain) {
+            // Keep 3D terrain ALWAYS ON globally with realistic latitude-tapered 1.0x–1.35x scale
+            const exag = computeRealisticTerrainExaggeration(z, map.getCenter().lat, isSideBySide);
+            if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - exag) > 0.08) {
               terrainActiveRef.current = true;
               terrainExagRef.current = exag;
               map.setTerrain({ source: 'terrain-dem', exaggeration: exag });
@@ -3666,39 +3778,38 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       // Continuous smoothstep curves replace discontinuous step cutoffs at 2.2%, 15%, 85%, 93.5%
       const takeoffClose = 1 - smoothstep(1.0, 5.5, pct);
       const landingClose = smoothstep(91.0, 97.0, pct);
-      const terminalBlend = Math.max(
-        1 - smoothstep(6.0, 18.0, pct),
-        smoothstep(82.0, 94.0, pct)
-      );
       const poiFocusBlend = focusPoi ? Math.max(sideBlend, 0.75) : 0;
       const use3DCam = modeRef.current === '3d' && !terrainUnavailableRef.current;
+      const isMob = !isSideBySideRef.current;
 
-      const chasePitch = 53 + Math.max(takeoffClose, landingClose) * 3 + poiFocusBlend * 3.5;
-      const sidePitch = 60;
+      // Gentler portrait-mobile pitch (44°–50°) so the horizon, plane, and path ahead stay framed cleanly
+      const chasePitch = isMob
+        ? 44 + Math.max(takeoffClose, landingClose) * 3 + poiFocusBlend * 3
+        : 51 + Math.max(takeoffClose, landingClose) * 3 + poiFocusBlend * 3;
+      const sidePitch = isMob ? 50 : 58;
       const targetPitch = !use3DCam
         ? 0
         : chasePitch + (sidePitch - chasePitch) * sideBlend;
 
-      const chaseZoom =
-        8.7 +
-        terminalBlend * 1.1 +
-        takeoffClose * 1.4 +
-        landingClose * 1.6 +
-        poiFocusBlend * 0.7;
-      const sideZoom = 9.5 + terminalBlend * 0.7 + poiFocusBlend * 0.3;
-      const targetZoom = chaseZoom + (sideZoom - chaseZoom) * sideBlend;
+      const targetZoom = computePlaybackCameraZoom({
+        distanceMiles: curFlight.distanceMiles,
+        progressPct: pct,
+        isMobile: isMob,
+        sideBlend,
+        poiFocusBlend,
+      });
 
       const rawH = viewportSizeRef.current.h || 800;
       const padH = isSideBySideRef.current
         ? 0
         : isMobilePillRef.current
-        ? 144
-        : Math.round(rawH * 0.36);
-      const usableH = Math.max(260, rawH - padH);
+        ? 124
+        : Math.round(rawH * 0.34);
+      const usableH = Math.max(240, rawH - padH);
 
       const maxLiftPx =
         use3DCam && targetPitch > 6
-          ? Math.sin(targetPitch * DEG) * Math.min(134, Math.max(48, (targetZoom - 1.5) * 14.2))
+          ? computeSafeMaxLiftPx(targetPitch, targetZoom, usableH, isMob)
           : 0;
       const altRatios = altRatiosByIdRef.current[curFlight.id];
       const idx = altRatios
@@ -3711,7 +3822,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const mercPxPerGcDeg = (512 * Math.pow(2, targetZoom)) / (360 * cosLat);
       const vertPxPerGcDeg = mercPxPerGcDeg * Math.max(0.45, Math.cos(targetPitch * DEG));
       const desiredDownPx =
-        planeLiftPx * 0.72 + usableH * (0.025 + sideBlend * 0.03);
+        planeLiftPx * 0.78 + usableH * (isMob ? 0.04 + sideBlend * 0.025 : 0.025 + sideBlend * 0.03);
       const forwardGcDeg = desiredDownPx / Math.max(24, vertPxPerGcDeg);
 
       const rad = targetBearing * DEG;
@@ -3744,15 +3855,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         orbitRafRef.current = null;
       }
 
-      if (target.use3DCam && !terrainActiveRef.current) {
-        try {
-          map.setTerrain({
-            source: 'terrain-dem',
-            exaggeration: isSideBySideRef.current ? 2.2 : 1.9,
-          });
-          terrainActiveRef.current = true;
-        } catch {
-          // ignore
+      if (target.use3DCam) {
+        const desiredExag = computeRealisticTerrainExaggeration(
+          target.zoom,
+          target.planeLat,
+          isSideBySideRef.current
+        );
+        if (!terrainActiveRef.current || Math.abs(terrainExagRef.current - desiredExag) >= 0.14) {
+          try {
+            map.setTerrain({
+              source: 'terrain-dem',
+              exaggeration: desiredExag,
+            });
+            terrainActiveRef.current = true;
+            terrainExagRef.current = desiredExag;
+          } catch {
+            // ignore
+          }
         }
       }
 
@@ -3801,13 +3920,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const nextLat = Math.max(-85, Math.min(85, st.planeLat + st.offsetLat));
 
       isProgrammaticMoveRef.current = true;
-      map.jumpTo({
+      jumpToSeaLevel(map, {
         center: [nextLon, nextLat],
         zoom: st.zoom,
         pitch: st.pitch,
         bearing: st.bearing,
       });
-      redrawSvgRoutes();
 
       const converged =
         Math.abs(st.zoom - target.zoom) < 0.006 &&
@@ -3870,6 +3988,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const now = performance.now();
 
       if (windowViewSideRef.current) {
+        // stepCameraOnce calls jumpToSeaLevel -> synchronously fires MapLibre move/render -> redrawSvgRoutes() once
         stepCameraOnceRef.current?.(now);
       } else if (followPlaneRef.current) {
         const coords = tracksByIdRef.current[curFlight.id] ?? [];
@@ -3882,19 +4001,22 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           const zoomAlpha = 1 - Math.exp(-dt * 3.5);
           const dLng = shortestAngleDiff(cur.lng, pos[0]);
           const dLat = pos[1] - cur.lat;
-          const terminalBlend = Math.max(
-            1 - smoothstep(6, 18, evt.progressPct),
-            smoothstep(82, 94, evt.progressPct)
-          );
-          const targetZoom = 9.1 + terminalBlend * 1.6;
+          const targetZoom = computePlaybackCameraZoom({
+            distanceMiles: curFlight.distanceMiles,
+            progressPct: evt.progressPct,
+            isMobile: !isSideBySideRef.current,
+            sideBlend: 0,
+            poiFocusBlend: 0,
+          });
           const nextZoom = map.getZoom() + (targetZoom - map.getZoom()) * zoomAlpha;
-          map.jumpTo({
+          jumpToSeaLevel(map, {
             center: [cur.lng + dLng * posAlpha, Math.max(-85, Math.min(85, cur.lat + dLat * posAlpha))],
             zoom: nextZoom,
           });
         }
+      } else {
+        redrawSvgRoutes();
       }
-      redrawSvgRoutes();
     });
   }, [mapReady, redrawSvgRoutes]);
 
@@ -3936,13 +4058,15 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const cur = map.getCenter();
     const dLng = shortestAngleDiff(cur.lng, pos[0]);
     const dLat = pos[1] - cur.lat;
-    const terminalBlend = Math.max(
-      1 - smoothstep(6, 18, flightProgressPct),
-      smoothstep(82, 94, flightProgressPct)
-    );
-    const targetZoom = 9.1 + terminalBlend * 1.6;
+    const targetZoom = computePlaybackCameraZoom({
+      distanceMiles: activeFlight.distanceMiles,
+      progressPct: flightProgressPct,
+      isMobile: !isSideBySideRef.current,
+      sideBlend: 0,
+      poiFocusBlend: 0,
+    });
     const nextZoom = map.getZoom() + (targetZoom - map.getZoom()) * 0.14;
-    map.jumpTo({
+    jumpToSeaLevel(map, {
       center: [cur.lng + dLng * 0.35, Math.max(-85, Math.min(85, cur.lat + dLat * 0.35))],
       zoom: nextZoom,
     });
