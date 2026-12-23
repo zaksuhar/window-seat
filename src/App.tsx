@@ -291,6 +291,7 @@ export default function App() {
   isAutoPoiPanRef.current = isAutoPoiPan;
   const autoTourVisitedRef = useRef<Set<string>>(new Set());
   const autoTourTimerRef = useRef<number | null>(null);
+  const takeoffHoldUntilRef = useRef<number>(0);
   const isManualPlayRef = useRef<boolean>(false);
   const windowViewSideRef = useRef<Camera3DMode>(windowViewSide);
   windowViewSideRef.current = windowViewSide;
@@ -1126,7 +1127,14 @@ export default function App() {
       return;
     }
     if (Date.now() < manualPoiLockUntilRef.current) return;
-    if (selectedPoiId === '__origin__' && flightProgressPct >= 1.8) {
+    // Let Beat 1 (Airport Takeoff Roll & Initial Climb) play out cleanly before gliding into POI #1!
+    if (Date.now() < takeoffHoldUntilRef.current) {
+      if (selectedPoiId !== '__origin__') {
+        setSelectedPoiId('__origin__');
+      }
+      return;
+    }
+    if (selectedPoiId === '__origin__' && flightProgressPct >= 1.2) {
       setSelectedPoiId(null);
     }
     if (flightProgressPct >= 98.5) {
@@ -1257,8 +1265,11 @@ export default function App() {
     }
     if (startPct <= 1.5) {
       autoTourVisitedRef.current.clear();
+      setFlightProgressPct(0);
+      takeoffHoldUntilRef.current = Date.now() + 2600;
       setSelectedPoiId('__origin__');
     } else {
+      takeoffHoldUntilRef.current = 0;
       const nearPoi = activeFlight.pois.find((p) => {
         const aheadPct = p.progressPct - startPct;
         return aheadPct >= -0.6 && aheadPct <= 3.4;
@@ -1284,6 +1295,7 @@ export default function App() {
     }
     setSelectedPoiId('__origin__');
     setFlightProgressPct(0);
+    takeoffHoldUntilRef.current = Date.now() + 2600;
     setWindowViewSide('CHASE');
     setIsSimulating(true);
     setFollowPlane(true);
@@ -2143,6 +2155,9 @@ export default function App() {
                     if (pct <= 1) {
                       triggeredPoisRef.current.clear();
                       autoTourVisitedRef.current.clear();
+                      takeoffHoldUntilRef.current = Date.now() + 2600;
+                    } else {
+                      takeoffHoldUntilRef.current = 0;
                     }
                     setHasPannedAway(false);
                     setSelectedAirport(null);

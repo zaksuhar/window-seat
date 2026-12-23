@@ -2820,15 +2820,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
       return;
     }
-    if (lastFocusedPoiRef.current === selectedPoiId) {
-      return;
-    }
-    lastFocusedPoiRef.current = selectedPoiId;
-
     // During active Start/Play simulation, stay in Chase unless Auto-Tour is actively panning to this landmark!
+    // Check this BEFORE recording lastFocusedPoiRef so transitioning isAutoPoiPan false -> true NEVER gets skipped!
     if (isSimulatingRef.current && !isAutoPoiPanRef.current) {
       return;
     }
+
+    const focusKey = `${selectedPoiId}:${isAutoPoiPanRef.current ? 'auto' : 'manual'}`;
+    if (lastFocusedPoiRef.current === focusKey) {
+      return;
+    }
+    lastFocusedPoiRef.current = focusKey;
 
     const use3D = modeRef.current === '3d' && !terrainUnavailableRef.current;
 
@@ -2937,13 +2939,13 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     let cancelled = false;
     const startOrbit = () => {
-      if (cancelled || lastFocusedPoiRef.current !== selectedPoiId || !use3D) return;
+      if (cancelled || lastFocusedPoiRef.current !== focusKey || !use3D) return;
       const startBearing = map.getBearing();
       const startPitch = map.getPitch();
       const orbitStart = performance.now();
       const orbitDurationMs = 9500;
       const stepOrbit = (now: number) => {
-        if (cancelled || lastFocusedPoiRef.current !== selectedPoiId) {
+        if (cancelled || lastFocusedPoiRef.current !== focusKey) {
           orbitRafRef.current = null;
           return;
         }
@@ -3107,7 +3109,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       (!isSimulating || isAutoPoiPan) &&
       Boolean(selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__');
     if (!map || !mapReady || !activeFlight || !windowViewSide || isMidRoutePoiPan) {
-      if (!windowViewSide) {
+      // Reset prevWindowModeRef when yielding to a 3D POI pan so returning to Chase smoothly easeTo glides back!
+      if (!windowViewSide || isMidRoutePoiPan) {
         prevWindowModeRef.current = null;
       }
       return;
@@ -3165,6 +3168,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         ? computeBearingDeg(pos, [sidePoi.lon, sidePoi.lat])
         : sideBearing;
 
+    const isTakeoffRoll = flightProgressPct < 2.2;
     const isTerminalPhase = flightProgressPct < 16 || flightProgressPct > 84;
     const rawSideTarget: [number, number] = sidePoi
       ? [sidePoi.lon, sidePoi.lat]
@@ -3176,14 +3180,16 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     const targetCenter: [number, number] =
       windowViewSide === 'CHASE'
-        ? offsetPoint(0.012, heading)
+        ? offsetPoint(isTakeoffRoll ? 0.005 : 0.012, heading)
         : blendedWindowCenter;
 
     const use3DCam = modeRef.current === '3d' && !terrainUnavailableRef.current;
-    const targetPitch = use3DCam ? (windowViewSide === 'CHASE' ? 56 : 66) : 0;
+    const targetPitch = use3DCam ? (windowViewSide === 'CHASE' ? (isTakeoffRoll ? 58 : 56) : 66) : 0;
     const targetZoom =
       windowViewSide === 'CHASE'
-        ? isTerminalPhase
+        ? isTakeoffRoll
+          ? 12.0
+          : isTerminalPhase
           ? 10.6
           : 9.4
         : sidePoi

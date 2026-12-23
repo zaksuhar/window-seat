@@ -313,7 +313,7 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
                       {active && (
                         <motion.span
                           layoutId="ws-alert-timing-pill"
-                          transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                          transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.85 }}
                           className="absolute inset-0 rounded-full bg-white"
                         />
                       )}

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import type { User } from 'firebase/auth';
 import {
   X,
@@ -1312,7 +1313,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
           {/* Time of Day Window (Drives Sun Glare, Golden Hour & Night Visibility) */}
           <div className="min-w-0">
             <div className="text-[11px] font-medium text-white/50 mb-1.5">Departure Window (for Sun &amp; Lighting)</div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
               {(
                 [
                   { time: '08:00', label: 'Morning', icon: Sun },
@@ -1328,14 +1329,19 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     key={slot.time}
                     type="button"
                     onClick={() => setDepartureTime(slot.time)}
-                    className={`min-h-[36px] px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
-                      active
-                        ? 'bg-white/22 text-white border-white/30'
-                        : 'bg-white/[0.06] text-white/65 border-white/10 hover:text-white hover:bg-white/[0.1]'
+                    className={`relative min-h-[34px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                      active ? 'text-white' : 'text-white/60 hover:text-white'
                     }`}
                   >
-                    <Icon className="w-3 h-3 shrink-0" />
-                    <span>{slot.label}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="ws-departure-window-pill"
+                        transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.85 }}
+                        className="absolute inset-0 rounded-xl bg-white/[0.18] border border-white/25"
+                      />
+                    )}
+                    <Icon className="w-3 h-3 shrink-0 relative z-10" />
+                    <span className="relative z-10">{slot.label}</span>
                   </button>
                 );
               })}

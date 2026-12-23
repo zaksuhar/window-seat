@@ -1069,24 +1069,33 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 Timeline ({flight.pois.length})
               </h2>
               <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08]">
-                <button
-                  type="button"
-                  onClick={() => setTimelineCompact(true)}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition ${
-                    timelineCompact ? 'bg-white text-black' : 'text-white/55 hover:text-white'
-                  }`}
-                >
-                  Compact
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTimelineCompact(false)}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition ${
-                    !timelineCompact ? 'bg-white text-black' : 'text-white/55 hover:text-white'
-                  }`}
-                >
-                  Cards
-                </button>
+                {(
+                  [
+                    { compact: true, label: 'Compact' },
+                    { compact: false, label: 'Cards' },
+                  ] as const
+                ).map((mode) => {
+                  const isActiveMode = timelineCompact === mode.compact;
+                  return (
+                    <button
+                      key={mode.label}
+                      type="button"
+                      onClick={() => setTimelineCompact(mode.compact)}
+                      className={`relative px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                        isActiveMode ? 'text-black' : 'text-white/55 hover:text-white'
+                      }`}
+                    >
+                      {isActiveMode && (
+                        <motion.span
+                          layoutId="ws-timeline-mode-pill"
+                          transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.85 }}
+                          className="absolute inset-0 rounded-full bg-white"
+                        />
+                      )}
+                      <span className="relative z-10">{mode.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] shrink-0">
@@ -1111,7 +1120,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     {isActiveTab && (
                       <motion.span
                         layoutId="ws-timeline-filter-pill"
-                        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                        transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.85 }}
                         className="absolute inset-0 rounded-full bg-white/[0.18]"
                       />
                     )}
