@@ -199,7 +199,12 @@ test('Prompt 10: self-hosted zxing_reader.wasm and barcode-detector ponyfill dec
     return;
   }
 
-  const wasmBuf = fs.readFileSync(wasmPath);
+  const nodeModulesWasmPath = path.resolve(
+    process.cwd(),
+    'node_modules/zxing-wasm/dist/reader/zxing_reader.wasm'
+  );
+  const activeWasmPath = fs.existsSync(nodeModulesWasmPath) ? nodeModulesWasmPath : wasmPath;
+  const wasmBuf = fs.readFileSync(activeWasmPath);
   await ponyfill!.prepareZXingModule({
     overrides: {
       wasmBinary: wasmBuf.buffer.slice(wasmBuf.byteOffset, wasmBuf.byteOffset + wasmBuf.byteLength),

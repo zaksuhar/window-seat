@@ -189,6 +189,17 @@ export default defineConfig(() => {
               }
             }
           }
+          // Always sync the exact zxing_reader.wasm matching the installed barcode-detector/zxing-wasm
+          // so Emscripten JS glue and WASM binary never drift in production builds.
+          const zxingWasmSrc = path.resolve(
+            import.meta.dirname,
+            'node_modules/zxing-wasm/dist/reader/zxing_reader.wasm'
+          );
+          if (fs.existsSync(zxingWasmSrc)) {
+            const distWasmDir = path.resolve(distDir, 'wasm');
+            fs.mkdirSync(distWasmDir, { recursive: true });
+            fs.copyFileSync(zxingWasmSrc, path.join(distWasmDir, 'zxing_reader.wasm'));
+          }
           if (fs.existsSync(distDir)) {
             generateSeoRoutePages(distDir, base);
           }
