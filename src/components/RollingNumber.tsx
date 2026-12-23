@@ -1,5 +1,5 @@
 import React from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 interface RollingNumberProps {
   value: string;
@@ -8,9 +8,14 @@ interface RollingNumberProps {
 
 /**
  * Benji Taylor / Family-style rolling tabular telemetry value:
- * smoothly slides vertical digit transitions without layout shift.
+ * smoothly slides vertical digit transitions without layout shift,
+ * and disables rolling motion automatically when Reduce Motion is enabled.
  */
 export const RollingNumber: React.FC<RollingNumberProps> = ({ value, className = '' }) => {
+  const prefersReduced = useReducedMotion();
+  if (prefersReduced) {
+    return <span className={`inline-flex tabular-nums ${className}`}>{value}</span>;
+  }
   return (
     <span className={`inline-flex overflow-hidden align-baseline tabular-nums ${className}`}>
       <AnimatePresence mode="popLayout" initial={false}>

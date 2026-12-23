@@ -3,153 +3,18 @@ import { motion } from 'motion/react';
 import { X, Armchair, Sparkles, Check, Compass, ExternalLink } from 'lucide-react';
 import type { CabinSeatPosition, FlightRecord, SeatAssignment } from '../types/flight';
 import { getAirlineSeatMapUrls, hasKnownAircraft } from '../utils/flightDisplay';
+import {
+  CABIN_FAMILIES,
+  CABIN_FAMILY_BY_ID,
+  inferCabinFamilyId,
+  type CabinFamilyId,
+  type CabinFamilySpec,
+} from '../data/aircraftFamilies';
 
 interface SeatPickerModalProps {
   flight: FlightRecord;
   onConfirmSeat: (seat: SeatAssignment) => void;
   onClose: () => void;
-}
-
-interface CabinLayout {
-  configLabel: string;
-  totalRows: number;
-  firstClassEnd: number;
-  wingStart: number;
-  wingEnd: number;
-  /** Seat letters grouped into cabin sections: 2 groups (single-aisle) or 3 groups (twin-aisle widebody!) */
-  sections: string[][];
-  firstSections: string[][];
-}
-
-/**
- * Accurate airline & aircraft-family cabin layouts:
- * - Airbus A330 (e.g. Delta DL 650): 2-4-2 -> A B | C D F G | H J (30C = Center Left Aisle!)
- * - Boeing 787 / Airbus A350: 3-3-3 -> A B C | D E G | H J K
- * - Boeing 777: 3-4-3 -> A B C | D E F G | H J K
- * - Airbus A220 / B717: 2-3 -> A B | C D E
- * - Regional CRJ / E175 / Dash 8: 2-2 -> A B | C D
- * - Standard Narrowbody (B737 / A320 / A321): 3-3 -> A B C | D E F
- */
-function getCabinLayout(flight: FlightRecord): CabinLayout {
-  const code = `${flight.aircraftCode || ''} ${flight.aircraftType || ''}`.toUpperCase();
-  const airline = (flight.airlineCode || '').toUpperCase();
-
-  if (/767|B76/.test(code)) {
-    return {
-      configLabel: '2-3-2 Widebody',
-      totalRows: 42,
-      firstClassEnd: 8,
-      wingStart: 16,
-      wingEnd: 27,
-      sections: [
-        ['A', 'B'],
-        ['C', 'D', 'E'],
-        ['F', 'G'],
-      ],
-      firstSections: [['A'], ['B', 'C'], ['D']],
-    };
-  }
-  if (/A33|330/.test(code)) {
-    const isDeltaA330 = airline === 'DL' || /A33/.test(code);
-    return {
-      configLabel: isDeltaA330 ? '2-4-2 Widebody' : '2-3-2 Widebody',
-      totalRows: 44,
-      firstClassEnd: 8,
-      wingStart: 16,
-      wingEnd: 27,
-      sections: isDeltaA330
-        ? [
-            ['A', 'B'],
-            ['C', 'D', 'F', 'G'],
-            ['H', 'J'],
-          ]
-        : [
-            ['A', 'B'],
-            ['C', 'D', 'E'],
-            ['F', 'G'],
-          ],
-      firstSections: [['A'], ['B', 'C'], ['D']],
-    };
-  }
-  if (/777|B77/.test(code)) {
-    return {
-      configLabel: '3-4-3 Widebody',
-      totalRows: 45,
-      firstClassEnd: 8,
-      wingStart: 18,
-      wingEnd: 29,
-      sections: [
-        ['A', 'B', 'C'],
-        ['D', 'E', 'F', 'G'],
-        ['H', 'J', 'K'],
-      ],
-      firstSections: [['A'], ['D', 'G'], ['K']],
-    };
-  }
-  if (/787|B78|350|A35|WIDEBODY/.test(code)) {
-    return {
-      configLabel: '3-3-3 Widebody',
-      totalRows: 42,
-      firstClassEnd: 8,
-      wingStart: 16,
-      wingEnd: 26,
-      sections: [
-        ['A', 'B', 'C'],
-        ['D', 'E', 'G'],
-        ['H', 'J', 'K'],
-      ],
-      firstSections: [['A'], ['D', 'G'], ['K']],
-    };
-  }
-  if (/A22|220|717|B71/.test(code)) {
-    return {
-      configLabel: '2-3 Narrowbody',
-      totalRows: 28,
-      firstClassEnd: 3,
-      wingStart: 11,
-      wingEnd: 18,
-      sections: [
-        ['A', 'B'],
-        ['C', 'D', 'E'],
-      ],
-      firstSections: [
-        ['A', 'B'],
-        ['C', 'D'],
-      ],
-    };
-  }
-  if (/CRJ|E17|E75|E19|ERJ|DASH|DHC|REGIONAL/.test(code)) {
-    return {
-      configLabel: '2-2 Regional',
-      totalRows: 20,
-      firstClassEnd: 3,
-      wingStart: 8,
-      wingEnd: 13,
-      sections: [
-        ['A', 'B'],
-        ['C', 'D'],
-      ],
-      firstSections: [
-        ['A'],
-        ['C', 'D'],
-      ],
-    };
-  }
-  return {
-    configLabel: '3-3 Narrowbody',
-    totalRows: 32,
-    firstClassEnd: 4,
-    wingStart: 13,
-    wingEnd: 21,
-    sections: [
-      ['A', 'B', 'C'],
-      ['D', 'E', 'F'],
-    ],
-    firstSections: [
-      ['A', 'C'],
-      ['D', 'F'],
-    ],
-  };
 }
 
 interface SeatMeta {
@@ -223,16 +88,20 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
   onConfirmSeat,
   onClose,
 }) => {
-  const layout = useMemo(() => getCabinLayout(flight), [flight]);
   const aircraftKnown = hasKnownAircraft(flight);
+  const detectedFamilyId = useMemo<CabinFamilyId>(
+    () => inferCabinFamilyId(flight.aircraftCode, flight.aircraftType) ?? 'narrowbody-3-3',
+    [flight.aircraftCode, flight.aircraftType]
+  );
+  const [selectedFamilyId, setSelectedFamilyId] = useState<CabinFamilyId>(detectedFamilyId);
+  const layout: CabinFamilySpec = CABIN_FAMILY_BY_ID[selectedFamilyId];
   const rows = useMemo(
     () => Array.from({ length: layout.totalRows }, (_, i) => i + 1),
     [layout.totalRows]
   );
 
-  const leftWindowLetter = layout.sections[0][0];
-  const rightSection = layout.sections[layout.sections.length - 1];
-  const rightWindowLetter = rightSection[rightSection.length - 1];
+  const leftWindowLetter = layout.leftWindow;
+  const rightWindowLetter = layout.rightWindow;
 
   const initialRow = Math.min(layout.totalRows, Math.max(1, flight.seat?.row ?? 10));
   const initialLetter =
@@ -244,6 +113,16 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
   const [selectedRow, setSelectedRow] = useState<number>(initialRow);
   const [selectedLetter, setSelectedLetter] = useState<string>(initialLetter);
   const [quickInput, setQuickInput] = useState<string>('');
+
+  const handleSelectFamily = (nextId: CabinFamilyId) => {
+    const nextSpec = CABIN_FAMILY_BY_ID[nextId];
+    setSelectedFamilyId(nextId);
+    setSelectedRow((r) => Math.min(nextSpec.totalRows, Math.max(1, r)));
+    const allLetters = nextSpec.sections.flat();
+    if (!allLetters.includes(selectedLetter)) {
+      setSelectedLetter(selectedSide === 'LEFT' ? nextSpec.leftWindow : nextSpec.rightWindow);
+    }
+  };
 
   const leftPois = flight.pois.filter((p) => p.side === 'LEFT' || p.side === 'BOTH');
   const rightPois = flight.pois.filter((p) => p.side === 'RIGHT' || p.side === 'BOTH');
@@ -371,22 +250,74 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
             </button>
           </div>
 
-          {/* Full Aircraft Cabin Fuselage Chart (Supports 2-2, 2-3, 3-3, 2-4-2 A330, 3-3-3 787/A350, 3-4-3 777!) */}
+          {/* Aircraft Family Switcher + Generic Cabin Diagram (Original Generic Diagrams — Never Copied) */}
           <div className="rounded-2xl bg-[#090A0D] border border-white/[0.08] p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2 text-xs text-white/60">
-              <span className="flex items-center gap-1.5 truncate">
+              <span className="flex items-center gap-1.5 min-w-0">
                 <Compass className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                 <span className="truncate">
-                  {flight.aircraftType} ({layout.configLabel})
+                  {aircraftKnown && selectedFamilyId === detectedFamilyId
+                    ? `${flight.aircraftType || flight.aircraftCode} · ${layout.configLabel}`
+                    : `Generic ${layout.configLabel} (${layout.exampleAircraft})`}
                 </span>
               </span>
               <input
                 type="text"
                 value={quickInput}
                 onChange={(e) => handleQuickSeatChange(e.target.value)}
-                placeholder="Type seat (e.g. 30C)"
-                className="w-36 px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10 text-[11px] font-mono-tabular text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
+                placeholder="Seat (e.g. 14F)"
+                className="w-32 px-2.5 py-1.5 rounded-lg bg-white/[0.06] border border-white/10 text-[16px] sm:text-[11px] font-mono-tabular text-white placeholder:text-[11px] placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
               />
+            </div>
+
+            {/* User-Selectable Aircraft Family Pills */}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-medium text-white/45">
+                {aircraftKnown
+                  ? 'Aircraft family (change if airline swaps equipment)'
+                  : 'Aircraft unconfirmed — choose a generic cabin family'}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                {CABIN_FAMILIES.map((fam) => {
+                  const active = fam.id === selectedFamilyId;
+                  return (
+                    <button
+                      key={fam.id}
+                      type="button"
+                      onClick={() => handleSelectFamily(fam.id)}
+                      title={`${fam.configLabel}: ${fam.exampleAircraft}`}
+                      className={`min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold whitespace-nowrap transition cursor-pointer shrink-0 ${
+                        active
+                          ? 'bg-white text-black border-white'
+                          : 'bg-white/[0.06] text-white/75 border-white/10 hover:bg-white/[0.12] hover:text-white'
+                      }`}
+                    >
+                      {fam.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* General Wing-View & Cabin-Noise Guidance (Never claims an unverified exact row is best) */}
+            <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] px-3 py-2 text-[11px] text-white/70 leading-snug space-y-1">
+              <div className="font-semibold text-white/90">
+                {selectedRow < layout.wingStart
+                  ? 'Forward of wing · Quieter zone'
+                  : overWing
+                  ? 'Over wing · Wing & engine zone'
+                  : 'Behind wing · Aft zone'}
+              </div>
+              <p>
+                {selectedRow < layout.wingStart
+                  ? layout.aheadWingNote
+                  : overWing
+                  ? layout.overWingNote
+                  : layout.behindWingNote}
+              </p>
+              <p className="text-[10px] text-white/45">
+                Generic reference diagram — check your airline or aeroLOPA below for exact window alignment and exit rows.
+              </p>
             </div>
 
             {/* Column Letters Header with Minimal Aisle Divider(s) */}
@@ -426,13 +357,6 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
               <div className="px-3 py-2 rounded-xl bg-white/[0.05] border border-white/12 text-[11px] text-white/75 leading-snug">
                 <span className="font-semibold text-white">{seatMeta.label} logged:</span>{' '}
                 Saved as {seatCode} on this {layout.configLabel.toLowerCase()} cabin — we&apos;ll track sights on your nearer ({selectedSide.toLowerCase()}) side.
-              </div>
-            )}
-
-            {overWing && (
-              <div className="px-3 py-2 rounded-xl bg-[#FF9F0A]/12 border border-[#FF9F0A]/30 text-[11px] text-[#FDE68A] leading-snug">
-                <span className="font-semibold text-[#FF9F0A]">Wing &amp; engine row:</span>{' '}
-                Row {selectedRow} sits over the wing. Rows 1–{layout.wingStart - 1} or {layout.wingEnd + 1}–{layout.totalRows} have unobstructed views.
               </div>
             )}
 

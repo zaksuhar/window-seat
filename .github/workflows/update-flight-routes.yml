@@ -37,7 +37,7 @@ jobs:
           key: flight-routes-${{ github.run_id }}
           restore-keys: |
             flight-routes-
-      - name: Stream adsb.lol daily history & optional US DOT schedules
+      - name: Stream adsb.lol daily history, 10-route corridors & optional US DOT schedules
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -48,11 +48,17 @@ jobs:
             --out-dir .route-out \
             --days "$DAYS" \
             --include-dot
+          python3 scripts/build_flight_corridors.py \
+            --airports public/data/airports-runways.json \
+            --state-dir .route-cache \
+            --out-dir .route-out \
+            --days "$DAYS" || echo "Corridor update skipped cleanly"
       - uses: oven-sh/setup-bun@v2
       - run: bun install
       - name: Build static PWA with fresh flight-route tables
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_DATA_PROXY_URL: ${{ vars.VITE_DATA_PROXY_URL }}
         run: |
           bun run build
           mkdir -p dist/data/flight-routes

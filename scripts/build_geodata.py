@@ -264,11 +264,13 @@ def build_natural_earth() -> tuple[dict, int]:
             lon, lat = pts[idx][0], pts[idx][1]
             add_feature("river", name, lat, lon, 0.72)
 
-    # C. Glaciated Areas & Icefields
+    # C. Named Glaciated Areas & Icefields ONLY (skip unnamed generic stubs)
     glaciers = json.loads(fetch_bytes(f"{base}/ne_50m_glaciated_areas.geojson"))
     for feat in glaciers.get("features", []):
         props = feat.get("properties") or {}
-        name = (props.get("name") or "Glaciated Icefield").strip()
+        name = (props.get("name") or "").strip()
+        if not name or name.lower() in ("glaciated icefield", "glacier", "icefield", "unnamed"):
+            continue
         pts = list(_iter_coords(feat.get("geometry") or {}))
         if not pts:
             continue
@@ -286,33 +288,114 @@ def build_natural_earth() -> tuple[dict, int]:
         fclass = (props.get("featurecla") or "").strip().lower()
         if not name:
             continue
-        if not any(k in fclass for k in ("range", "mountain", "island", "peninsula", "desert", "plateau", "valley", "basin", "canyon", "coast", "delta", "fjord", "gorge")):
+        if not any(k in fclass for k in ("range", "mountain", "island", "peninsula", "desert", "plateau", "valley", "basin", "canyon", "coast", "delta", "fjord", "gorge", "cape")):
             continue
         pts = list(_iter_coords(feat.get("geometry") or {}))
         if not pts:
             continue
         avg_lon = sum(p[0] for p in pts) / len(pts)
         avg_lat = sum(p[1] for p in pts) / len(pts)
-        kind = "mountain" if ("range" in fclass or "mountain" in fclass) else ("island" if "island" in fclass else "region")
+        kind = (
+            "mountain"
+            if ("range" in fclass or "mountain" in fclass)
+            else ("island" if "island" in fclass else ("coast" if any(k in fclass for k in ("coast", "peninsula", "fjord", "cape", "delta")) else "region"))
+        )
         add_feature(kind, name, avg_lat, avg_lon, 0.85)
 
-    # E. Coastline Geometry Sample (downsampled coastline curvature density per 1° sub-bucket)
-    coast = json.loads(fetch_bytes(f"{base}/ne_50m_coastline.geojson"))
-    coast_bins: dict[tuple[int, int], list[tuple[float, float]]] = defaultdict(list)
-    for feat in coast.get("features", []):
-        pts = list(_iter_coords(feat.get("geometry") or {}))
-        for lon, lat in pts[::3]:
-            if abs(lat) > 78:
+    # E. Named Marine Features (Bays, Gulfs, Straits, Sounds, Channels, Fjords — replaces unnamed Coastline stubs)
+    try:
+        marine = json.loads(fetch_bytes(f"{base}/ne_50m_geography_marine_polys.geojson"))
+        for feat in marine.get("features", []):
+            props = feat.get("properties") or {}
+            name = (props.get("name") or "").strip().replace("\n", " ")
+            fclass = (props.get("featurecla") or "").strip().lower()
+            if not name:
                 continue
-            coast_bins[(int(round(lat)), int(round(lon)))].append((lat, lon))
-    for (rlat, rlon), bucket in coast_bins.items():
-        if len(bucket) < 2:
-            continue
-        avg_lat = sum(p[0] for p in bucket) / len(bucket)
-        avg_lon = sum(p[1] for p in bucket) / len(bucket)
-        # Higher vertex density in a 1-deg box indicates rugged fjords, coves, or island chains
-        complexity = min(1.0, 0.45 + len(bucket) * 0.06)
-        add_feature("coast", "Dramatic Coastline" if complexity >= 0.8 else "Coastline", avg_lat, avg_lon, complexity)
+            if not any(k in fclass for k in ("bay", "gulf", "strait", "sound", "channel", "fjord", "inlet", "lagoon", "reef", "passage", "bight", "cove")):
+                continue
+            pts = list(_iter_coords(feat.get("geometry") or {}))
+            if not pts:
+                continue
+            avg_lon = sum(p[0] for p in pts) / len(pts)
+            avg_lat = sum(p[1] for p in pts) / len(pts)
+            if abs(avg_lat) > 78:
+                continue
+            scalerank = float(props.get("scalerank") or 5)
+            w = max(0.62, min(0.96, (9.5 - scalerank) / 8.5))
+            add_feature("coast", name, avg_lat, avg_lon, w)
+    except Exception as exc:
+        print(f"  [warn] Natural Earth marine polys skipped: {exc}")
+
+    # F. Named Physical Elevation Peaks (Natural Earth 1:50m)
+    try:
+        peaks = json.loads(fetch_bytes(f"{base}/ne_50m_geography_regions_elevation_points.geojson"))
+        for feat in peaks.get("features", []):
+            props = feat.get("properties") or {}
+            name = (props.get("name") or "").strip()
+            if not name:
+                continue
+            pts = list(_iter_coords(feat.get("geometry") or {}))
+            if not pts:
+                continue
+            lon, lat = pts[0][0], pts[0][1]
+            if abs(lat) > 80:
+                continue
+            elev_m = float(props.get("elevation") or 0)
+            w = max(0.7, min(0.98, 0.72 + (elev_m / 9000.0) * 0.25))
+            add_feature("mountain", name, lat, lon, w)
+    except Exception as exc:
+        print(f"  [warn] Natural Earth elevation points skipped: {exc}")
+
+    # G. Wikidata Named Coastal, Glacier, Island & National Park Features (ranked by Wikipedia sitelinks)
+    wikidata_nat_queries = [
+        # Named National Parks, Fjords, Bays, Capes, Peninsulas, Glaciers, Sea Cliffs, Coral Reefs
+        ("coast", "wd:Q39594 wd:Q185113 wd:Q45776 wd:Q34763 wd:Q165609 wd:Q11292", 18, 900),
+        ("glacier", "wd:Q35666 wd:Q11762356", 12, 350),
+        ("park", "wd:Q46169", 18, 600),
+        ("mountain", "wd:Q8502 wd:Q8072", 24, 650),
+    ]
+    seen_nat = set()
+    for kind, wd_values, min_links, limit in wikidata_nat_queries:
+        sparql = f"""
+        SELECT ?item ?itemLabel ?coord ?sitelinks WHERE {{
+          VALUES ?type {{ {wd_values} }}
+          ?item wdt:P31 ?type ;
+                wdt:P625 ?coord ;
+                wikibase:sitelinks ?sitelinks .
+          FILTER(?sitelinks >= {min_links})
+          SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
+        }}
+        ORDER BY DESC(?sitelinks)
+        LIMIT {limit}
+        """
+        url = "https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(sparql)
+        try:
+            raw = fetch_bytes(url, timeout=40)
+            bindings = json.loads(raw).get("results", {}).get("bindings", [])
+            for r in bindings:
+                label = (r.get("itemLabel", {}).get("value") or "").strip()
+                if not label or label.startswith("Q") and label[1:].isdigit():
+                    continue
+                if label.lower() in ("coastline", "dramatic coastline", "glaciated icefield"):
+                    continue
+                cstr = r.get("coord", {}).get("value") or ""
+                if not cstr.startswith("Point("):
+                    continue
+                parts = cstr[6:-1].split()
+                if len(parts) != 2:
+                    continue
+                lon, lat = float(parts[0]), float(parts[1])
+                if abs(lat) > 80:
+                    continue
+                dedupe_key = (kind, label.lower())
+                if dedupe_key in seen_nat:
+                    continue
+                seen_nat.add(dedupe_key)
+                sitelinks = int(r.get("sitelinks", {}).get("value") or min_links)
+                w = round(min(0.99, max(0.66, 0.52 + math.log10(max(10, sitelinks)) * 0.24)), 2)
+                add_feature(kind, label, lat, lon, w)
+        except Exception as exc:
+            print(f"  [warn] Wikidata {kind} query skipped ({exc})")
 
     meta = write_json_and_measure("natural-geography-grid.json", {
         "cellDeg": CELL_DEG,
@@ -573,6 +656,27 @@ def build_global_landmarks() -> tuple[dict, int]:
 
 
 def main() -> None:
+    import sys
+    if "--only-natural" in sys.argv:
+        print("Rebuilding natural-geography-grid.json with real named places (zero generic Coastline stubs)...")
+        m_nat, c_nat = build_natural_earth()
+        manifest_path = OUT_DIR / "manifest.json"
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for ds in manifest.get("datasets", []):
+                if ds.get("id") == "natural-earth":
+                    ds["name"] = "Natural Earth 1:50m + Wikidata Named Physical Geography"
+                    ds["license"] = "Public Domain / CC0"
+                    ds["records"] = c_nat
+                    ds["rawBytes"] = m_nat["rawBytes"]
+                    ds["gzipBytes"] = m_nat["gzipBytes"]
+            manifest["generatedAt"] = datetime.now(timezone.utc).isoformat()
+            manifest["totalRawBytes"] = sum(d.get("rawBytes", 0) for d in manifest.get("datasets", []))
+            manifest["totalGzipBytes"] = sum(d.get("gzipBytes", 0) for d in manifest.get("datasets", []))
+            write_json_and_measure("manifest.json", manifest)
+        print(f"DONE! natural-geography-grid.json now has {c_nat} named features.")
+        return
+
     print("Building WindowSeat free static geodata...")
     m_air, c_air = build_ourairports()
     m_cit, c_cit = build_geonames_cities()

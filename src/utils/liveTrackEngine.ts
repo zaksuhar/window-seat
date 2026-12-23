@@ -107,6 +107,10 @@ export interface RichAdsbFix {
   onGround: boolean;
   provider: 'adsb.lol' | 'proxy';
   timestampMs: number;
+  /** Observed ICAO aircraft type code from ADS-B (e.g. "B739", "A21N", "E75L") */
+  aircraftCode?: string;
+  /** Observed aircraft description from ADS-B */
+  aircraftDesc?: string;
 }
 
 /**
@@ -141,6 +145,8 @@ export async function fetchRichLiveAdsbFix(
         ac?: Array<{
           hex?: string;
           flight?: string;
+          t?: string;
+          desc?: string;
           lat?: number;
           lon?: number;
           alt_baro?: number | 'ground';
@@ -192,6 +198,8 @@ export async function fetchRichLiveAdsbFix(
         onGround,
         provider: 'adsb.lol',
         timestampMs: Date.now() - Math.max(0, Math.round(ageSec * 1000)),
+        aircraftCode: ac.t ? ac.t.trim().toUpperCase() : undefined,
+        aircraftDesc: ac.desc ? ac.desc.trim() : undefined,
       };
     } catch {
       // fall through

@@ -21,6 +21,10 @@ import {
   unwrapTrackLongitudes,
 } from '../utils/flightTrack';
 import { flightPlaybackStore, smoothstep } from '../utils/flightPlaybackStore';
+import {
+  buildCorridorBandPolygon,
+  type RouteCorridorData,
+} from '../utils/corridorLoader';
 import type { LiveTrackState } from '../utils/liveTrackEngine';
 import { getMapCallsign } from '../utils/flightDisplay';
 import { buildNightTerminatorGeoJSON } from '../utils/solarTerminator';
@@ -93,6 +97,7 @@ export interface EarthHybridMapProps {
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
   userLocationRequest?: { lat: number; lon: number; nonce: number } | null;
   liveTrack?: LiveTrackState | null;
+  routeCorridor?: RouteCorridorData | null;
   onTapMap?: () => void;
 }
 
@@ -208,6 +213,10 @@ function buildHybridStyle(
       'active-flown-route': {
         type: 'geojson',
         data: initialData?.flown ?? EMPTY_FC,
+      },
+      'route-corridor': {
+        type: 'geojson',
+        data: EMPTY_FC,
       },
       'night-terminator': {
         type: 'geojson',
@@ -878,6 +887,26 @@ function buildHybridStyle(
         },
       },
       {
+        id: 'route-corridor-fill',
+        type: 'fill',
+        source: 'route-corridor',
+        paint: {
+          'fill-color': '#38BDF8',
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 2, 0.08, 6, 0.13, 10, 0.07],
+        },
+      },
+      {
+        id: 'route-corridor-outline',
+        type: 'line',
+        source: 'route-corridor',
+        paint: {
+          'line-color': '#7DD3FC',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 2, 0.18, 6, 0.28, 10, 0.16],
+          'line-width': 1.2,
+          'line-blur': 1.5,
+        },
+      },
+      {
         id: 'inactive-routes-glow',
         type: 'line',
         source: 'inactive-routes',
@@ -1009,6 +1038,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   qualityMode = 'auto',
   userLocationRequest = null,
   liveTrack = null,
+  routeCorridor = null,
   onTapMap,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -2519,12 +2549,31 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
   }, [mode, satelliteEnabled, mapReady, terrainUnavailable, isSideBySide, redrawSvgRoutes]);
 
-  // Redraw SVG routes whenever flights or activeFlight changes (hidden WebGL route sources skip expensive setData)
+  // Redraw SVG routes & update soft translucent flight corridor polygon whenever route changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     redrawSvgRoutes();
-  }, [mapReady, styleRevision, flights, activeFlight, tracksById, redrawSvgRoutes]);
+
+    const corridorSrc = map.getSource('route-corridor') as GeoJSONSource | undefined;
+    if (corridorSrc) {
+      if (!activeFlight) {
+        corridorSrc.setData(EMPTY_FC);
+      } else {
+        const useRealCorridor =
+          Boolean(routeCorridor && routeCorridor.sampleCount >= 5 && routeCorridor.centerline.length >= 6);
+        const spine = useRealCorridor
+          ? routeCorridor!.centerline
+          : tracksById[activeFlight.id] ?? [];
+        const widths = useRealCorridor ? routeCorridor!.halfWidthNm : undefined;
+        const unwrapRef = mode === '2d' && spine.length > 0 ? spine[0][0] : undefined;
+        const poly = buildCorridorBandPolygon(spine, widths, unwrapRef);
+        corridorSrc.setData(
+          poly ? { type: 'FeatureCollection', features: [poly] } : EMPTY_FC
+        );
+      }
+    }
+  }, [mapReady, styleRevision, flights, activeFlight, tracksById, routeCorridor, mode, redrawSvgRoutes]);
 
   // Update directional plane marker + throttled day/night terminator on scrubber ticks
   useEffect(() => {

@@ -174,10 +174,13 @@ def parse_trace_legs(
     raw_trace = trace_doc.get("trace") or []
     base_ts = float(trace_doc.get("timestamp") or day_ts_epoch)
     completed: List[Tuple[str, str, str]] = []
+    trace_ac = str(trace_doc.get("t") or "").strip().upper() or None
 
     current_leg: Optional[dict] = None
     if carry_in is not None:
         current_leg = dict(carry_in)
+        if trace_ac and not current_leg.get("ac"):
+            current_leg["ac"] = trace_ac
 
     def flush_leg(leg: Optional[dict]) -> None:
         if not leg:
@@ -192,7 +195,11 @@ def parse_trace_legs(
         orig = airports.match_airport(first_pt[0], first_pt[1], first_pt[2])
         dest = airports.match_airport(last_pt[0], last_pt[1], last_pt[2])
         if orig and dest and orig != dest:
-            completed.append((cs, orig, dest))
+            ac = leg.get("ac") or trace_ac
+            if ac:
+                completed.append((cs, orig, dest, ac))  # type: ignore[arg-type]
+            else:
+                completed.append((cs, orig, dest))
 
     for pt in raw_trace:
         if not isinstance(pt, list) or len(pt) < 4:
@@ -376,15 +383,19 @@ def ingest_us_dot_latest(out_dot_dir: Path, ref_date: dt.date) -> Optional[str]:
 
 def export_adsblol_files(state: dict, out_adsb_dir: Path) -> int:
     out_adsb_dir.mkdir(parents=True, exist_ok=True)
-    # Aggregate across retained days per ICAO airline prefix
+    # Aggregate across retained days per ICAO airline prefix (preserving most common observed aircraft code)
     agg: Dict[str, Dict[str, Dict[Tuple[str, str], dict]]] = defaultdict(
         lambda: defaultdict(dict)
     )
+    ac_counts: Dict[Tuple[str, str, str, str], Dict[str, int]] = defaultdict(lambda: defaultdict(int))
     days_map: Dict[str, Dict[str, List[str]]] = state.get("days", {})
     for day_str, callsign_routes in sorted(days_map.items()):
         for cs, pair_list in callsign_routes.items():
             airline_icao = cs[:3]
-            for pair in pair_list:
+            for entry in pair_list:
+                parts = entry.split("|", 1)
+                pair = parts[0]
+                ac_code = parts[1] if len(parts) > 1 and parts[1] else None
                 orig, dest = pair.split("-", 1)
                 slot = agg[airline_icao][cs].setdefault(
                     (orig, dest), {"from": orig, "to": dest, "seen": 0, "lastSeen": day_str}
@@ -392,6 +403,8 @@ def export_adsblol_files(state: dict, out_adsb_dir: Path) -> int:
                 slot["seen"] += 1
                 if day_str > slot["lastSeen"]:
                     slot["lastSeen"] = day_str
+                if ac_code:
+                    ac_counts[(airline_icao, cs, orig, dest)][ac_code] += 1
 
     updated_at = dt.datetime.now(dt.timezone.utc).isoformat()
     count = 0
@@ -403,6 +416,10 @@ def export_adsblol_files(state: dict, out_adsb_dir: Path) -> int:
                 key=lambda r: (r["seen"], r["lastSeen"]),
                 reverse=True,
             )
+            for row in rows:
+                counts = ac_counts.get((airline_icao, cs, row["from"], row["to"]))
+                if counts:
+                    row["ac"] = max(counts.items(), key=lambda kv: kv[1])[0]
             routes_out[cs] = rows
         payload = {
             "airline": airline_icao,
@@ -435,9 +452,13 @@ def main() -> int:
 
     airports = AirportIndex(args.airports)
     today_utc = dt.datetime.now(dt.timezone.utc).date()
-    target_days = [today_utc - dt.timedelta(days=offset) for offset in range(args.days, 0, -1)]
+    # Try requested recent days, plus 2 extra fallback days in case yesterday's archive isn't published yet
+    target_days = [today_utc - dt.timedelta(days=offset) for offset in range(args.days + 2, 0, -1)]
+    ingested_new = 0
 
     for day in target_days:
+        if ingested_new >= max(1, args.days) and len(state["days"]) >= args.days:
+            break
         day_str = day.isoformat()
         if day_str in state["days"]:
             continue
@@ -445,15 +466,18 @@ def main() -> int:
         try:
             legs, next_open = ingest_adsblol_day(day, airports, state.get("openLegs", {}))
             day_routes: Dict[str, List[str]] = defaultdict(list)
-            for cs, orig, dest in legs:
-                day_routes[cs].append(f"{orig}-{dest}")
+            for leg in legs:
+                cs, orig, dest = leg[0], leg[1], leg[2]
+                ac = leg[3] if len(leg) > 3 and leg[3] else None
+                day_routes[cs].append(f"{orig}-{dest}|{ac}" if ac else f"{orig}-{dest}")
             state["days"][day_str] = dict(day_routes)
             state["openLegs"] = next_open
+            ingested_new += 1
             print(f"[adsb.lol] {day_str}: extracted {len(legs)} completed flights", flush=True)
         except urllib.error.HTTPError as exc:
-            print(f"[adsb.lol] {day_str} unavailable (HTTP {exc.code}); skipping", file=sys.stderr)
+            print(f"[adsb.lol] {day_str} unavailable (HTTP {exc.code}); stepping back cleanly", file=sys.stderr)
         except Exception as exc:
-            print(f"[adsb.lol] {day_str} failed: {exc}", file=sys.stderr)
+            print(f"[adsb.lol] {day_str} failed ({exc}); preserving prior cache", file=sys.stderr)
 
     # Prune beyond 30-day rolling window
     cutoff = (today_utc - dt.timedelta(days=RETENTION_DAYS)).isoformat()
@@ -463,12 +487,25 @@ def main() -> int:
     airlines_written = export_adsblol_files(state, args.out_dir / "adsblol")
     print(f"[adsb.lol] Exported {airlines_written} airline route files", flush=True)
 
+    dot_month: Optional[str] = None
     if args.include_dot:
         dot_month = ingest_us_dot_latest(args.out_dir / "dot", today_utc)
         if dot_month:
             print(f"[us-dot] Exported usual schedules for {dot_month}", flush=True)
         else:
             print("[us-dot] Unable to fetch BTS monthly zip; keeping any cached files", file=sys.stderr)
+
+    # Emit compact health status manifest for debugging / transparency
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    status_payload = {
+        "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "adsblolDays": sorted(state["days"].keys()),
+        "adsblolAirlines": airlines_written,
+        "usDotMonth": dot_month,
+    }
+    (args.out_dir / "status.json").write_text(
+        json.dumps(status_payload, indent=2), encoding="utf-8"
+    )
 
     return 0
 

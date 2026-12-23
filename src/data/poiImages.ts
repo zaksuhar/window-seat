@@ -34,7 +34,7 @@ const PRESET_POI_THUMBNAILS: Record<string, string> = {
   'dl5780-milwaukee-harbor': '/src/assets/images/poi_milwaukee_harbor_1797495089252.webp',
 };
 
-const BASE = import.meta.env.BASE_URL || '/';
+const BASE = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
 
 /**
  * Computes a free, keyless Esri World Imagery aerial satellite tile URL centered on a POI's coordinates.
@@ -50,8 +50,123 @@ function buildSatelliteAerialTileUrl(lat: number, lon: number, zoom = 11): strin
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
 }
 
-const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v7_';
+const WIKI_PHOTO_CACHE_PREFIX = 'ws_wiki_photo_v8_';
 const memoryPhotoCache = new Map<string, string | null>();
+const photoAttributionByUrl = new Map<string, PhotoAttribution>();
+
+export interface PhotoAttribution {
+  label: string;
+  author?: string;
+  license?: string;
+  licenseUrl?: string;
+  sourceUrl?: string;
+}
+
+function stripHtmlTags(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function getPhotoAttribution(url?: string): PhotoAttribution | null {
+  if (!url) return null;
+  const cached = photoAttributionByUrl.get(url);
+  if (cached) return cached;
+  if (isSatelliteTileFallbackUrl(url)) {
+    return {
+      label: 'Aerial imagery © Esri World Imagery',
+      license: 'Esri World Imagery',
+    };
+  }
+  if (url.includes('/assets/images/poi_') && url.endsWith('.webp')) {
+    return {
+      label: 'Window Seat aerial preview artwork',
+      license: 'Window Seat',
+    };
+  }
+  if (url.includes('wikimedia.org') || url.includes('wikipedia.org')) {
+    return {
+      label: 'Photo via Wikimedia Commons (license details loading)',
+      sourceUrl: 'https://commons.wikimedia.org/',
+    };
+  }
+  return null;
+}
+
+/**
+ * Fetches exact author & license metadata from Wikimedia Commons for a resolved photo URL.
+ */
+export async function resolvePhotoAttribution(url?: string): Promise<PhotoAttribution | null> {
+  if (!url) return null;
+  const existing = photoAttributionByUrl.get(url);
+  if (existing && existing.license) return existing;
+
+  const fallback = getPhotoAttribution(url);
+  if (!url.includes('upload.wikimedia.org')) return fallback;
+
+  // Extract Commons filename from thumb URL: .../thumb/a/ab/File_Name.jpg/500px-File_Name.jpg
+  let fileName = '';
+  const thumbMatch = url.match(/\/thumb\/[^/]+\/[^/]+\/([^/]+)\//);
+  if (thumbMatch) {
+    fileName = decodeURIComponent(thumbMatch[1]);
+  } else {
+    const directMatch = url.match(/\/([^/?#]+)(?:\?|$)/);
+    if (directMatch) fileName = decodeURIComponent(directMatch[1]);
+  }
+  if (!fileName) return fallback;
+
+  try {
+    const metaUrl =
+      `https://commons.wikimedia.org/w/api.php?action=query&titles=${encodeURIComponent(`File:${fileName}`)}` +
+      `&prop=imageinfo&iiprop=extmetadata|url&format=json&origin=*`;
+    const res = await fetch(metaUrl);
+    if (!res.ok) return fallback;
+    const json = (await res.json()) as {
+      query?: {
+        pages?: Record<
+          string,
+          {
+            imageinfo?: Array<{
+              descriptionurl?: string;
+              extmetadata?: {
+                Artist?: { value?: string };
+                LicenseShortName?: { value?: string };
+                LicenseUrl?: { value?: string };
+              };
+            }>;
+          }
+        >;
+      };
+    };
+    const pages = json.query?.pages ? Object.values(json.query.pages) : [];
+    const info = pages[0]?.imageinfo?.[0];
+    if (!info) return fallback;
+    const author = stripHtmlTags(info.extmetadata?.Artist?.value).slice(0, 64);
+    const license = stripHtmlTags(info.extmetadata?.LicenseShortName?.value);
+    const licenseUrl = info.extmetadata?.LicenseUrl?.value;
+    const sourceUrl = info.descriptionurl;
+    const parts = [
+      author ? `Photo: ${author}` : 'Wikimedia Commons',
+      license || 'See Commons license',
+    ];
+    const attr: PhotoAttribution = {
+      label: parts.join(' · '),
+      author: author || undefined,
+      license: license || undefined,
+      licenseUrl: licenseUrl || undefined,
+      sourceUrl: sourceUrl || undefined,
+    };
+    photoAttributionByUrl.set(url, attr);
+    return attr;
+  } catch {
+    return fallback;
+  }
+}
 const BAD_PHOTO_RX = BAD_AERIAL_IMAGE_RX;
 const REAL_PHOTO_EXT_RX = /\.(jpe?g|webp)(\?|$)/i;
 const WRONG_TOPIC_TITLE_RX = /\b(mars|martian|jupiter|saturn|pluto|moon|lunar|exoplanet|camp randall|badgers|football|politician|minister|emperor|king|queen|archduke|biography|actor|singer|player)\b/i;

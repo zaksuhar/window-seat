@@ -188,7 +188,82 @@ export async function fetchAirportMetar(
 
   if (isOffline) return makeFallback();
 
-  // Keyless CORS-open Open-Meteo live airport wind/temp/cloud/visibility (zero CORS errors on static web hosts)
+  // 1. Prefer live NOAA AviationWeather METAR via configured VITE_DATA_PROXY_URL
+  const rawProxy =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_PROXY_URL
+      ? String(import.meta.env.VITE_DATA_PROXY_URL).trim().replace(/\/+$/, '')
+      : '';
+  if (rawProxy) {
+    const ctrl1 = new AbortController();
+    const t1 = window.setTimeout(() => ctrl1.abort(), 3500);
+    try {
+      const res = await fetch(`${rawProxy}/metar?ids=${encodeURIComponent(icao)}`, {
+        signal: ctrl1.signal,
+      });
+      if (res.ok) {
+        const list = (await res.json()) as Array<{
+          icaoId?: string;
+          rawOb?: string;
+          temp?: number;
+          wdir?: number | string;
+          wspd?: number;
+          visib?: number | string;
+          fltCat?: string;
+          clouds?: Array<{ cover?: string; base?: number }>;
+        }>;
+        const m = Array.isArray(list) ? list[0] : undefined;
+        if (m) {
+          const fltCatRaw = (m.fltCat || '').toUpperCase();
+          const flightCategory: AirportMetarReport['flightCategory'] =
+            fltCatRaw === 'VFR' || fltCatRaw === 'MVFR' || fltCatRaw === 'IFR' || fltCatRaw === 'LIFR'
+              ? fltCatRaw
+              : fallbackCat;
+          const wspd = typeof m.wspd === 'number' ? Math.round(m.wspd) : 0;
+          const wdirNum = typeof m.wdir === 'number' ? Math.round(m.wdir) : null;
+          const visRaw =
+            typeof m.visib === 'number'
+              ? m.visib
+              : typeof m.visib === 'string'
+              ? Number(m.visib.replace('+', ''))
+              : NaN;
+          const lowestCeiling = m.clouds?.find(
+            (c) => (c.cover === 'BKN' || c.cover === 'OVC') && typeof c.base === 'number'
+          );
+          const firstLayer = m.clouds?.[0];
+          const ceilingLabel = lowestCeiling
+            ? `${lowestCeiling.cover} ${(lowestCeiling.base ?? 0).toLocaleString()} ft`
+            : firstLayer?.cover
+            ? `${firstLayer.cover}${firstLayer.base ? ` ${firstLayer.base.toLocaleString()} ft` : ''}`
+            : 'Clear (CLR)';
+          return {
+            icao,
+            iata: iata.toUpperCase(),
+            rawMetar: m.rawOb,
+            flightCategory,
+            ceilingLabel,
+            windLabel:
+              wspd > 0
+                ? wdirNum !== null
+                  ? `${String(wdirNum).padStart(3, '0')}° at ${wspd} kt`
+                  : `VRB at ${wspd} kt`
+                : 'Calm',
+            windDirDeg: wspd > 0 ? wdirNum : null,
+            windSpeedKt: wspd,
+            visibilityMiles: Number.isFinite(visRaw) ? Math.max(1, Math.round(visRaw)) : fallbackVisMi,
+            tempC: typeof m.temp === 'number' ? Math.round(m.temp) : null,
+            source: 'noaa-metar',
+            fetchedAt: Date.now(),
+          };
+        }
+      }
+    } catch {
+      // fall through to Open-Meteo fallback
+    } finally {
+      window.clearTimeout(t1);
+    }
+  }
+
+  // 2. Keyless CORS-open Open-Meteo live airport wind/temp/cloud/visibility fallback
   const ctrl2 = new AbortController();
   const t2 = window.setTimeout(() => ctrl2.abort(), 3500);
   try {

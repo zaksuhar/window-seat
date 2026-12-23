@@ -5,6 +5,7 @@ import {
   US_REGIONAL_PARTNERS,
   type ParsedFlightCode,
 } from '../data/airlines';
+import { resolveAircraftFromIcao } from '../data/aircraftFamilies';
 import type { AirportInfo } from '../types/flight';
 import { formatLocalDateISO, resolveAirportTimezone } from './flightTime';
 
@@ -37,6 +38,10 @@ export interface ResolvedFlightRouteCandidate {
   onTimePct?: number;
   /** Callsign(s) matched (including verified regional partner callsign if applicable) */
   matchedCallsigns: string[];
+  /** Most common observed ICAO aircraft code from adsb.lol history (e.g. "B739", "A21N") */
+  aircraftCode?: string;
+  /** Human-readable aircraft type resolved from observed ICAO code */
+  aircraftType?: string;
   /** Internal ranking score (higher = more trustworthy) */
   score: number;
 }
@@ -66,6 +71,7 @@ export interface AdsbHistoryAirlineFile {
       seen: number;
       lastSeen: string;
       callsign?: string;
+      ac?: string;
     }>
   >;
 }
@@ -585,6 +591,7 @@ export async function resolveFlightNumber(
     onTimePct?: number;
     airlineName: string;
     fromPartnerOnly: boolean;
+    aircraftCode?: string;
   }
 
   const byRoute = new Map<string, AggregatedCandidate>();
@@ -642,6 +649,9 @@ export async function resolveFlightNumber(
       agg.seenCount += Math.max(1, item.seen || 1);
       if (!agg.lastSeenDate || item.lastSeen > agg.lastSeenDate) {
         agg.lastSeenDate = item.lastSeen;
+      }
+      if (item.ac && !agg.aircraftCode) {
+        agg.aircraftCode = item.ac.trim().toUpperCase();
       }
     }
   }
@@ -709,6 +719,7 @@ export async function resolveFlightNumber(
       confidenceLabel = 'Check your ticket';
     }
 
+    const resolvedAc = resolveAircraftFromIcao(agg.aircraftCode);
     candidates.push({
       id: `${parsed.iata}${parsed.number}-${key}`,
       flightNumber: parsed.display,
@@ -724,6 +735,8 @@ export async function resolveFlightNumber(
       usualArrivalLocal: agg.usualArrivalLocal,
       onTimePct: agg.onTimePct,
       matchedCallsigns: Array.from(agg.matchedCallsigns),
+      aircraftCode: agg.aircraftCode,
+      aircraftType: resolvedAc?.name,
       score,
     });
   }

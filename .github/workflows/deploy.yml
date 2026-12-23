@@ -38,6 +38,7 @@ jobs:
       - name: Build static PWA
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_DATA_PROXY_URL: ${{ vars.VITE_DATA_PROXY_URL }}
         run: |
           bun run build
           if [ -d .route-out ]; then

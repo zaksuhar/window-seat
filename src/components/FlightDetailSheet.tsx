@@ -47,6 +47,10 @@ import {
   flightPlaybackStore,
   type PlaybackSpeedMultiplier,
 } from '../utils/flightPlaybackStore';
+import {
+  resolvePathTrustBadge,
+  type RouteCorridorData,
+} from '../utils/corridorLoader';
 import { simplifyLandmarkName } from '../utils/landmarkNames';
 import { getPoiGoogleSearchUrl } from '../utils/poiSearch';
 import { getRatingBadgeStyle } from '../utils/liveRouteIntelligence';
@@ -125,6 +129,8 @@ interface FlightDetailSheetProps {
   onOpenConnectivity?: () => void;
   playbackSpeed?: PlaybackSpeedMultiplier;
   onCyclePlaybackSpeed?: () => void;
+  routeCorridor?: RouteCorridorData | null;
+  hasLiveProxy?: boolean;
 }
 
 function formatDurationHM(totalMinutes: number): string {
@@ -278,6 +284,8 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   onOpenConnectivity,
   playbackSpeed = 1,
   onCyclePlaybackSpeed,
+  routeCorridor = null,
+  hasLiveProxy = false,
 }) => {
   const [poiFilter, setPoiFilter] = useState<'all' | 'mine' | 'LEFT' | 'RIGHT'>('all');
   const applyPoiFilter = (next: 'all' | 'mine' | 'LEFT' | 'RIGHT') => {
@@ -312,6 +320,15 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
   const seatConfirmed = !!flight.seat?.confirmedBeforeTakeoff;
   const userSide = flight.seat?.side ?? null;
   const windowLetters = useMemo(() => getKnownAircraftWindowLetters(flight), [flight]);
+  const pathTrust = useMemo(
+    () =>
+      resolvePathTrustBadge({
+        liveTrack,
+        hasLiveProxy,
+        corridor: routeCorridor,
+      }),
+    [liveTrack, hasLiveProxy, routeCorridor]
+  );
 
   const leftRating = Number(flight.aiOverview.leftRating ?? 8.0);
   const rightRating = Number(flight.aiOverview.rightRating ?? 7.5);
@@ -750,6 +767,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
                       Viewing Left
                     </div>
+                  ) : !seatConfirmed && Math.abs(leftRating - rightRating) < 0.35 ? (
+                    <div className="text-[10.5px] font-semibold text-white/75 mt-0.5">
+                      Either side
+                    </div>
                   ) : !seatConfirmed && recommendedSide === 'LEFT' ? (
                     <div className="text-[10.5px] font-semibold text-[#30D158] mt-0.5">
                       Best Side
@@ -832,6 +853,10 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                     <div className="text-[10.5px] font-semibold text-white/90 mt-0.5">
                       Viewing Right
                     </div>
+                  ) : !seatConfirmed && Math.abs(leftRating - rightRating) < 0.35 ? (
+                    <div className="text-[10.5px] font-semibold text-white/75 mt-0.5">
+                      Either side
+                    </div>
                   ) : !seatConfirmed && recommendedSide === 'RIGHT' ? (
                     <div className="text-[10.5px] font-semibold text-[#30D158] mt-0.5">
                       Best Side
@@ -888,13 +913,37 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
             </button>
           </div>
 
-          {flight.aiOverview.limitedData && (
-            <div className="mt-2 flex items-center text-[10.5px]">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+            <span
+              title={pathTrust.detail}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border whitespace-nowrap ${
+                pathTrust.isStale
+                  ? 'bg-[#FF9F0A]/12 border-[#FF9F0A]/30 text-[#FDE68A]'
+                  : pathTrust.kind === 'live' || pathTrust.kind === 'gps'
+                  ? 'bg-[#30D158]/14 border-[#30D158]/35 text-[#86EFAC]'
+                  : pathTrust.kind === 'typical'
+                  ? 'bg-[#38BDF8]/12 border-[#38BDF8]/30 text-[#7DD3FC]'
+                  : 'bg-white/[0.06] border-white/12 text-white/65'
+              }`}
+            >
+              {(pathTrust.kind === 'live' || pathTrust.kind === 'gps') && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    pathTrust.isStale ? 'bg-[#FF9F0A]' : 'bg-[#30D158]'
+                  }`}
+                />
+              )}
+              <span>{pathTrust.label}</span>
+              {(pathTrust.kind === 'live' || pathTrust.kind === 'gps') && (
+                <span className="text-white/55">· {pathTrust.detail}</span>
+              )}
+            </span>
+            {flight.aiOverview.limitedData && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9F0A]/12 border border-[#FF9F0A]/25 text-[#FDE68A] whitespace-nowrap">
                 Limited live data
               </span>
-            </div>
-          )}
+            )}
+          </div>
         </section>
 
         {/* 3. Unified Route & Flight Playback Card: Play + Scrubber ABOVE Airport Codes (Always Above-the-Fold!) */}
@@ -1809,11 +1858,30 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 </button>
               );
 
+              const skeletonRows =
+                isOptimizingRoute && renderedItems.length === 0 ? (
+                  <div className="space-y-2.5" aria-label="Loading sights">
+                    {[0, 1, 2].map((idx) => (
+                      <div
+                        key={`skel-${idx}`}
+                        className="relative rounded-[18px] p-3 bg-white/[0.04] border border-white/[0.08] flex items-center gap-3 animate-pulse"
+                      >
+                        <span className="absolute left-[-13.5px] -translate-x-1/2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white/25 ring-4 ring-[#161619]" />
+                        <div className="w-12 h-12 rounded-xl bg-white/[0.08] shrink-0" />
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div className="h-3 w-2/3 rounded-full bg-white/[0.1]" />
+                          <div className="h-2.5 w-1/2 rounded-full bg-white/[0.06]" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null;
+
               return (
                 <>
                   {livePlaneEl}
                   {takeoffAnchor}
-                  {renderedItems}
+                  {skeletonRows ?? renderedItems}
                   {landingAnchor}
                 </>
               );

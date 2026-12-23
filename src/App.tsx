@@ -68,7 +68,17 @@ import { MyFlightsSheet } from './components/MyFlightsSheet';
 import { FlightDetailSheet, type DockDetent, type ExpandedPhotoState } from './components/FlightDetailSheet';
 import { PoiCategoryIcon } from './components/PoiCategoryIcon';
 import { PoiThumbnail } from './components/PoiThumbnail';
-import { getPoiThumbnailUrl } from './data/poiImages';
+import {
+  getPhotoAttribution,
+  getPoiThumbnailUrl,
+  resolvePhotoAttribution,
+  type PhotoAttribution,
+} from './data/poiImages';
+import { resolveAircraftFromIcao } from './data/aircraftFamilies';
+import {
+  fetchRouteCorridor,
+  type RouteCorridorData,
+} from './utils/corridorLoader';
 import { getFlightCompactTitle, hasRealFlightNumber } from './utils/flightDisplay';
 import { getTopRealRoutesForAirport } from './data/realPopularRoutes';
 import { simplifyLandmarkName } from './utils/landmarkNames';
@@ -215,6 +225,10 @@ export default function App() {
 
   const [seatPickerFlightId, setSeatPickerFlightId] = useState<string | null>(null);
   const [expandedPhoto, setExpandedPhoto] = useState<ExpandedPhotoState | null>(null);
+  const [expandedPhotoAttr, setExpandedPhotoAttr] = useState<PhotoAttribution | null>(null);
+  const [routeCorridorByKey, setRouteCorridorByKey] = useState<
+    Record<string, RouteCorridorData | null>
+  >({});
   const [windowViewSide, setWindowViewSide] = useState<Camera3DMode>(null);
   const [selectedAirport, setSelectedAirport] = useState<AirportInfo | null>(null);
   const [selectedExplorePoi, setSelectedExplorePoi] = useState<ExploreMapPoi | null>(null);
@@ -621,6 +635,44 @@ export default function App() {
     [activeFlight]
   );
 
+  const activeCorridorKey = activeFlight
+    ? `${activeFlight.origin.iata}-${activeFlight.destination.iata}`
+    : null;
+  const activeRouteCorridor = activeCorridorKey
+    ? routeCorridorByKey[activeCorridorKey] ?? null
+    : null;
+
+  useEffect(() => {
+    if (!activeFlight || !activeCorridorKey) return;
+    if (activeCorridorKey in routeCorridorByKey) return;
+    let cancelled = false;
+    fetchRouteCorridor(activeFlight.origin.iata, activeFlight.destination.iata, {
+      isOffline: effectivelyOffline,
+    }).then((corridor) => {
+      if (!cancelled) {
+        setRouteCorridorByKey((prev) => ({ ...prev, [activeCorridorKey]: corridor }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFlight?.origin.iata, activeFlight?.destination.iata, activeCorridorKey, effectivelyOffline]);
+
+  useEffect(() => {
+    if (!expandedPhoto?.url) {
+      setExpandedPhotoAttr(null);
+      return;
+    }
+    let cancelled = false;
+    setExpandedPhotoAttr(getPhotoAttribution(expandedPhoto.url));
+    resolvePhotoAttribution(expandedPhoto.url).then((attr) => {
+      if (!cancelled && attr) setExpandedPhotoAttr(attr);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [expandedPhoto?.url]);
+
   const allMapFlights = useMemo(() => {
     const map = new Map<string, FlightRecord>();
     if (activePreviewFlight) {
@@ -971,6 +1023,18 @@ export default function App() {
         };
         persistLiveTrack(currentTrack);
         setLiveTrackByFlight((prev) => ({ ...prev, [flightSnapshot.id]: currentTrack }));
+
+        // If live ADS-B reports the exact ICAO aircraft type operating this flight, hydrate it cleanly
+        if (fix.aircraftCode) {
+          const acMeta = resolveAircraftFromIcao(fix.aircraftCode);
+          const resolvedName = acMeta?.name || fix.aircraftDesc || fix.aircraftCode;
+          const applyAc = (f: FlightRecord): FlightRecord =>
+            f.id === flightSnapshot.id && f.aircraftCode !== fix.aircraftCode
+              ? { ...f, aircraftCode: fix.aircraftCode!, aircraftType: resolvedName }
+              : f;
+          setFlights((prev) => prev.map(applyAc));
+          setActivePreviewFlight((prev) => (prev ? applyAc(prev) : prev));
+        }
 
         if (isAirbornePhase) {
           const firstAirborneLock = !liveAutoStartedIdsRef.current.has(flightSnapshot.id);
@@ -2456,6 +2520,8 @@ export default function App() {
                   }}
                   windowViewSide={windowViewSide}
                   liveTrack={liveTrackByFlight[activeFlight.id] ?? null}
+                  routeCorridor={activeRouteCorridor}
+                  hasLiveProxy={hasLiveDataProxyConfigured()}
                   onSnapToLive={handleRecenterOnPlane}
                   connectivityLabel={(() => {
                     const isPreview = Boolean(
@@ -2686,6 +2752,7 @@ export default function App() {
           }
           useHighDetailOffline={mapPacks.some((p) => p.id === 'global-50m' && p.downloaded)}
           liveTrack={activeFlight ? liveTrackByFlight[activeFlight.id] ?? null : null}
+          routeCorridor={activeRouteCorridor}
           onTapMap={() => {
             if (selectedExplorePoi || selectedAirport) {
               setSelectedExplorePoi(null);
@@ -3665,6 +3732,21 @@ export default function App() {
                   <p className="text-xs text-white/70 leading-relaxed pt-1">
                     {expandedPhoto.tip}
                   </p>
+                )}
+                {expandedPhotoAttr && (
+                  <div className="pt-2 border-t border-white/10 text-[10.5px] text-white/45 flex items-center justify-between gap-2">
+                    <span className="truncate">{expandedPhotoAttr.label}</span>
+                    {expandedPhotoAttr.sourceUrl && (
+                      <a
+                        href={expandedPhotoAttr.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-white/60 hover:text-white underline underline-offset-2 shrink-0"
+                      >
+                        Source
+                      </a>
+                    )}
+                  </div>
                 )}
               </div>
             </motion.div>

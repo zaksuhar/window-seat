@@ -1,0 +1,6 @@
+name = "window-seat-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://zaksuhar.github.io"

@@ -40,6 +40,7 @@ import { PassportIcon } from './PassportIcon';
 import { MorphIcon } from './MorphIcon';
 import { loadGeodataManifest, type GeodataManifest } from '../utils/geoDataLoader';
 import { flightPlaybackStore } from '../utils/flightPlaybackStore';
+import type { RouteCorridorData } from '../utils/corridorLoader';
 
 const LazyEarthHybridMap = React.lazy(() => import('./EarthHybridMap'));
 
@@ -105,6 +106,7 @@ interface FlightMapProps {
   onToggleWeatherCloudImpact?: () => void;
   useHighDetailOffline?: boolean;
   liveTrack?: LiveTrackState | null;
+  routeCorridor?: RouteCorridorData | null;
   onTapMap?: () => void;
 }
 
@@ -153,6 +155,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   onToggleWeatherCloudImpact,
   useHighDetailOffline = false,
   liveTrack = null,
+  routeCorridor = null,
   onTapMap,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1257,6 +1260,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               poiVisibilityById={poiVisibilityById}
               windowViewSide={windowViewSide}
               liveTrack={liveTrack}
+              routeCorridor={routeCorridor}
               onTapMap={onTapMap}
               qualityMode="high"
               nearbyPlanes={[]}

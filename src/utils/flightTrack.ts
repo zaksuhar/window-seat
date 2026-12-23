@@ -130,7 +130,7 @@ const PRIMARY_RUNWAY_HEADINGS: Record<string, number> = {
   FTE: 251,
 };
 
-function destinationPointNm(
+export function destinationPointNm(
   origin: [number, number],
   bearingDeg: number,
   distanceNm: number

@@ -114,6 +114,10 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [destActiveIdx, setDestActiveIdx] = useState(0);
 
   const [flightNumber, setFlightNumber] = useState('');
+  const [observedAircraft, setObservedAircraft] = useState<{
+    aircraftCode?: string;
+    aircraftType?: string;
+  }>({});
   const [seatCode, setSeatCode] = useState('');
   const [departureDate, setDepartureDate] = useState<string>(() =>
     formatLocalDateISO()
@@ -386,6 +390,10 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
 
   const handleSelectResolvedCandidate = (cand: ResolvedFlightRouteCandidate) => {
     setFlightNumber(cand.flightNumber);
+    setObservedAircraft({
+      aircraftCode: cand.aircraftCode,
+      aircraftType: cand.aircraftType,
+    });
     setOriginQuery(`${cand.origin.iata} · ${cand.origin.city}`);
     setDestinationQuery(`${cand.destination.iata} · ${cand.destination.city}`);
     if (cand.usualDepartureLocal) {
@@ -409,6 +417,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
     departureTime?: string;
     seatCode?: string;
     bookingCode?: string;
+    aircraftCode?: string;
+    aircraftType?: string;
   }) => {
     const built = tryBuildRouteGuideFlight(params);
     if (!built.ok) {
@@ -581,6 +591,8 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
           departureDate,
           departureTime,
           seatCode: seatCode.trim().toUpperCase() || undefined,
+          aircraftCode: observedAircraft.aircraftCode,
+          aircraftType: observedAircraft.aircraftType,
         });
       }
     } catch (err: unknown) {
