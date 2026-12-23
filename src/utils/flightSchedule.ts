@@ -52,6 +52,23 @@ export function getScheduledFlightProgressPct(
   return Number(Math.max(0, Math.min(100, rawPct)).toFixed(1));
 }
 
+/**
+ * Returns the initial scrubber progress percentage for a flight:
+ * - 'Landed' -> 100%
+ * - 'In Flight' -> schedule-derived progress percentage (never a hardcoded constant)
+ * - Otherwise -> 0%
+ */
+export function getInitialFlightProgressPct(
+  flight: FlightRecord,
+  nowMs = Date.now()
+): number {
+  if (flight.status === 'Landed') return 100;
+  if (flight.status === 'In Flight') {
+    return getScheduledFlightProgressPct(flight, nowMs);
+  }
+  return 0;
+}
+
 export function hasFlightDatePassed(flight: FlightRecord, nowMs = Date.now()): boolean {
   const endMs = getFlightEndMs(flight);
   if (endMs === null) return false;

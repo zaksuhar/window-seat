@@ -1030,14 +1030,26 @@ export async function scoreFlightUnified(
     }
 
     if (windApproach?.didFlipFromDefault) {
-      mergedPois = mergedPois.map((p) =>
-        p.progressPct >= 86
+      mergedPois = mergedPois.map((p) => {
+        const distToDestMi = haversineMiles(
+          p.lat,
+          p.lon,
+          flight.destination.lat,
+          flight.destination.lon
+        );
+        const isImmediateArrivalLandmark =
+          p.progressPct >= 90 &&
+          distToDestMi <= 14 &&
+          p.category !== 'Mountain' &&
+          p.category !== 'Volcano' &&
+          p.category !== 'Glacier';
+        return isImmediateArrivalLandmark
           ? {
               ...p,
               side: windApproach.preferredArrivalSide,
             }
-          : p
-      );
+          : p;
+      });
     }
 
     const limitedData =

@@ -1,5 +1,6 @@
 import { get, set } from 'idb-keyval';
 import type { FlightRecord, NotificationSettings } from '../types/flight';
+import { parseFlightIsoTimestamp } from './flightTime';
 
 const FLIGHTS_KEY = 'window_seat_flights_v3';
 const NOTIF_KEY = 'window_seat_notifications_v1';
@@ -218,7 +219,11 @@ export async function archiveFlightsToPassport(
     }
 
     const next = Array.from(byId.values())
-      .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt))
+      .sort(
+        (a, b) =>
+          (parseFlightIsoTimestamp(b.recordedAt) ?? 0) -
+          (parseFlightIsoTimestamp(a.recordedAt) ?? 0)
+      )
       .slice(0, 50);
 
     await set(PASSPORT_HISTORY_KEY, next).catch(() => undefined);

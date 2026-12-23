@@ -139,6 +139,19 @@ export function parsePastedFlightText(
           departureDate = resolveYearlessDate(m, dayNum, referenceDate);
         }
       }
+    } else {
+      const slashDate = text.match(
+        /\b(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?:\/(20\d{2}))?\b/
+      );
+      if (slashDate) {
+        const monthNum = Number(slashDate[1]);
+        const dayNum = Number(slashDate[2]);
+        if (slashDate[3]) {
+          departureDate = `${slashDate[3]}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+        } else {
+          departureDate = resolveYearlessDate(monthNum, dayNum, referenceDate);
+        }
+      }
     }
   }
 

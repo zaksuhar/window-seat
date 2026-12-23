@@ -599,28 +599,28 @@ export function persistLiveTrack(state: LiveTrackState): void {
 
 export function createInitialLiveTrackState(
   flight: FlightRecord,
-  isOffline: boolean
+  isOffline: boolean,
+  nowMs = Date.now()
 ): LiveTrackState {
   const persisted = loadPersistedLiveTrack(flight.id);
   if (persisted) return persisted;
 
-  const now = Date.now();
   const depMs = getFlightDepartureMs(flight);
   const arrMs = getFlightEndMs(flight);
-  const isScheduledPast =
-    depMs !== null && arrMs !== null && arrMs > depMs && now >= depMs && now <= arrMs;
+  const isScheduledInFlight =
+    depMs !== null && arrMs !== null && arrMs > depMs && nowMs >= depMs && nowMs <= arrMs;
 
-  const estProgress = isScheduledPast
-    ? Math.max(2, Math.min(98, getScheduledFlightProgressPct(flight, now)))
+  const estProgress = isScheduledInFlight
+    ? getScheduledFlightProgressPct(flight, nowMs)
     : 0;
 
   return {
     flightId: flight.id,
-    phase: isScheduledPast ? 'CRUISE' : 'SCHEDULED',
-    syncKind: isOffline ? 'offline-synced' : isScheduledPast ? 'estimated' : 'waiting',
+    phase: isScheduledInFlight ? 'CRUISE' : 'SCHEDULED',
+    syncKind: isOffline ? 'offline-synced' : isScheduledInFlight ? 'estimated' : 'waiting',
     statusLabel: isOffline
       ? 'Offline Synced'
-      : isScheduledPast
+      : isScheduledInFlight
       ? 'Estimated'
       : 'Waiting for Takeoff',
     confirmedPoints: [],

@@ -2,6 +2,26 @@ import tzlookup from '@photostructure/tz-lookup';
 import type { AirportInfo } from '../types/flight';
 
 const DAY_MS = 86_400_000;
+const validTimeZoneCache = new Map<string, boolean>();
+
+/**
+ * Validates whether a string is a recognized IANA timezone in Intl.DateTimeFormat.
+ */
+export function isValidIanaTimeZone(tz: string | undefined): tz is string {
+  if (!tz || typeof tz !== 'string') return false;
+  const trimmed = tz.trim();
+  if (!trimmed) return false;
+  const cached = validTimeZoneCache.get(trimmed);
+  if (cached !== undefined) return cached;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: trimmed });
+    validTimeZoneCache.set(trimmed, true);
+    return true;
+  } catch {
+    validTimeZoneCache.set(trimmed, false);
+    return false;
+  }
+}
 
 /**
  * Resolves a real IANA timezone for any airport coordinate using @photostructure/tz-lookup.
@@ -13,20 +33,42 @@ export function resolveAirportTimezone(
   existing?: string
 ): string {
   const trimmed = (existing || '').trim();
-  if (trimmed && trimmed.toUpperCase() !== 'UTC' && trimmed.includes('/')) {
+  if (
+    trimmed &&
+    trimmed.toUpperCase() !== 'UTC' &&
+    trimmed.includes('/') &&
+    isValidIanaTimeZone(trimmed)
+  ) {
     return trimmed;
   }
-  if (Number.isFinite(lat) && Number.isFinite(lon)) {
+  if (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  ) {
     try {
       const lookedUp = tzlookup(lat, lon);
-      if (lookedUp && typeof lookedUp === 'string') {
+      if (isValidIanaTimeZone(lookedUp)) {
         return lookedUp;
       }
     } catch {
       // Fall through to UTC only if coordinates are out of range
     }
   }
-  return trimmed || 'UTC';
+  return isValidIanaTimeZone(trimmed) ? trimmed : 'UTC';
+}
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() === month - 1 &&
+    probe.getUTCDate() === day
+  );
 }
 
 /**
@@ -47,12 +89,27 @@ export function resolveYearlessDate(
   month1To12: number,
   day: number,
   referenceDate: Date = new Date()
-): string {
+): string | undefined {
+  if (
+    !Number.isInteger(month1To12) ||
+    !Number.isInteger(day) ||
+    month1To12 < 1 ||
+    month1To12 > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return undefined;
+  }
   const refYear = referenceDate.getFullYear();
+  const validCurrent = isValidCalendarDate(refYear, month1To12, day);
+  const validNext = isValidCalendarDate(refYear + 1, month1To12, day);
+  if (!validCurrent && !validNext) return undefined;
+
   const refDayUtc = Date.UTC(refYear, referenceDate.getMonth(), referenceDate.getDate());
   const candUtc = Date.UTC(refYear, month1To12 - 1, day);
-  const daysAgo = (refDayUtc - candUtc) / DAY_MS;
-  const year = daysAgo > 180 ? refYear + 1 : refYear;
+  const daysAgo = Math.round((refDayUtc - candUtc) / DAY_MS);
+  const year = daysAgo > 180 || !validCurrent ? refYear + 1 : refYear;
+  if (!isValidCalendarDate(year, month1To12, day)) return undefined;
   return `${year}-${String(month1To12).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 

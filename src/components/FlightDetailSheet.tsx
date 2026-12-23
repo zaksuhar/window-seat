@@ -28,7 +28,9 @@ import type {
   ScenicPOI,
 } from '../types/flight';
 import { getPoiThumbnailUrl } from '../data/poiImages';
-import { estimateFlightAltitude } from '../utils/altitude';
+import { computeVerticalProfileBounds, estimateFlightAltitude } from '../utils/altitude';
+import { getFlightDepartureMs, getFlightEndMs } from '../utils/flightSchedule';
+import { resolveAirportTimezone } from '../utils/flightTime';
 import { computeRouteCelestialMoments } from '../utils/celestial';
 import { buildFlightTrackCoords, getPlanePosition } from '../utils/flightTrack';
 import {
@@ -1157,12 +1159,18 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
 
             {/* Inline Chronological Timeline: Scenic POIs + Compact Raylie-Style Celestial & Aurora Moments */}
             {(() => {
-              const tzDiffers = Boolean(
-                flight.origin.timezone &&
-                  flight.destination.timezone &&
-                  flight.origin.timezone !== flight.destination.timezone
+              const originTz = resolveAirportTimezone(
+                flight.origin.lat,
+                flight.origin.lon,
+                flight.origin.timezone
               );
-              const getTzShort = (tz?: string, utcMs?: number): string => {
+              const destTz = resolveAirportTimezone(
+                flight.destination.lat,
+                flight.destination.lon,
+                flight.destination.timezone
+              );
+              const tzDiffers = Boolean(originTz && destTz && originTz !== destTz);
+              const getTzShort = (tz?: string, utcMs?: number | null): string => {
                 if (!tz) return '';
                 try {
                   const parts = new Intl.DateTimeFormat('en-US', {
@@ -1174,12 +1182,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   return '';
                 }
               };
-              const originTzTag = tzDiffers ? getTzShort(flight.origin.timezone) : '';
-              const destTzTag = tzDiffers ? getTzShort(flight.destination.timezone) : '';
+              const depMs = getFlightDepartureMs(flight);
+              const arrMs = getFlightEndMs(flight);
+              const originTzTag = tzDiffers ? getTzShort(originTz, depMs) : '';
+              const destTzTag = tzDiffers ? getTzShort(destTz, arrMs ?? depMs) : '';
               const formatClockLocal = (utcMs: number): string => {
                 try {
                   const base = new Intl.DateTimeFormat('en-US', {
-                    timeZone: flight.origin.timezone || flight.destination.timezone || undefined,
+                    timeZone: originTz || destTz || undefined,
                     hour: 'numeric',
                     minute: '2-digit',
                     hour12: true,
@@ -1988,15 +1998,20 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                   const curX = (flightProgressPct / 100) * 260;
                   const curY = 56 - Math.min(1, curAlt / ceilAlt) * 44;
                   const cruiseY = 56 - Math.min(1, cruiseAlt / ceilAlt) * 44;
+                  const bounds = computeVerticalProfileBounds(flight);
+                  const climbStop = Math.max(2, Math.min(48, Math.round(bounds.climbEndPct)));
+                  const cruiseStartStop = Math.max(climbStop + 2, Math.min(50, climbStop + 8));
+                  const descentStop = Math.max(52, Math.min(98, Math.round(bounds.descentStartPct)));
+                  const cruiseEndStop = Math.min(descentStop - 2, Math.max(50, descentStop - 8));
                   return (
                     <svg viewBox="0 0 260 62" className="w-full h-14 overflow-visible">
                       <defs>
                         <linearGradient id="wsAltSparkStroke" x1="0" y1="0" x2="1" y2="0">
                           <stop offset="0%" stopColor="#30D158" />
-                          <stop offset="20%" stopColor="#30D158" />
-                          <stop offset="35%" stopColor="#38BDF8" />
-                          <stop offset="65%" stopColor="#E2F1FF" />
-                          <stop offset="80%" stopColor="#30D158" />
+                          <stop offset={`${climbStop}%`} stopColor="#30D158" />
+                          <stop offset={`${cruiseStartStop}%`} stopColor="#38BDF8" />
+                          <stop offset={`${cruiseEndStop}%`} stopColor="#E2F1FF" />
+                          <stop offset={`${descentStop}%`} stopColor="#30D158" />
                           <stop offset="100%" stopColor="#30D158" />
                         </linearGradient>
                         <linearGradient id="wsAltSparkFill" x1="0" y1="0" x2="0" y2="1">

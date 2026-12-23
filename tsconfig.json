@@ -6,7 +6,7 @@
     "useDefineForClassFields": false,
     "module": "ESNext",
     "resolveJsonModule": true,
-    "types": ["vite/client", "vite-plugin-pwa/client", "node"],
+    "types": ["vite/client", "vite-plugin-pwa/client"],
     "lib": [
       "ES2022",
       "DOM",

@@ -153,7 +153,11 @@ export function computeVisualRecognitionCapNm(
   let featureCapNm: number;
   switch (category) {
     case 'Volcano':
-    case 'Mountain':
+    case 'Mountain': {
+      featureCapNm = fame >= 9.4 ? 85 : 62;
+      const minMountainNm = 45 / 1.15078;
+      return Math.max(minMountainNm, Math.min(horizonNm * 0.68, featureCapNm));
+    }
     case 'Glacier':
       featureCapNm = fame >= 9.4 ? 85 : 62;
       break;

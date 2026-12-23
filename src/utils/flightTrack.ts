@@ -257,6 +257,12 @@ export function getPlanePosition(
   coords: Array<[number, number]>,
   progressPct: number
 ): { pos: [number, number]; nextPos: [number, number]; floorIdx: number } {
+  if (coords.length === 0) {
+    return { pos: [0, 0], nextPos: [0, 0], floorIdx: 0 };
+  }
+  if (coords.length === 1) {
+    return { pos: coords[0], nextPos: coords[0], floorIdx: 0 };
+  }
   const exactIdx = (Math.max(0, Math.min(100, progressPct)) / 100) * (coords.length - 1);
   const floorIdx = Math.max(0, Math.min(coords.length - 2, Math.floor(exactIdx)));
   const pos = sampleSplineAt(coords, exactIdx);
@@ -296,13 +302,37 @@ export function classifySideOverPass(
     return { side: 'BOTH', progressPct: 50, distMiles: 0, distNm: 0, inCone: true };
   }
 
+  // Ensure dense evaluation along sparse custom tracks as well as dense tracks
+  let samples: Array<[number, number]> = coords;
+  if (coords.length < 80) {
+    const cum: number[] = [0];
+    let tot = 0;
+    for (let i = 0; i < coords.length - 1; i++) {
+      tot += Math.max(1e-6, angularDistRad(coords[i], coords[i + 1]));
+      cum.push(tot);
+    }
+    if (tot >= 1e-6) {
+      const targetCount = 120;
+      const dense: Array<[number, number]> = [];
+      let seg = 0;
+      for (let s = 0; s <= targetCount; s++) {
+        const d = (s / targetCount) * tot;
+        while (seg < coords.length - 2 && cum[seg + 1] < d) seg++;
+        const span = Math.max(1e-7, cum[seg + 1] - cum[seg]);
+        const t = Math.max(0, Math.min(1, (d - cum[seg]) / span));
+        dense.push(slerpGreatCirclePoint(coords[seg], coords[seg + 1], t));
+      }
+      samples = dense;
+    }
+  }
+
   const targetPt: [number, number] = [targetLon, targetLat];
   let bestIdx = 0;
   let bestDistNm = Infinity;
-  const distsNm: number[] = new Array(coords.length);
+  const distsNm: number[] = new Array(samples.length);
 
-  for (let i = 0; i < coords.length; i++) {
-    const dNm = angularDistRad(coords[i], targetPt) * 3440.065;
+  for (let i = 0; i < samples.length; i++) {
+    const dNm = angularDistRad(samples[i], targetPt) * 3440.065;
     distsNm[i] = dNm;
     if (dNm < bestDistNm) {
       bestDistNm = dNm;
@@ -310,13 +340,13 @@ export function classifySideOverPass(
     }
   }
 
-  const bestPctRaw = (bestIdx / (coords.length - 1)) * 100;
+  const bestPctRaw = (bestIdx / (samples.length - 1)) * 100;
   let refinedPct = bestPctRaw;
   let refinedDistNm = bestDistNm;
   const loPct = Math.max(0, bestPctRaw - 1.5);
   const hiPct = Math.min(100, bestPctRaw + 1.5);
   for (let p = loPct; p <= hiPct; p += 0.15) {
-    const { pos } = getPlanePosition(coords, p);
+    const { pos } = getPlanePosition(samples, p);
     const dNm = angularDistRad(pos, targetPt) * 3440.065;
     if (dNm < refinedDistNm) {
       refinedDistNm = dNm;
@@ -330,12 +360,12 @@ export function classifySideOverPass(
   let rightScore = 0;
   let maxSinRel = 0;
 
-  for (let i = 0; i < coords.length; i++) {
+  for (let i = 0; i < samples.length; i++) {
     const dNm = distsNm[i];
     if (dNm > passRadiusNm) continue;
 
-    const pct = (i / (coords.length - 1)) * 100;
-    const { pos, nextPos } = getPlanePosition(coords, pct);
+    const pct = (i / (samples.length - 1)) * 100;
+    const { pos, nextPos } = getPlanePosition(samples, pct);
     const heading = computeBearingDeg(pos, nextPos);
     const bearingToPoi = computeBearingDeg(pos, targetPt);
     const rel = shortestAngleDiff(heading, bearingToPoi); // + = RIGHT, - = LEFT
@@ -349,7 +379,7 @@ export function classifySideOverPass(
     else if (sinRel < 0) leftScore += lateralWeight;
   }
 
-  const { pos: abeamPos, nextPos: abeamNext } = getPlanePosition(coords, refinedPct);
+  const { pos: abeamPos, nextPos: abeamNext } = getPlanePosition(samples, refinedPct);
   const abeamRel = Math.abs(
     shortestAngleDiff(computeBearingDeg(abeamPos, abeamNext), computeBearingDeg(abeamPos, targetPt))
   );

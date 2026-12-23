@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/prompt4.test.ts"
+    "test": "tsx --test tests/prompt4.test.ts"
   },
   "dependencies": {
     "@photostructure/tz-lookup": "^11.8.0",

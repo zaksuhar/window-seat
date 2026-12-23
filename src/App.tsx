@@ -51,10 +51,11 @@ import {
 import {
   computeDaysUntil,
   getFlightDepartureMs,
-  getScheduledFlightProgressPct,
+  getInitialFlightProgressPct,
   partitionUpcomingAndPastFlights,
   sortUpcomingFlights,
 } from './utils/flightSchedule';
+import { resolveAirportTimezone } from './utils/flightTime';
 import {
   dispatchScenicPushNotification,
   requestScenicNotificationPermission,
@@ -351,8 +352,20 @@ export default function App() {
           }
           return {
             ...f,
-            origin: { ...f.origin, name: formatFullAirportName(f.origin.name) },
-            destination: { ...f.destination, name: formatFullAirportName(f.destination.name) },
+            origin: {
+              ...f.origin,
+              name: formatFullAirportName(f.origin.name),
+              timezone: resolveAirportTimezone(f.origin.lat, f.origin.lon, f.origin.timezone),
+            },
+            destination: {
+              ...f.destination,
+              name: formatFullAirportName(f.destination.name),
+              timezone: resolveAirportTimezone(
+                f.destination.lat,
+                f.destination.lon,
+                f.destination.timezone
+              ),
+            },
           };
         });
         const { upcoming, passed } = partitionUpcomingAndPastFlights(syncedSaved);
@@ -420,11 +433,7 @@ export default function App() {
         if (flightWithin24h) {
           setShowLandingPage(false);
           setActiveFlightId(flightWithin24h.id);
-          setFlightProgressPct(
-            flightWithin24h.status === 'In Flight'
-              ? getScheduledFlightProgressPct(flightWithin24h, nowMs)
-              : 0
-          );
+          setFlightProgressPct(getInitialFlightProgressPct(flightWithin24h, nowMs));
           setIsSimulating(false);
           setActiveTab('detail');
           setDockDetent('pill');
@@ -497,9 +506,7 @@ export default function App() {
           if (currId && upcoming.some((f) => f.id === currId)) return currId;
           const next = pickUpcomingFlight(upcoming);
           if (next) {
-            setFlightProgressPct(
-              next.status === 'In Flight' ? getScheduledFlightProgressPct(next) : 0
-            );
+            setFlightProgressPct(getInitialFlightProgressPct(next));
           }
           return next?.id ?? null;
         });
@@ -1143,9 +1150,7 @@ export default function App() {
       autoTourTimerRef.current = null;
     }
     setFollowPlane(false);
-    setFlightProgressPct(
-      flight.status === 'In Flight' ? getScheduledFlightProgressPct(flight) : 0
-    );
+    setFlightProgressPct(getInitialFlightProgressPct(flight));
     setActiveTab('detail');
     setDockDetent('half');
     triggeredPoisRef.current.clear();
