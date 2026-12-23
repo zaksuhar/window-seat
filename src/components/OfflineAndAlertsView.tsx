@@ -8,6 +8,8 @@ import {
   X,
   Mail,
   Settings,
+  Compass,
+  Home,
 } from 'lucide-react';
 import type { NotificationSettings } from '../types/flight';
 import type { OfflineMapPack } from '../utils/offlineStorage';
@@ -37,6 +39,8 @@ interface OfflineAndAlertsViewProps {
   totalRoutesCount?: number;
   onCacheAllRoutes?: () => void;
   onExpandToHalf: () => void;
+  onStartOnboarding?: () => void;
+  onGoHome?: () => void;
   onClose: () => void;
 }
 
@@ -102,6 +106,8 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
   totalRoutesCount = 0,
   onCacheAllRoutes,
   onExpandToHalf,
+  onStartOnboarding,
+  onGoHome,
   onClose,
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
@@ -384,6 +390,32 @@ export const OfflineAndAlertsView: React.FC<OfflineAndAlertsViewProps> = ({
             </button>
           </div>
         </section>
+
+        {/* Guide & Website Footer Actions (Cleanly Out of My Flights) */}
+        {(onStartOnboarding || onGoHome) && (
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            {onStartOnboarding && (
+              <button
+                type="button"
+                onClick={onStartOnboarding}
+                className="min-h-[42px] px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.09] text-white/80 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+              >
+                <Compass className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                <span>Start Onboarding</span>
+              </button>
+            )}
+            {onGoHome && (
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="min-h-[42px] px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.09] text-white/80 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+              >
+                <Home className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                <span>Go to Homepage</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* iOS Safari Install Guide Modal */}

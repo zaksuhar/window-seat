@@ -9,7 +9,9 @@ import {
   ExternalLink,
   Eye,
   Lock,
+  Monitor,
   Plane,
+  Smartphone,
   Sparkles,
   Sun,
   WifiOff,
@@ -23,8 +25,21 @@ import {
   subscribeAirportsHydrated,
 } from '../data/airports';
 import { loadGlobalAirports } from '../utils/geoDataLoader';
+import { usePWAInstall } from '../utils/pwaAndAlerts';
 import { WindowSeatLogo } from './WindowSeatLogo';
 import { HeroMini3DPreview } from './HeroMini3DPreview';
+
+const AppleLogo: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.09-.52 2.72-1.3z" />
+  </svg>
+);
+
+const AndroidLogo: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+    <path d="M17.6 9.48l1.84-3.18a.49.49 0 0 0-.18-.67.49.49 0 0 0-.67.18l-1.87 3.23a11.43 11.43 0 0 0-9.44 0L5.41 5.81a.49.49 0 0 0-.67-.18.49.49 0 0 0-.18.67L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 1.25-1.25A1.25 1.25 0 0 1 7 15.25zm10 0a1.25 1.25 0 1 1 1.25-1.25A1.25 1.25 0 0 1 17 15.25z" />
+  </svg>
+);
 
 interface LandingPageProps {
   onExploreMap: () => void;
@@ -343,6 +358,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [installGuide, setInstallGuide] = useState<'ios' | 'android' | 'desktop' | null>(null);
+  const { isInstallable, isInstalled, install } = usePWAInstall();
   const [heroFrom, setHeroFrom] = useState('');
   const [heroTo, setHeroTo] = useState('');
   const [showHeroFromAc, setShowHeroFromAc] = useState(false);
@@ -497,6 +514,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button type="button" onClick={() => scrollToSection('agents')} className="hover:text-white transition cursor-pointer">
               Agents
             </button>
+            <button type="button" onClick={() => scrollToSection('download')} className="hover:text-white transition cursor-pointer">
+              Download
+            </button>
           </nav>
 
           <div className="flex items-center gap-2">
@@ -537,6 +557,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               { id: 'landmarks', label: 'Iconic Landmarks' },
               { id: 'compare', label: 'Compare' },
               { id: 'agents', label: 'For Agents' },
+              { id: 'download', label: 'Download App' },
               { id: 'faq', label: 'FAQ' },
             ].map((item) => (
               <button
@@ -1230,6 +1251,72 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
+      {/* Install Window Seat PWA Section (iOS · Android · Desktop) */}
+      <section id="download" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
+        <div className="max-w-3xl mx-auto rounded-[28px] bg-[#0A0B0E] border border-white/[0.1] p-6 sm:p-8 space-y-5">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>Progressive Web App</span>
+            </div>
+            <h2 className="font-display text-[24px] sm:text-[28px] font-bold text-white tracking-tight">
+              Install Window Seat
+            </h2>
+            <p className="text-[13px] text-[#9CA3AF] leading-relaxed">
+              Add Window Seat to your Home Screen or Dock for instant full-screen launch and offline Airplane-Mode maps — no App Store download needed.
+            </p>
+          </div>
+
+          {isInstalled ? (
+            <div className="rounded-2xl bg-[#34D399]/10 border border-[#34D399]/30 px-4 py-3 text-[12.5px] font-semibold text-[#34D399] inline-flex items-center gap-2">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>Window Seat is installed on this device</span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setInstallGuide('ios')}
+                className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
+              >
+                <AppleLogo className="w-4 h-4 shrink-0" />
+                <span>Install on iOS</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isInstallable) {
+                    install();
+                  } else {
+                    setInstallGuide('android');
+                  }
+                }}
+                className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
+              >
+                <AndroidLogo className="w-4 h-4 shrink-0 text-[#34D399]" />
+                <span>Install on Android</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isInstallable) {
+                    install();
+                  } else {
+                    setInstallGuide('desktop');
+                  }
+                }}
+                className="rounded-2xl bg-[#111318] hover:bg-[#191C24] border border-white/[0.1] hover:border-white/[0.24] px-4 py-3 flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white transition cursor-pointer"
+              >
+                <Monitor className="w-4 h-4 shrink-0 text-[#38BDF8]" />
+                <span>Install on Desktop</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Compact 4-Question FAQ */}
       <section id="faq" className="py-14 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-3xl mx-auto space-y-6">
@@ -1287,9 +1374,94 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button type="button" onClick={onOpenAgents} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
               For Agents
             </button>
+            <button type="button" onClick={() => scrollToSection('download')} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
+              Download
+            </button>
           </div>
         </div>
       </footer>
+
+      {/* Clean Install Guide Modal (iOS / Android / Desktop) */}
+      {installGuide && (
+        <div
+          onClick={() => setInstallGuide(null)}
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-[#111318] border border-white/[0.14] p-6 shadow-2xl space-y-4 text-left"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-[15px] font-bold text-white flex items-center gap-2">
+                {installGuide === 'ios' ? (
+                  <>
+                    <AppleLogo className="w-4 h-4" />
+                    <span>Install on iPhone / iPad</span>
+                  </>
+                ) : installGuide === 'android' ? (
+                  <>
+                    <AndroidLogo className="w-4 h-4 text-[#34D399]" />
+                    <span>Install on Android</span>
+                  </>
+                ) : (
+                  <>
+                    <Monitor className="w-4 h-4 text-[#38BDF8]" />
+                    <span>Install on Desktop</span>
+                  </>
+                )}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInstallGuide(null)}
+                aria-label="Close install guide"
+                className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {installGuide === 'ios' ? (
+              <ol className="text-[13px] text-[#D1D5DB] leading-relaxed space-y-2 list-decimal list-inside">
+                <li>
+                  Open Window Seat in <strong>Safari</strong> and tap the <strong>Share</strong> button.
+                </li>
+                <li>
+                  Scroll down and tap <strong>Add to Home Screen</strong>.
+                </li>
+                <li>
+                  Tap <strong>Add</strong> for full-screen offline access at 35,000 ft.
+                </li>
+              </ol>
+            ) : installGuide === 'android' ? (
+              <ol className="text-[13px] text-[#D1D5DB] leading-relaxed space-y-2 list-decimal list-inside">
+                <li>
+                  Open Window Seat in <strong>Chrome</strong> and tap the <strong>⋮ Menu</strong>.
+                </li>
+                <li>
+                  Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.
+                </li>
+              </ol>
+            ) : (
+              <ol className="text-[13px] text-[#D1D5DB] leading-relaxed space-y-2 list-decimal list-inside">
+                <li>
+                  In <strong>Chrome or Edge</strong>, click the install icon in the right side of the address bar.
+                </li>
+                <li>
+                  In <strong>Safari on Mac</strong>, choose <strong>File → Add to Dock</strong>.
+                </li>
+              </ol>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setInstallGuide(null)}
+              className="w-full h-10 rounded-full bg-white hover:bg-white/90 text-black text-[13px] font-bold transition cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

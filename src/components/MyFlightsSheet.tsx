@@ -8,7 +8,6 @@ import {
   X,
   History,
   Trash2,
-  Compass,
   Home,
 } from 'lucide-react';
 import type { FlightRecord, PassportHistoryEntry } from '../types/flight';
@@ -30,7 +29,7 @@ interface MyFlightsSheetProps {
   onSelectSampleRoute: (origin: string, dest: string) => void;
   onSignInWithGoogle: () => void;
   isConnectingGoogle?: boolean;
-  onStartOnboarding: () => void;
+  onStartOnboarding?: () => void;
   onGoHome: () => void;
   onQuickSelectSeat: (flight: FlightRecord) => void;
   onDeleteFlight?: (flightId: string) => void;
@@ -50,7 +49,6 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
   onSelectSampleRoute,
   onSignInWithGoogle,
   isConnectingGoogle = false,
-  onStartOnboarding,
   onGoHome,
   onQuickSelectSeat,
   onDeleteFlight,
@@ -467,28 +465,6 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                 );
               })}
             </div>
-          </div>
-        )}
-
-        {/* Start Onboarding + Full-Width Go to Homepage Footer Pills */}
-        {flights.length > 0 && (
-          <div className="px-5 py-4 border-t border-white/[0.08] space-y-2">
-            <button
-              type="button"
-              onClick={onStartOnboarding}
-              className="w-full min-h-[40px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-white/75 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
-            >
-              <Compass className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>Start Onboarding</span>
-            </button>
-            <button
-              type="button"
-              onClick={onGoHome}
-              className="w-full min-h-[40px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-white/75 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
-            >
-              <Home className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>Go to Homepage</span>
-            </button>
           </div>
         )}
       </div>

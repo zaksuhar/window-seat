@@ -2095,6 +2095,8 @@ export default function App() {
                       });
                     }}
                     onExpandToHalf={() => setDockDetent('half')}
+                    onStartOnboarding={() => setShowOnboarding(true)}
+                    onGoHome={() => handleGoHome('overview')}
                     onClose={returnToActiveFlightPill}
                   />
                 </Suspense>
@@ -2114,6 +2116,8 @@ export default function App() {
                     onAddFlight={handleAddFlight}
                     onAddFlights={handleAddMultipleFlights}
                     onExpandToHalf={() => setDockDetent('half')}
+                    onStartOnboarding={() => setShowOnboarding(true)}
+                    onGoHome={() => handleGoHome('overview')}
                     onClose={returnToActiveFlightPill}
                   />
                 </Suspense>
