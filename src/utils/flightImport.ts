@@ -1,5 +1,10 @@
 import { AIRPORTS, findAirport } from '../data/airports';
 import type { AirportInfo } from '../types/flight';
+import {
+  resolveAirportTimezone,
+  resolveYearlessDate,
+  resolveYearlessJulianDay,
+} from './flightTime';
 
 export interface ParsedFlightImport {
   flightNumber?: string;
@@ -41,13 +46,16 @@ const KNOWN_IATA_SET = new Set(AIRPORTS.map((a) => a.iata.toUpperCase()));
  * Extracts Flight #, Origin, Destination, Date, Time, and Seat from emails, texts,
  * calendar invites, or boarding pass text snippets.
  */
-export function parsePastedFlightText(raw: string): ParsedFlightImport | null {
+export function parsePastedFlightText(
+  raw: string,
+  referenceDate: Date = new Date()
+): ParsedFlightImport | null {
   const text = raw.trim();
   if (text.length < 5) return null;
 
   // Check if raw string is an IATA BCBP boarding pass barcode payload first
   if (text.startsWith('M1') && text.length >= 44) {
-    const bcbp = parseIataBcbpString(text);
+    const bcbp = parseIataBcbpString(text, referenceDate);
     if (bcbp) return bcbp;
   }
 
@@ -118,14 +126,19 @@ export function parsePastedFlightText(raw: string): ParsedFlightImport | null {
       /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s*(20\d{2}))?\b/i
     );
     if (monDate) {
-      const months: Record<string, string> = {
-        jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
-        jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+      const months: Record<string, number> = {
+        jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+        jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
       };
       const m = months[monDate[1].slice(0, 3).toLowerCase()];
-      const d = monDate[2].padStart(2, '0');
-      const y = monDate[3] || String(new Date().getFullYear());
-      if (m) departureDate = `${y}-${m}-${d}`;
+      const dayNum = Number(monDate[2]);
+      if (m && Number.isFinite(dayNum) && dayNum >= 1 && dayNum <= 31) {
+        if (monDate[3]) {
+          departureDate = `${monDate[3]}-${String(m).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+        } else {
+          departureDate = resolveYearlessDate(m, dayNum, referenceDate);
+        }
+      }
     }
   }
 
@@ -169,7 +182,10 @@ export function parsePastedFlightText(raw: string): ParsedFlightImport | null {
  * Flight #, Origin, Destination, Date, Booking Code, and exact Seat Number!
  * Example: M1SUHAR/ZAK           ECPWLHQ KOAHNLAS 1067 355Y014F0042 100
  */
-export function parseIataBcbpString(raw: string): ParsedFlightImport | null {
+export function parseIataBcbpString(
+  raw: string,
+  referenceDate: Date = new Date()
+): ParsedFlightImport | null {
   const s = raw.replace(/\r?\n/g, '').trim();
   if (!s.startsWith('M') || s.length < 44) return null;
 
@@ -190,12 +206,7 @@ export function parseIataBcbpString(raw: string): ParsedFlightImport | null {
     return null;
   }
 
-  let departureDate: string | undefined;
-  if (Number.isFinite(julianDay) && julianDay >= 1 && julianDay <= 366) {
-    const now = new Date();
-    const d = new Date(Date.UTC(now.getUTCFullYear(), 0, julianDay));
-    departureDate = d.toISOString().slice(0, 10);
-  }
+  const departureDate = resolveYearlessJulianDay(julianDay, referenceDate);
 
   const seatCode = /^\d{1,2}[A-K]$/.test(seatRaw) ? seatRaw : undefined;
   const flightNumber = carrier && flightNumRaw ? `${carrier} ${flightNumRaw}` : undefined;
@@ -422,7 +433,7 @@ export async function lookupLiveFlightCallsign(rawQuery: string): Promise<{
       country: a.country_iso_name || '',
       lat: a.latitude,
       lon: a.longitude,
-      timezone: 'UTC',
+      timezone: resolveAirportTimezone(a.latitude, a.longitude),
     };
   };
 

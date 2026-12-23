@@ -147,7 +147,7 @@ export function buildFlightTrackCoords(flight: FlightRecord): Array<[number, num
   const destPt: [number, number] = [flight.destination.lon, flight.destination.lat];
   let rawPts: Array<[number, number]>;
 
-  if (flight.waypoints && flight.waypoints.length >= 2) {
+  if (flight.waypoints && flight.waypoints.length > 2) {
     rawPts = flight.waypoints.map((w) => [w.lon, w.lat]);
   } else {
     const routeDistNm = angularDistRad(originPt, destPt) * 3440.065;
@@ -261,11 +261,120 @@ export function getPlanePosition(
   const floorIdx = Math.max(0, Math.min(coords.length - 2, Math.floor(exactIdx)));
   const pos = sampleSplineAt(coords, exactIdx);
   const lookAheadIdx = Math.min(coords.length - 1, exactIdx + 2.5);
-  const nextPos =
-    lookAheadIdx > exactIdx + 0.05
-      ? sampleSplineAt(coords, lookAheadIdx)
-      : sampleSplineAt(coords, Math.max(0, exactIdx - 1.5));
+  let nextPos: [number, number];
+  if (lookAheadIdx > exactIdx + 0.05) {
+    nextPos = sampleSplineAt(coords, lookAheadIdx);
+  } else {
+    // At/near 100%, extend forward along the final approach heading instead of looking backwards
+    const prevPos = sampleSplineAt(coords, Math.max(0, exactIdx - 1.5));
+    const finalHeading = computeBearingDeg(prevPos, pos);
+    const stepNm = Math.max(0.5, angularDistRad(prevPos, pos) * 3440.065);
+    nextPos = destinationPointNm(pos, finalHeading, stepNm);
+  }
   return { pos, nextPos, floorIdx };
+}
+
+export interface PassSideResult {
+  side: 'LEFT' | 'RIGHT' | 'BOTH';
+  progressPct: number;
+  distMiles: number;
+  distNm: number;
+  inCone: boolean;
+}
+
+/**
+ * Decides whether a sight is LEFT, RIGHT, or BOTH over the entire pass near the sight
+ * (rather than at a single tangent point), so local runway turns near arrival/departure
+ * cannot flip the dominant window side.
+ */
+export function classifySideOverPass(
+  coords: Array<[number, number]>,
+  targetLat: number,
+  targetLon: number
+): PassSideResult {
+  if (coords.length < 2) {
+    return { side: 'BOTH', progressPct: 50, distMiles: 0, distNm: 0, inCone: true };
+  }
+
+  const targetPt: [number, number] = [targetLon, targetLat];
+  let bestIdx = 0;
+  let bestDistNm = Infinity;
+  const distsNm: number[] = new Array(coords.length);
+
+  for (let i = 0; i < coords.length; i++) {
+    const dNm = angularDistRad(coords[i], targetPt) * 3440.065;
+    distsNm[i] = dNm;
+    if (dNm < bestDistNm) {
+      bestDistNm = dNm;
+      bestIdx = i;
+    }
+  }
+
+  const bestPctRaw = (bestIdx / (coords.length - 1)) * 100;
+  let refinedPct = bestPctRaw;
+  let refinedDistNm = bestDistNm;
+  const loPct = Math.max(0, bestPctRaw - 1.5);
+  const hiPct = Math.min(100, bestPctRaw + 1.5);
+  for (let p = loPct; p <= hiPct; p += 0.15) {
+    const { pos } = getPlanePosition(coords, p);
+    const dNm = angularDistRad(pos, targetPt) * 3440.065;
+    if (dNm < refinedDistNm) {
+      refinedDistNm = dNm;
+      refinedPct = p;
+    }
+  }
+
+  const distMiles = refinedDistNm * 1.15078;
+  const passRadiusNm = Math.max(refinedDistNm * 1.85, refinedDistNm + 28);
+  let leftScore = 0;
+  let rightScore = 0;
+  let maxSinRel = 0;
+
+  for (let i = 0; i < coords.length; i++) {
+    const dNm = distsNm[i];
+    if (dNm > passRadiusNm) continue;
+
+    const pct = (i / (coords.length - 1)) * 100;
+    const { pos, nextPos } = getPlanePosition(coords, pct);
+    const heading = computeBearingDeg(pos, nextPos);
+    const bearingToPoi = computeBearingDeg(pos, targetPt);
+    const rel = shortestAngleDiff(heading, bearingToPoi); // + = RIGHT, - = LEFT
+    const sinRel = Math.sin(rel * DEG);
+    const absSin = Math.abs(sinRel);
+    if (absSin > maxSinRel) maxSinRel = absSin;
+
+    const proxWeight = 1 / (dNm + 6);
+    const lateralWeight = absSin * proxWeight;
+    if (sinRel > 0) rightScore += lateralWeight;
+    else if (sinRel < 0) leftScore += lateralWeight;
+  }
+
+  const { pos: abeamPos, nextPos: abeamNext } = getPlanePosition(coords, refinedPct);
+  const abeamRel = Math.abs(
+    shortestAngleDiff(computeBearingDeg(abeamPos, abeamNext), computeBearingDeg(abeamPos, targetPt))
+  );
+  const inCone =
+    (abeamRel >= 14 && abeamRel <= 166) ||
+    refinedDistNm <= 3.5 ||
+    maxSinRel >= Math.sin(14 * DEG);
+
+  const totalSideScore = leftScore + rightScore;
+  const dominance = totalSideScore > 0 ? Math.abs(rightScore - leftScore) / totalSideScore : 0;
+
+  let side: 'LEFT' | 'RIGHT' | 'BOTH';
+  if (distMiles <= 3.0 || (distMiles <= 6.0 && dominance < 0.15) || totalSideScore < 1e-6) {
+    side = 'BOTH';
+  } else {
+    side = rightScore > leftScore ? 'RIGHT' : 'LEFT';
+  }
+
+  return {
+    side,
+    progressPct: Number(refinedPct.toFixed(1)),
+    distMiles,
+    distNm: refinedDistNm,
+    inCone,
+  };
 }
 
 export function computeBearingDeg(from: [number, number], to: [number, number]): number {

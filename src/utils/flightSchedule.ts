@@ -1,32 +1,11 @@
 import type { FlightRecord } from '../types/flight';
-
-function parseIsoWithAirportFallback(raw: string | undefined, airportLon: number): number | null {
-  const val = (raw || '').trim();
-  if (!val) return null;
-
-  const hasExplicitOffset = /([Zz]|[+-]\d{2}:\d{2})$/.test(val);
-  if (hasExplicitOffset) {
-    const ms = Date.parse(val);
-    return Number.isFinite(ms) ? ms : null;
-  }
-
-  // Date-only YYYY-MM-DD -> treat as local noon
-  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
-    const parsedUtc = Date.parse(`${val}T12:00:00Z`);
-    if (!Number.isFinite(parsedUtc)) return null;
-    return parsedUtc - (airportLon / 15) * 3_600_000;
-  }
-
-  const parsedUtc = Date.parse(`${val}Z`);
-  if (!Number.isFinite(parsedUtc)) return null;
-  return parsedUtc - (airportLon / 15) * 3_600_000;
-}
+import { parseFlightIsoTimestamp } from './flightTime';
 
 export function getFlightDepartureMs(flight: FlightRecord): number | null {
   if (flight.isRoutePreview && flight.dateLabel === 'Explore Route') {
     return null;
   }
-  return parseIsoWithAirportFallback(flight.departureTimeISO, flight.origin.lon);
+  return parseFlightIsoTimestamp(flight.departureTimeISO, flight.origin);
 }
 
 export function getFlightEndMs(flight: FlightRecord): number | null {
@@ -36,15 +15,15 @@ export function getFlightEndMs(flight: FlightRecord): number | null {
 
   // For date-only route searches, consider the whole calendar day active
   if (flight.isRoutePreview && /^\d{4}-\d{2}-\d{2}$/.test(flight.dateLabel || '')) {
-    const endOfDay = parseIsoWithAirportFallback(
+    const endOfDay = parseFlightIsoTimestamp(
       `${flight.dateLabel}T23:59:59`,
-      flight.destination.lon
+      flight.destination
     );
     return endOfDay;
   }
 
   const depMs = getFlightDepartureMs(flight);
-  const arrMs = parseIsoWithAirportFallback(flight.arrivalTimeISO, flight.destination.lon);
+  const arrMs = parseFlightIsoTimestamp(flight.arrivalTimeISO, flight.destination);
   const durMs = Math.max(15, flight.durationMinutes || 60) * 60_000;
 
   if (arrMs !== null && (depMs === null || arrMs > depMs)) {
@@ -54,6 +33,23 @@ export function getFlightEndMs(flight: FlightRecord): number | null {
     return depMs + durMs;
   }
   return null;
+}
+
+/**
+ * Computes scheduled flight progress (0..100) from departure and arrival timestamps.
+ * Returns 0 if the flight is not yet departed or has no resolvable schedule.
+ */
+export function getScheduledFlightProgressPct(
+  flight: FlightRecord,
+  nowMs = Date.now()
+): number {
+  const depMs = getFlightDepartureMs(flight);
+  const endMs = getFlightEndMs(flight);
+  if (depMs === null || endMs === null || endMs <= depMs) {
+    return 0;
+  }
+  const rawPct = ((nowMs - depMs) / (endMs - depMs)) * 100;
+  return Number(Math.max(0, Math.min(100, rawPct)).toFixed(1));
 }
 
 export function hasFlightDatePassed(flight: FlightRecord, nowMs = Date.now()): boolean {

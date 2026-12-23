@@ -1,6 +1,7 @@
 import type { AirportInfo } from '../types/flight';
+import { resolveAirportTimezone } from '../utils/flightTime';
 
-export const AIRPORTS: AirportInfo[] = [
+const CORE_AIRPORTS: AirportInfo[] = [
   { iata: 'JFK', icao: 'KJFK', name: 'John F. Kennedy International Airport', city: 'New York', country: 'US', lat: 40.6413, lon: -73.7781, terminal: '4', gate: 'B20', timezone: 'America/New_York' },
   { iata: 'LGA', icao: 'KLGA', name: 'LaGuardia Airport', city: 'New York', country: 'US', lat: 40.7769, lon: -73.874, terminal: 'B', gate: '14', timezone: 'America/New_York' },
   { iata: 'SEA', icao: 'KSEA', name: 'Seattle-Tacoma International Airport', city: 'Seattle', country: 'US', lat: 47.4502, lon: -122.3088, terminal: 'Main', gate: 'B3', baggageClaim: '4', timezone: 'America/Los_Angeles' },
@@ -54,6 +55,11 @@ export const AIRPORTS: AirportInfo[] = [
   { iata: 'NP', icao: 'SNTA', name: "Santa's North Pole Base", city: 'North Pole', country: 'CA', lat: 82.5018, lon: -62.3481, terminal: 'Sleighpad 1', timezone: 'UTC' },
   { iata: 'WIN', icao: 'KWIN', name: 'McCallister Rooftop Landing Pad', city: 'Winnetka', country: 'US', lat: 42.1081, lon: -87.7359, terminal: 'Lincoln Ave', timezone: 'America/Chicago' },
 ];
+
+export const AIRPORTS: AirportInfo[] = CORE_AIRPORTS.map((airport) => ({
+  ...airport,
+  timezone: resolveAirportTimezone(airport.lat, airport.lon, airport.timezone),
+}));
 
 const AIRPORT_NEARBY_HIGHLIGHTS: Record<string, string> = {
   KOA: 'Within 30 minutes: Kekaha Kai black-sand coves, Kaloko-Honokōhau reefs, Kailua-Kona waterfront, and Kona coffee farms.',
@@ -187,7 +193,7 @@ export function hydrateGlobalAirports(
       country: r.country || '',
       lat: r.lat,
       lon: r.lon,
-      timezone: r.timezone || 'UTC',
+      timezone: resolveAirportTimezone(r.lat, r.lon, r.timezone),
     });
   }
   extendedAirports = next;

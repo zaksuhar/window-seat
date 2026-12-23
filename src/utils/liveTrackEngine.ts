@@ -10,6 +10,11 @@
 
 import type { FlightRecord } from '../types/flight';
 import { buildFlightTrackCoords, computeBearingDeg } from './flightTrack';
+import {
+  getFlightDepartureMs,
+  getFlightEndMs,
+  getScheduledFlightProgressPct,
+} from './flightSchedule';
 
 export type LiveTrackingPhase =
   | 'SCHEDULED'
@@ -506,8 +511,8 @@ export function validateAdsbFixForFlight(
     return { valid: false, reason: `Out of corridor (${Math.round(crossTrackNm)} nm)` };
   }
   // Date-window sanity guard: reject if scheduled departure is > 24h in the future or > 36h past
-  const depMs = Date.parse(flight.departureTimeISO || '');
-  if (Number.isFinite(depMs)) {
+  const depMs = getFlightDepartureMs(flight);
+  if (depMs !== null) {
     const hoursFromDep = (Date.now() - depMs) / 3_600_000;
     if (hoursFromDep < -24 || hoursFromDep > Math.max(36, flight.durationMinutes / 60 + 24)) {
       return { valid: false, reason: 'Outside flight date window' };
@@ -599,23 +604,14 @@ export function createInitialLiveTrackState(
   const persisted = loadPersistedLiveTrack(flight.id);
   if (persisted) return persisted;
 
-  const isScheduledPast = (() => {
-    const depMs = Date.parse(flight.departureTimeISO || '');
-    const arrMs = Date.parse(flight.arrivalTimeISO || '');
-    const now = Date.now();
-    return Number.isFinite(depMs) && Number.isFinite(arrMs) && now >= depMs && now <= arrMs;
-  })();
+  const now = Date.now();
+  const depMs = getFlightDepartureMs(flight);
+  const arrMs = getFlightEndMs(flight);
+  const isScheduledPast =
+    depMs !== null && arrMs !== null && arrMs > depMs && now >= depMs && now <= arrMs;
 
   const estProgress = isScheduledPast
-    ? Math.max(
-        2,
-        Math.min(
-          98,
-          ((Date.now() - Date.parse(flight.departureTimeISO)) /
-            Math.max(60_000, Date.parse(flight.arrivalTimeISO) - Date.parse(flight.departureTimeISO))) *
-            100
-        )
-      )
+    ? Math.max(2, Math.min(98, getScheduledFlightProgressPct(flight, now)))
     : 0;
 
   return {

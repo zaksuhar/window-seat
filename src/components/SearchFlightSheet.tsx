@@ -33,6 +33,7 @@ import {
 } from '../data/airports';
 import { DarkDatePicker } from './DarkDatePicker';
 import { FEELING_LUCKY_ROUTES, REAL_POPULAR_SCENIC_ROUTES } from '../data/realPopularRoutes';
+import { formatLocalDateISO } from '../utils/flightTime';
 import { loadGlobalAirports } from '../utils/geoDataLoader';
 import { buildRouteGuideFlight } from '../utils/routePlanner';
 import {
@@ -126,7 +127,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [flightNumber, setFlightNumber] = useState('');
   const [seatCode, setSeatCode] = useState('');
   const [departureDate, setDepartureDate] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
+    formatLocalDateISO()
   );
   const [departureTime, setDepartureTime] = useState('12:30');
   const universalInputRef = useRef<HTMLInputElement | null>(null);
@@ -1343,7 +1344,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
               ].map((preset) => {
                 const d = new Date();
                 d.setDate(d.getDate() + preset.offsetDays);
-                const iso = d.toISOString().slice(0, 10);
+                const iso = formatLocalDateISO(d);
                 const active = departureDate === iso;
                 return (
                   <button
@@ -1471,7 +1472,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             const destApt = findAirport(destinationQuery);
             const fromCode = origApt?.iata || 'ORD';
             const toCode = destApt?.iata || 'LGA';
-            const dateStr = departureDate || new Date().toISOString().slice(0, 10);
+            const dateStr = departureDate || formatLocalDateISO();
             const googleFlightsHref =
               origApt && destApt
                 ? `https://www.google.com/travel/flights?q=${encodeURIComponent(

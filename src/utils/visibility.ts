@@ -10,6 +10,7 @@ import {
   computeBearingDeg,
   getPlanePosition,
 } from './flightTrack';
+import { parseFlightIsoTimestamp } from './flightTime';
 
 export interface WeatherSnapshot {
   cloudCoverPct: number;
@@ -258,66 +259,11 @@ export function computeRouteSunGlare(
 }
 
 /**
- * Resolves a local wall-clock ISO string (without offset) in an IANA timezone to exact UTC ms
- * using Intl.DateTimeFormat (handles DST accurately worldwide!). Falls back to longitude offset if needed.
- */
-function parseLocalIsoInTimezone(rawIso: string, timeZone: string | undefined, fallbackLon: number): number {
-  const m = rawIso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
-  if (m && timeZone && timeZone !== 'UTC') {
-    const [, yStr, moStr, dStr, hStr, miStr, sStr] = m;
-    const guessUtc = Date.UTC(
-      Number(yStr),
-      Number(moStr) - 1,
-      Number(dStr),
-      Number(hStr),
-      Number(miStr),
-      Number(sStr || '0')
-    );
-    try {
-      const fmt = new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      });
-      const parts = fmt.formatToParts(new Date(guessUtc));
-      const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
-      const tzH = get('hour') === 24 ? 0 : get('hour');
-      const tzAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), tzH, get('minute'), get('second'));
-      const offsetMs = tzAsUtc - guessUtc;
-      const resolved = guessUtc - offsetMs;
-      if (Number.isFinite(resolved)) return resolved;
-    } catch {
-      // Fallback to longitude estimate below
-    }
-  }
-  const parsedUtc = Date.parse(rawIso ? `${rawIso}Z` : '');
-  const lonOffsetMs = (fallbackLon / 15) * 3_600_000;
-  return Number.isFinite(parsedUtc) ? parsedUtc - lonOffsetMs : Date.now();
-}
-
-/**
  * Estimates the UTC millisecond timestamp at a given progress percentage along the flight.
  */
 export function getCrossingTimestampMs(flight: FlightRecord, progressPct: number): number {
-  const raw = flight.departureTimeISO || '';
-  const hasExplicitOffset = /([Zz]|[+-]\d{2}:\d{2})$/.test(raw);
-  let baseMs: number;
-
-  if (hasExplicitOffset) {
-    baseMs = Date.parse(raw);
-  } else {
-    baseMs = parseLocalIsoInTimezone(raw, flight.origin.timezone, flight.origin.lon);
-  }
-
-  if (!Number.isFinite(baseMs)) {
-    baseMs = Date.now();
-  }
-
+  const parsed = parseFlightIsoTimestamp(flight.departureTimeISO, flight.origin);
+  const baseMs = parsed !== null ? parsed : Date.now();
   const clamped = Math.max(0, Math.min(100, progressPct));
   return baseMs + (clamped / 100) * Math.max(1, flight.durationMinutes) * 60_000;
 }
@@ -491,8 +437,8 @@ function parseOpenMeteoSnapshot(
     let bestIdx = -1;
     let bestDiff = Infinity;
     for (let i = 0; i < item.hourly.time.length; i++) {
-      const tMs = Date.parse(`${item.hourly.time[i]}Z`);
-      if (!Number.isFinite(tMs)) continue;
+      const tMs = parseFlightIsoTimestamp(`${item.hourly.time[i]}Z`);
+      if (tMs === null) continue;
       const diff = Math.abs(tMs - targetUtcMs);
       if (diff < bestDiff) {
         bestDiff = diff;

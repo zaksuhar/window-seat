@@ -1,7 +1,19 @@
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
 import { PRESET_FLIGHTS } from '../data/presetFlights';
 import { AIRPORTS, findAirport } from '../data/airports';
-import { computeBearingDeg, slerpGreatCirclePoint } from './flightTrack';
+import { estimateFlightAltitude } from './altitude';
+import {
+  buildFlightTrackCoords,
+  classifySideOverPass,
+  slerpGreatCirclePoint,
+} from './flightTrack';
+import {
+  formatIsoInTimezone,
+  formatLocalDateISO,
+  formatLocalTimeEstimate,
+  parseFlightIsoTimestamp,
+  resolveAirportTimezone,
+} from './flightTime';
 
 export function haversineMiles(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 3958.8;
@@ -774,53 +786,20 @@ function pointToGreatCircleSide(
   dLat: number,
   dLon: number,
   pLat: number,
-  pLon: number
+  pLon: number,
+  trackCoords?: Array<[number, number]>
 ): { side: 'LEFT' | 'RIGHT' | 'BOTH'; progressPct: number; distMiles: number } {
-  const origin: [number, number] = [oLon, oLat];
-  const dest: [number, number] = [dLon, dLat];
-  const steps = 60;
-  let bestT = 0.5;
-  let bestDist = Infinity;
-  let bestPt: [number, number] = slerpGreatCirclePoint(origin, dest, 0.5);
-
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const pt = slerpGreatCirclePoint(origin, dest, t);
-    const dist = haversineMiles(pt[1], pt[0], pLat, pLon);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestT = t;
-      bestPt = pt;
-    }
-  }
-  const loT = Math.max(0, bestT - 0.02);
-  const hiT = Math.min(1, bestT + 0.02);
-  for (let t = loT; t <= hiT; t += 0.0015) {
-    const pt = slerpGreatCirclePoint(origin, dest, t);
-    const dist = haversineMiles(pt[1], pt[0], pLat, pLon);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestT = t;
-      bestPt = pt;
-    }
-  }
-
-  const nextPt = slerpGreatCirclePoint(origin, dest, Math.min(1, bestT + 0.015));
-  const prevPt = slerpGreatCirclePoint(origin, dest, Math.max(0, bestT - 0.015));
-  const heading = bestT < 0.985 ? computeBearingDeg(bestPt, nextPt) : computeBearingDeg(prevPt, bestPt);
-  const bearingToPoi = computeBearingDeg(bestPt, [pLon, pLat]);
-  const rel = ((bearingToPoi - heading + 540) % 360) - 180; // + = right, - = left
-  const side: 'LEFT' | 'RIGHT' | 'BOTH' =
-    bestDist <= 3.5 || Math.abs(rel) < 12 || Math.abs(rel) > 168
-      ? 'BOTH'
-      : rel > 0
-      ? 'RIGHT'
-      : 'LEFT';
-
+  const coords =
+    trackCoords && trackCoords.length >= 2
+      ? trackCoords
+      : Array.from({ length: 161 }, (_, i) =>
+          slerpGreatCirclePoint([oLon, oLat], [dLon, dLat], i / 160)
+        );
+  const res = classifySideOverPass(coords, pLat, pLon);
   return {
-    side,
-    progressPct: Number((bestT * 100).toFixed(1)),
-    distMiles: Math.max(2, Math.round(bestDist)),
+    side: res.side,
+    progressPct: res.progressPct,
+    distMiles: Math.max(2, Math.round(res.distMiles)),
   };
 }
 
@@ -1084,7 +1063,11 @@ export function computeMaxVisibleDistanceMiles(
   altitudeFt: number
 ): number {
   const alt = Math.max(3000, altitudeFt);
-  if (category === 'Volcano' || category === 'Mountain' || category === 'Glacier' || category === 'Canyon') {
+  if (category === 'Mountain' || category === 'Volcano') {
+    // High-prominence peaks stay visible from at least 45 miles (up to ~62 mi at cruise)
+    return Math.min(62, Math.max(45, alt / 560));
+  }
+  if (category === 'Glacier' || category === 'Canyon') {
     // High-prominence macro relief: ~22 mi on scenic climb up to ~58 mi at high cruise
     return Math.min(58, Math.max(22, alt / 560));
   }
@@ -1096,11 +1079,16 @@ export function computeMaxVisibleDistanceMiles(
   return Math.min(38, Math.max(14, alt / 820));
 }
 
-function estimateCorridorAltitudeFt(cruiseAltFt: number, progressPct: number): number {
-  const p = Math.max(0, Math.min(100, progressPct));
-  if (p < 18) return Math.round(2500 + (p / 18) * (cruiseAltFt - 2500));
-  if (p > 82) return Math.round(2500 + ((100 - p) / 18) * (cruiseAltFt - 2500));
-  return cruiseAltFt;
+function estimateCorridorAltitudeFt(
+  cruiseAltFt: number,
+  progressPct: number,
+  durationMinutes: number,
+  distanceMiles: number
+): number {
+  return estimateFlightAltitude(
+    { cruiseAltitudeFt: cruiseAltFt, durationMinutes, distanceMiles },
+    progressPct
+  ).altitudeFt;
 }
 
 export function buildRouteGuideFlight(params: {
@@ -1158,14 +1146,23 @@ export function buildRouteGuideFlight(params: {
   const climbSpec = describeDepartureView(o, d, bearing);
   const arrivalSpec = describeArrivalView(o, d, bearing);
 
+  const trackCoords = buildFlightTrackCoords({
+    origin: o,
+    destination: d,
+    waypoints: [
+      { lat: o.lat, lon: o.lon, label: o.iata },
+      { lat: d.lat, lon: d.lon, label: d.iata },
+    ],
+  } as FlightRecord);
+
   // Find up to 9 real-world landmarks strictly within altitude- & scale-aware aerial line-of-sight.
   // Allow dense iconic hubs (like NYC or Sydney) to surface 2-3 individual sights (e.g. Statue of Liberty + Manhattan Skyline)
   // rather than collapsing everything into one bundled label!
   const climbBaseName = climbSpec.name.toLowerCase();
   const arrivalBaseName = arrivalSpec.name.toLowerCase();
   const corridorCandidates = KNOWN_LANDMARKS.map((lm) => {
-    const geom = pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, lm.lat, lm.lon);
-    const altAtAbeam = estimateCorridorAltitudeFt(cruiseAlt, geom.progressPct);
+    const geom = pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, lm.lat, lm.lon, trackCoords);
+    const altAtAbeam = estimateCorridorAltitudeFt(cruiseAlt, geom.progressPct, mins, miles);
     const maxVisibleMiles = computeMaxVisibleDistanceMiles(lm.category, altAtAbeam);
     return { lm, ...geom, maxVisibleMiles };
   })
@@ -1252,10 +1249,10 @@ export function buildRouteGuideFlight(params: {
   const arrLon = destHub ? destHub.lon : fallbackArrLon;
 
   const climbProj = originHub
-    ? pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, climbLat, climbLon)
+    ? pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, climbLat, climbLon, trackCoords)
     : null;
   const arrProj = destHub
-    ? pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, arrLat, arrLon)
+    ? pointToGreatCircleSide(o.lat, o.lon, d.lat, d.lon, arrLat, arrLon, trackCoords)
     : null;
 
   const climbPct = climbProj
@@ -1496,9 +1493,18 @@ export function buildRouteGuideFlight(params: {
     { lat: d.lat, lon: d.lon, label: d.iata },
   ];
 
-  const dateToUse = params.departureDate?.trim() || new Date().toISOString().slice(0, 10);
+  const dateToUse = params.departureDate?.trim() || formatLocalDateISO();
   const timeToUse = params.departureTime?.trim() || '10:30';
   const durationLabel = `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  const originTz = resolveAirportTimezone(o.lat, o.lon, o.timezone);
+  const destTz = resolveAirportTimezone(d.lat, d.lon, d.timezone);
+  const depMs =
+    parseFlightIsoTimestamp(`${dateToUse}T${timeToUse}:00`, { ...o, timezone: originTz }) ??
+    Date.now();
+  const arrMs = depMs + mins * 60_000;
+  const departureTimeISO = formatIsoInTimezone(depMs, originTz);
+  const arrivalTimeISO = formatIsoInTimezone(arrMs, destTz);
+  const arrivalLocalLabel = formatLocalTimeEstimate(arrMs, destTz, dateToUse);
 
   const airlineCode = hasRealNo ? trimmedFlightNo.slice(0, 2).toUpperCase() : 'WS';
   const AIRLINE_INFO: Record<string, { name: string; color: string }> = {
@@ -1553,14 +1559,14 @@ export function buildRouteGuideFlight(params: {
     isRoutePreview: !hasRealNo,
     origin: o,
     destination: d,
-    departureTimeISO: `${dateToUse}T${timeToUse}:00`,
-    arrivalTimeISO: `${dateToUse}T${timeToUse}:00`,
+    departureTimeISO,
+    arrivalTimeISO,
     departureLocalLabel: params.departureTime
       ? timeToUse
       : params.departureDate
       ? 'Anytime'
       : 'Today',
-    arrivalLocalLabel: durationLabel,
+    arrivalLocalLabel,
     dateLabel: params.departureDate ? params.departureDate : 'Explore Route',
     daysUntil: 1,
     durationMinutes: mins,

@@ -1,3 +1,5 @@
+import { formatLocalDateISO } from './flightTime';
+
 export interface ExtractedGmailFlight {
   id: string;
   flightNumber: string;
@@ -118,8 +120,8 @@ function extractFlightsFromEmailsLocally(
     const fallbackDate = (() => {
       const parsed = Date.parse(email.date);
       return Number.isFinite(parsed)
-        ? new Date(parsed).toISOString().slice(0, 10)
-        : new Date().toISOString().slice(0, 10);
+        ? formatLocalDateISO(new Date(parsed))
+        : formatLocalDateISO();
     })();
 
     const key = `${flightNumber}-${originQuery}-${destinationQuery}-${isoDateMatch?.[1] || fallbackDate}`;

@@ -1,7 +1,12 @@
 import type { FlightRecord, RouteOverview, ScenicPOI, WindowSide } from '../types/flight';
 import { SCENIC_WEIGHTS } from '../config/scenicWeights';
 import { estimateFlightAltitude } from './altitude';
-import { buildFlightTrackCoords, computeBearingDeg, getPlanePosition } from './flightTrack';
+import {
+  buildFlightTrackCoords,
+  classifySideOverPass,
+  computeBearingDeg,
+  getPlanePosition,
+} from './flightTrack';
 import {
   computeContinuousTerrainRelief,
   findTerrainOccludedPoiIds,
@@ -23,8 +28,28 @@ import { fetchAirportMetar, type AuroraForecast } from './liveTelemetry';
 import { BAD_AERIAL_IMAGE_RX, cleanAerialDisplayTitle } from './aerialCuration';
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php';
-const LIVE_CACHE_PREFIX = 'ws_live_intel_v6_';
+const LIVE_CACHE_PREFIX = 'ws_live_intel_v7_';
 const memoryIntelCache = new Map<string, ScenicPOI[]>();
+
+export const MIN_WIKI_PAGEVIEWS_14D = 300;
+
+export function sumWikiPageviews(pageviews?: Record<string, number | null>): number {
+  if (!pageviews) return 0;
+  let total = 0;
+  for (const views of Object.values(pageviews)) {
+    if (typeof views === 'number' && Number.isFinite(views) && views > 0) {
+      total += views;
+    }
+  }
+  return total;
+}
+
+export function meetsWikiPageviewThreshold(
+  pageviews?: Record<string, number | null>,
+  minViews = MIN_WIKI_PAGEVIEWS_14D
+): boolean {
+  return sumWikiPageviews(pageviews) >= minViews;
+}
 
 interface WikiGeoPage {
   pageid: number;
@@ -32,6 +57,7 @@ interface WikiGeoPage {
   coordinates?: Array<{ lat: number; lon: number }>;
   thumbnail?: { source: string; width?: number; height?: number };
   extract?: string;
+  pageviews?: Record<string, number | null>;
 }
 
 const BLOCKLIST_PATTERNS = [
@@ -238,32 +264,16 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
 
 function computeWindowSideForPoint(
   coords: Array<[number, number]>,
-  fallbackPct: number,
+  _fallbackPct: number,
   targetLat: number,
   targetLon: number
 ): { side: WindowSide; distMiles: number; abeamPct: number } {
-  // Snap to the exact closest point along the flight corridor (true abeam geometry)
-  let bestPct = fallbackPct;
-  let bestDist = Infinity;
-  const steps = 40;
-  for (let i = 0; i <= steps; i++) {
-    const testPct = (i / steps) * 100;
-    const { pos } = getPlanePosition(coords, testPct);
-    const d = haversineMiles(pos[1], pos[0], targetLat, targetLon);
-    if (d < bestDist) {
-      bestDist = d;
-      bestPct = testPct;
-    }
-  }
-  const { pos, nextPos } = getPlanePosition(coords, bestPct);
-  const heading = computeBearingDeg(pos, nextPos);
-  const bearingToPoi = computeBearingDeg(pos, [targetLon, targetLat]);
-  const rel = ((bearingToPoi - heading + 540) % 360) - 180; // -180..+180 (+ right, - left)
-
-  if (bestDist <= 2.5 || Math.abs(rel) < 12 || Math.abs(rel) > 168) {
-    return { side: 'BOTH', distMiles: bestDist, abeamPct: Math.round(bestPct) };
-  }
-  return { side: rel > 0 ? 'RIGHT' : 'LEFT', distMiles: bestDist, abeamPct: Math.round(bestPct) };
+  const res = classifySideOverPass(coords, targetLat, targetLon);
+  return {
+    side: res.side,
+    distMiles: res.distMiles,
+    abeamPct: Math.round(res.progressPct),
+  };
 }
 
 function cleanExtract(raw: string | undefined, fallbackTitle: string): string {
@@ -292,7 +302,7 @@ async function queryWikiGeoPoint(
     `${WIKI_API}?action=query&generator=geosearch` +
     `&ggscoord=${lat.toFixed(4)}|${lon.toFixed(4)}` +
     `&ggsradius=${Math.min(10000, Math.max(2000, Math.round(radiusMeters)))}` +
-    `&ggslimit=25&prop=coordinates|pageimages|extracts` +
+    `&ggslimit=25&prop=coordinates|pageimages|extracts|pageviews&pvipdays=14` +
     `&piprop=thumbnail&pithumbsize=500&exintro=1&explaintext=1&exsentences=2` +
     `&format=json&origin=*`;
 
@@ -371,6 +381,7 @@ export async function discoverLiveCorridorPois(
 
         const cls = classifyScenicArticle(title, page.extract ?? '');
         if (!cls) continue;
+        if (!meetsWikiPageviewThreshold(page.pageviews)) continue;
 
         // Require a real photographic thumbnail (reject SVGs, flags, maps, seals)
         const photoUrl = isValidAerialPhotoUrl(page.thumbnail?.source)

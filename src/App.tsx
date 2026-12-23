@@ -50,6 +50,8 @@ import {
 } from './utils/offlineStorage';
 import {
   computeDaysUntil,
+  getFlightDepartureMs,
+  getScheduledFlightProgressPct,
   partitionUpcomingAndPastFlights,
   sortUpcomingFlights,
 } from './utils/flightSchedule';
@@ -410,15 +412,19 @@ export default function App() {
         const flightWithin24h =
           loggedUpcoming.find((f) => f.status === 'In Flight') ??
           loggedUpcoming.find((f) => {
-            const depMs = new Date(f.departureTimeISO).getTime();
-            return Number.isFinite(depMs) && depMs >= nowMs - 6 * 3600_000 && depMs <= nowMs + 24 * 3600_000;
+            const depMs = getFlightDepartureMs(f);
+            return depMs !== null && depMs >= nowMs - 6 * 3600_000 && depMs <= nowMs + 24 * 3600_000;
           }) ??
           null;
 
         if (flightWithin24h) {
           setShowLandingPage(false);
           setActiveFlightId(flightWithin24h.id);
-          setFlightProgressPct(flightWithin24h.status === 'In Flight' ? 56 : 0);
+          setFlightProgressPct(
+            flightWithin24h.status === 'In Flight'
+              ? getScheduledFlightProgressPct(flightWithin24h, nowMs)
+              : 0
+          );
           setIsSimulating(false);
           setActiveTab('detail');
           setDockDetent('pill');
@@ -491,7 +497,9 @@ export default function App() {
           if (currId && upcoming.some((f) => f.id === currId)) return currId;
           const next = pickUpcomingFlight(upcoming);
           if (next) {
-            setFlightProgressPct(next.status === 'In Flight' ? 56 : 0);
+            setFlightProgressPct(
+              next.status === 'In Flight' ? getScheduledFlightProgressPct(next) : 0
+            );
           }
           return next?.id ?? null;
         });
@@ -1135,7 +1143,9 @@ export default function App() {
       autoTourTimerRef.current = null;
     }
     setFollowPlane(false);
-    setFlightProgressPct(flight.status === 'In Flight' ? 56 : 0);
+    setFlightProgressPct(
+      flight.status === 'In Flight' ? getScheduledFlightProgressPct(flight) : 0
+    );
     setActiveTab('detail');
     setDockDetent('half');
     triggeredPoisRef.current.clear();
