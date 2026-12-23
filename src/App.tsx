@@ -1968,12 +1968,12 @@ export default function App() {
                 transform: `translate3d(0, ${Math.max(0, 86 - activeMobileVh)}dvh, 0)`,
               }
         }
-        className={`order-2 lg:order-1 lg:w-[508px] xl:w-[540px] lg:h-[calc(100dvh-24px)] lg:m-3 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col z-30 shrink-0 overflow-hidden will-change-transform ${
+        className={`order-2 lg:order-1 lg:w-[508px] xl:w-[540px] lg:h-[calc(100dvh-24px)] lg:my-3 lg:ml-3 lg:mr-1.5 lg:rounded-[28px] lg:border lg:border-white/[0.12] lg:shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col z-30 shrink-0 overflow-hidden will-change-transform ${
           dragHeightVh === null ? 'ios-spring-dock' : ''
         } fixed lg:static ${
           isPillMode
             ? 'h-[68px] ios-glass-pill bottom-[calc(12px+env(safe-area-inset-bottom))] left-3 right-3 sm:max-w-[460px] sm:mx-auto rounded-full'
-            : 'h-[86dvh] max-h-[calc(100dvh-env(safe-area-inset-top)-14px)] ios-glass-sheet bottom-0 left-0 right-0 sm:max-w-[560px] sm:mx-auto lg:max-w-none lg:mx-0 rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t pb-[env(safe-area-inset-bottom)] lg:pb-0'
+            : 'h-[86dvh] max-h-[calc(100dvh-env(safe-area-inset-top)-14px)] ios-glass-sheet bottom-0 left-0 right-0 sm:max-w-[560px] sm:mx-auto lg:max-w-none rounded-t-[32px] lg:rounded-[28px] border-t border-white/15 lg:border-t pb-[env(safe-area-inset-bottom)] lg:pb-0'
         }`}
       >
         {/* Desktop Brand Header with Clickable Plane-Window Logo (Return to Homepage) + Primary Search CTA */}

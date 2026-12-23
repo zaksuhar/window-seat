@@ -1002,6 +1002,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   const terrainActiveRef = useRef<boolean>(false);
   const terrainExagRef = useRef<number>(0);
   const lastNightPctRef = useRef<number>(-99);
+  const userGeoCenterRef = useRef<[number, number] | null>(null);
   const flightsRef = useRef(flights);
   flightsRef.current = flights;
   const [mapReady, setMapReady] = useState(false);
@@ -1622,9 +1623,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           ahead: initialAhead,
           flown: initialFlown,
         }),
-        center: activeFlight ? initialCenter : [-115, 32],
-        zoom: activeFlight ? (followPlane ? 9.5 : 5.2) : isSideBySide ? 2.1 : 1.45,
-        pitch: modeRef.current === '3d' ? (activeFlight ? 44 : 14) : 0,
+        center: activeFlight ? initialCenter : (userGeoCenterRef.current ?? [-88, 36]),
+        zoom: activeFlight ? (followPlane ? 9.5 : 5.2) : isSideBySide ? 2.3 : 1.65,
+        pitch: modeRef.current === '3d' ? (activeFlight ? 44 : 12) : 0,
         bearing: 0,
         maxPitch: 78,
         minZoom: 1.5,
@@ -1656,6 +1657,44 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     let readyFired = false;
     let sourcesSynced = false;
+
+    // Silently check if user already enabled geolocation permission; if so, center default globe on their location
+    if (
+      !activeFlight &&
+      typeof navigator !== 'undefined' &&
+      'geolocation' in navigator &&
+      'permissions' in navigator &&
+      typeof navigator.permissions.query === 'function'
+    ) {
+      navigator.permissions
+        .query({ name: 'geolocation' as PermissionName })
+        .then((status) => {
+          if (status.state !== 'granted') return;
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const lon = pos.coords.longitude;
+              const lat = pos.coords.latitude;
+              if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
+              userGeoCenterRef.current = [lon, lat];
+              if (!activeFlightRef.current && mapRef.current) {
+                isProgrammaticMoveRef.current = true;
+                mapRef.current.easeTo({
+                  center: [lon, lat],
+                  zoom: isSideBySide ? 2.8 : 2.1,
+                  pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 12 : 0,
+                  bearing: 0,
+                  duration: 900,
+                  essential: true,
+                });
+              }
+            },
+            () => undefined,
+            { maximumAge: 300_000, timeout: 5000 }
+          );
+        })
+        .catch(() => undefined);
+    }
+
     const handleLoad = () => {
       if (!readyFired) {
         readyFired = true;
@@ -2627,18 +2666,20 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         handledFocusNonceRef.current === focusPlaneNonce
       ) {
         if (!activeFlight) {
-          const primaryFlight = flightsRef.current[0];
-          const midLon = primaryFlight
-            ? primaryFlight.origin.lon
-            : -92;
-          const midLat = primaryFlight
-            ? Math.max(-32, Math.min(36, (primaryFlight.origin.lat + primaryFlight.destination.lat) * 0.5))
-            : 32;
+          // Default globe view: user's location if geolocation is enabled, otherwise Canada, USA & Caribbean
+          const defaultCenter: [number, number] = userGeoCenterRef.current ?? [-88, 36];
+          const defaultZoom = userGeoCenterRef.current
+            ? isSideBySide
+              ? 2.8
+              : 2.1
+            : isSideBySide
+            ? 2.3
+            : 1.65;
           isProgrammaticMoveRef.current = true;
           map.easeTo({
-            center: [midLon, midLat],
-            zoom: isSideBySide ? 2.15 : 1.55,
-            pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 10 : 0,
+            center: defaultCenter,
+            zoom: defaultZoom,
+            pitch: modeRef.current === '3d' && !terrainUnavailableRef.current ? 12 : 0,
             bearing: 0,
             duration: 680,
             essential: true,

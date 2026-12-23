@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { findAirport } from '../data/airports';
 import { WindowSeatLogo } from './WindowSeatLogo';
+import { HeroMini3DPreview } from './HeroMini3DPreview';
 
 interface LandingPageProps {
   onExploreMap: () => void;
@@ -601,7 +602,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 />
                 <button
                   type="submit"
-                  className="h-10 px-4 rounded-xl bg-[#38BDF8] hover:bg-[#38BDF8]/90 active:scale-[0.98] text-black text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="h-10 px-4 rounded-full bg-[#38BDF8]/[0.12] hover:bg-[#38BDF8]/[0.22] active:scale-[0.98] border-[1.5px] border-[#38BDF8] text-[#38BDF8] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
                   <span>Check Side</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -683,8 +684,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   opacity="0.9"
                 />
                 <circle cx="24" cy="72" r="4" fill="#FFFFFF" />
-                <circle cx="102" cy="40" r="4.5" fill="#38BDF8" />
-                <circle cx="192" cy="36" r="5" fill="#FF9F0A" />
+                <circle cx="99.6" cy="43.9" r="4.5" fill="#38BDF8" />
+                <circle cx="190.3" cy="40.6" r="5" fill="#FF9F0A" />
                 <circle cx="276" cy="68" r="4" fill="#FFFFFF" />
               </svg>
 
@@ -878,6 +879,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Mini Horizontal Live 3D Map Preview (JFK -> YVR: Manhattan Looking Right -> Glacier National Park) */}
+        <HeroMini3DPreview onLaunchRoute={() => onSelectRoute('JFK', 'YVR')} />
       </section>
 
       {/* Featured Scenic Routes Grid (Norway · Matterhorn · Dolomites · Patagonia · Hawaiʻi · New Zealand) */}
