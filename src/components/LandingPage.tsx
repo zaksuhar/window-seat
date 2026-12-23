@@ -17,6 +17,7 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  TreePine,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -48,7 +49,7 @@ const AndroidLogo: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }
 
 interface LandingPageProps {
   onExploreMap: () => void;
-  onSelectRoute: (origin: string, dest: string) => void;
+  onSelectRoute: (origin: string, dest: string, focusLandmarkQuery?: string) => void;
   onOpenAgents: () => void;
   initialSection?: 'overview' | 'routes' | 'compare' | 'agents';
 }
@@ -1036,8 +1037,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
 
-        {/* Mini Horizontal Live 3D Map Preview (JFK -> YVR: Manhattan Looking Right -> Glacier National Park) */}
-        <HeroMini3DPreview onLaunchRoute={() => onSelectRoute('JFK', 'YVR')} />
+        {/* Mini Horizontal Live 3D Map Preview (JFK -> YVR: Drag to Orbit, Tap to Snap Directly to Landmark) */}
+        <HeroMini3DPreview
+          onLaunchLandmark={(landmarkId) => onSelectRoute('JFK', 'YVR', landmarkId)}
+        />
       </section>
 
       {/* Install Window Seat PWA + Flighty-Style Fast Import & Share Strip (Right Under Glacier 3D Module) */}
@@ -1430,7 +1433,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* Clean Footer */}
-      <footer className="py-10 px-4 sm:px-6 border-t border-white/[0.08] text-center">
+      <footer className="pt-10 pb-12 px-4 sm:px-6 border-t border-white/[0.08] text-center space-y-8">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-white/45">
           <div className="flex items-center gap-2">
             <WindowSeatLogo className="w-4 h-4" />
@@ -1447,6 +1450,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Download
             </button>
           </div>
+        </div>
+
+        {/* Explore More · Leave No Trace Outdoor Stewardship Sign-Off */}
+        <div className="max-w-md mx-auto pt-6 border-t border-white/[0.06] flex flex-col items-center gap-2">
+          <div className="w-9 h-9 rounded-full bg-[#34D399]/[0.08] border border-[#34D399]/30 flex items-center justify-center text-[#34D399]">
+            <TreePine className="w-4 h-4" strokeWidth={1.8} />
+          </div>
+          <div className="font-display text-[13.5px] font-bold text-white tracking-tight">
+            Explore More
+          </div>
+          <p className="text-[12px] text-[#9CA3AF] leading-relaxed">
+            We hope this inspires you to get outside,
+            <br />
+            and always remember to{' '}
+            <a
+              href="https://lnt.org/why/7-principles/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#34D399] hover:text-[#6EE7B7] font-semibold underline underline-offset-2 transition"
+            >
+              Leave No Trace
+            </a>
+            !
+          </p>
         </div>
       </footer>
 

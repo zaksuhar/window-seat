@@ -1854,13 +1854,27 @@ export default function App() {
         <LandingPage
           initialSection={landingSection}
           onExploreMap={handleEnterMap}
-          onSelectRoute={(origin, dest) => {
+          onSelectRoute={(origin, dest, focusLandmarkQuery) => {
             handleEnterMap();
             const sample = buildRouteGuideFlight({
               originQuery: origin,
               destinationQuery: dest,
             });
             handleAddFlight(sample);
+            if (focusLandmarkQuery) {
+              const q = focusLandmarkQuery.toLowerCase();
+              const matchedPoi = sample.pois.find((p) => p.name.toLowerCase().includes(q));
+              if (matchedPoi) {
+                manualPoiLockUntilRef.current = Date.now() + 12000;
+                setFollowPlane(false);
+                setWindowViewSide(null);
+                setFlightProgressPct(getLeadProgressForPoi(matchedPoi.progressPct));
+                setSelectedPoiId(matchedPoi.id);
+                if (!isWideScreen) {
+                  setDockDetent('pill');
+                }
+              }
+            }
           }}
           onOpenAgents={() => setShowAgentsModal(true)}
         />

@@ -3,12 +3,14 @@ import type * as GeoJSON from 'geojson';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { slerpGreatCirclePoint } from '../utils/flightTrack';
 
+export type HeroLandmarkId = 'manhattan' | 'glacier';
+
 interface HeroMini3DPreviewProps {
-  onLaunchRoute: () => void;
+  onLaunchLandmark: (landmarkId: HeroLandmarkId) => void;
 }
 
 interface LandmarkCardSpec {
-  id: 'manhattan' | 'glacier';
+  id: HeroLandmarkId;
   title: string;
   stopIndexLabel: string;
   etaLabel: string;
@@ -31,13 +33,13 @@ const LANDMARK_CARDS: LandmarkCardSpec[] = [
     etaLabel: '4m',
     altitudeLabel: '8,200 ft',
     side: 'RIGHT',
-    // Framed slightly south of Empire State Building looking NNE so the iconic spire & Midtown skyline rise cleanly in 3D
-    center: [-73.9857, 40.7455],
+    // Pulled back over Flatiron / Madison Square Park looking NNE at pitch 74° so the entire stepped Empire State Building spire & Midtown skyline silhouette dramatically against the horizon sky
+    center: [-73.9857, 40.7492],
     pin: [-73.9857, 40.7484],
-    zoom: 13.75,
-    pitch: 66,
-    bearing: 16,
-    orbitDelta: 18,
+    zoom: 13.4,
+    pitch: 74,
+    bearing: 18,
+    orbitDelta: 20,
     isUrbanBuildings: true,
   },
   {
@@ -47,13 +49,13 @@ const LANDMARK_CARDS: LandmarkCardSpec[] = [
     etaLabel: '3h 48m',
     altitudeLabel: '36,000 ft',
     side: 'LEFT',
-    // Centered on Logan Pass / Mount Gould / Grinnell Glacier alpine ridge so jagged 3D mountain peaks fill the frame
-    center: [-113.7195, 48.7595],
+    // Panoramic Continental Divide vista across Saint Mary Lake, Going-to-the-Sun Mountain, Reynolds & Clements peaks at pitch 74° with sky horizon glow behind the jagged ridges
+    center: [-113.665, 48.698],
     pin: [-113.7195, 48.7595],
-    zoom: 11.45,
-    pitch: 68,
-    bearing: 294,
-    orbitDelta: 18,
+    zoom: 10.25,
+    pitch: 74,
+    bearing: 312,
+    orbitDelta: 22,
     isUrbanBuildings: false,
   },
 ];
@@ -83,11 +85,27 @@ function buildRouteGeoJson(): GeoJSON.FeatureCollection {
 const DarkEarthLandmarkCard: React.FC<{
   spec: LandmarkCardSpec;
   inView: boolean;
-  onLaunchRoute: () => void;
-}> = ({ spec, inView, onLaunchRoute }) => {
+  onLaunchLandmark: (landmarkId: HeroLandmarkId) => void;
+}> = ({ spec, inView, onLaunchLandmark }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const pinElRef = useRef<HTMLDivElement | null>(null);
+  const [isDragging3D, setIsDragging3D] = useState(false);
+
+  const userInteractingRef = useRef(false);
+  const resumeAutoAtRef = useRef(0);
+  const dragStateRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    pointerType: string;
+    startX: number;
+    startY: number;
+    startTime: number;
+    startBearing: number;
+    startPitch: number;
+    orbiting: boolean;
+    movedPx: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!inView || !containerRef.current) return;
@@ -106,7 +124,7 @@ const DarkEarthLandmarkCard: React.FC<{
           container: containerRef.current,
           attributionControl: false,
           interactive: false,
-          maxPitch: 75,
+          maxPitch: 80,
           pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
           center: spec.center,
           zoom: spec.zoom,
@@ -117,9 +135,17 @@ const DarkEarthLandmarkCard: React.FC<{
             glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
             light: {
               anchor: 'viewport',
-              color: '#E8F2FF',
-              intensity: 0.65,
-              position: [1.4, 210, 42],
+              color: '#EBF4FF',
+              intensity: 0.72,
+              position: [1.5, 215, 40],
+            },
+            sky: {
+              'sky-color': '#03060E',
+              'horizon-color': spec.isUrbanBuildings ? '#15243A' : '#18304B',
+              'fog-color': '#0B1524',
+              'sky-horizon-blend': 0.45,
+              'horizon-fog-blend': 0.65,
+              'fog-ground-blend': 0.35,
             },
             sources: {
               'dark-basemap': {
@@ -147,7 +173,7 @@ const DarkEarthLandmarkCard: React.FC<{
               },
             },
             layers: [
-              { id: 'bg', type: 'background', paint: { 'background-color': '#080C13' } },
+              { id: 'bg', type: 'background', paint: { 'background-color': '#070B12' } },
               {
                 id: 'dark-base-layer',
                 type: 'raster',
@@ -199,10 +225,10 @@ const DarkEarthLandmarkCard: React.FC<{
                 },
                 paint: {
                   'hillshade-illumination-direction': 315,
-                  'hillshade-exaggeration': 0.88,
+                  'hillshade-exaggeration': 0.92,
                   'hillshade-shadow-color': '#02050B',
-                  'hillshade-highlight-color': '#6A94BD',
-                  'hillshade-accent-color': '#21384F',
+                  'hillshade-highlight-color': '#88B4E0',
+                  'hillshade-accent-color': '#274360',
                 },
               },
               {
@@ -210,7 +236,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 type: 'fill-extrusion',
                 source: 'openfreemap-vector',
                 'source-layer': 'building',
-                minzoom: 12.2,
+                minzoom: 12,
                 layout: {
                   visibility: spec.isUrbanBuildings ? 'visible' : 'none',
                 },
@@ -220,19 +246,19 @@ const DarkEarthLandmarkCard: React.FC<{
                     ['linear'],
                     ['coalesce', ['get', 'render_height'], 14],
                     0,
-                    '#171F2E',
+                    '#151D2B',
                     60,
-                    '#263449',
-                    160,
-                    '#3F5472',
-                    280,
-                    '#6482AD',
-                    380,
-                    '#8FB3E0',
+                    '#243348',
+                    150,
+                    '#3D5576',
+                    260,
+                    '#6487B5',
+                    350,
+                    '#A2C6F2',
                   ],
                   'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 14],
                   'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-                  'fill-extrusion-opacity': 0.96,
+                  'fill-extrusion-opacity': 0.97,
                   'fill-extrusion-vertical-gradient': true,
                 },
               },
@@ -282,7 +308,7 @@ const DarkEarthLandmarkCard: React.FC<{
           if (cancelled || !map) return;
           try {
             if (!spec.isUrbanBuildings) {
-              map.setTerrain({ source: 'terrain-dem', exaggeration: 2.55 });
+              map.setTerrain({ source: 'terrain-dem', exaggeration: 3.1 });
             }
           } catch {
             // ignore if terrain unsupported
@@ -290,8 +316,10 @@ const DarkEarthLandmarkCard: React.FC<{
           syncPinPosition();
           const glide = () => {
             if (cancelled || !mapRef.current) return;
+            if (userInteractingRef.current || performance.now() < resumeAutoAtRef.current) return;
+            const curBearing = mapRef.current.getBearing();
             mapRef.current.easeTo({
-              bearing: spec.bearing + (dir > 0 ? spec.orbitDelta : 0),
+              bearing: curBearing + dir * spec.orbitDelta,
               duration: 9000,
               easing: (t) => 0.5 - 0.5 * Math.cos(t * Math.PI),
               essential: true,
@@ -316,13 +344,113 @@ const DarkEarthLandmarkCard: React.FC<{
     };
   }, [inView, spec]);
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const map = mapRef.current;
+    if (!map) return;
+    userInteractingRef.current = true;
+    map.stop();
+    dragStateRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: performance.now(),
+      startBearing: map.getBearing(),
+      startPitch: map.getPitch(),
+      orbiting: false,
+      movedPx: 0,
+    };
+    if (e.pointerType === 'mouse') {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    const map = mapRef.current;
+    if (!st || !st.active || st.pointerId !== e.pointerId || !map) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    const dist = Math.hypot(dx, dy);
+    st.movedPx = Math.max(st.movedPx, dist);
+
+    // On touchscreens, let normal quick vertical swipes scroll the page unless user holds (>= 160ms) or drags horizontally
+    if (!st.orbiting) {
+      if (st.pointerType === 'touch') {
+        const heldMs = performance.now() - st.startTime;
+        if (dist > 6 && (heldMs >= 160 || Math.abs(dx) > Math.abs(dy) * 1.15)) {
+          st.orbiting = true;
+          setIsDragging3D(true);
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+        } else {
+          return;
+        }
+      } else if (dist > 5) {
+        st.orbiting = true;
+        setIsDragging3D(true);
+      } else {
+        return;
+      }
+    }
+
+    const nextBearing = st.startBearing - dx * 0.42;
+    const nextPitch = Math.max(36, Math.min(80, st.startPitch - dy * 0.22));
+    map.jumpTo({
+      bearing: nextBearing,
+      pitch: nextPitch,
+    });
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    const wasTap = !st.orbiting && st.movedPx < 8 && e.type === 'pointerup';
+    dragStateRef.current = null;
+    userInteractingRef.current = false;
+    setIsDragging3D(false);
+    resumeAutoAtRef.current = performance.now() + 3500;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    if (wasTap) {
+      onLaunchLandmark(spec.id);
+    }
+  };
+
   const pinBg = spec.side === 'LEFT' ? '#38BDF8' : '#FF9F0A';
 
   return (
-    <button
-      type="button"
-      onClick={onLaunchRoute}
-      className="group relative w-full h-[228px] sm:h-[256px] rounded-[24px] bg-[#080C13] border border-white/[0.1] hover:border-white/[0.24] overflow-hidden shadow-[0_20px_54px_rgba(0,0,0,0.85)] transition cursor-pointer text-left"
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${spec.title} — drag to orbit 3D view or click to snap to landmark on JFK to YVR`}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onLaunchLandmark(spec.id);
+        }
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUpOrCancel}
+      onPointerCancel={handlePointerUpOrCancel}
+      className={`group relative w-full h-[238px] sm:h-[268px] rounded-[24px] bg-[#070B12] border border-white/[0.1] hover:border-white/[0.24] overflow-hidden shadow-[0_20px_54px_rgba(0,0,0,0.85)] transition select-none touch-pan-y text-left ${
+        isDragging3D ? 'cursor-grabbing border-[#38BDF8]/45' : 'cursor-grab'
+      }`}
     >
       <div ref={containerRef} className="absolute inset-0 w-full h-full pointer-events-none" />
 
@@ -346,9 +474,9 @@ const DarkEarthLandmarkCard: React.FC<{
         />
       </div>
 
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-transparent to-black/30 z-10" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-transparent to-black/28 z-10" />
 
-      {/* Top Row: Stop Index (3/12 · 8/12) + Time + Altitude */}
+      {/* Top Row: Stop Index (3/12 · 8/12) + Time + Altitude + Subtle Drag/Tap Hint */}
       <div className="pointer-events-none absolute top-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/78 border border-white/[0.14] backdrop-blur-md text-[10.5px] font-semibold text-white/92 font-mono-tabular">
           <span
@@ -361,10 +489,14 @@ const DarkEarthLandmarkCard: React.FC<{
           <span className="text-white/35">·</span>
           <span>{spec.altitudeLabel}</span>
         </div>
+
+        <span className="px-2 py-0.5 rounded-full bg-black/68 border border-white/[0.1] backdrop-blur-md text-[9.5px] font-medium text-white/65 whitespace-nowrap">
+          {isDragging3D ? 'Orbiting 3D' : 'Hold to orbit · Tap to fly'}
+        </span>
       </div>
 
       {/* Bottom Row: Landmark Title + Side Badge */}
-      <div className="absolute bottom-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2">
+      <div className="pointer-events-none absolute bottom-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2">
         <span className="text-[14px] sm:text-[15px] font-bold text-white tracking-tight group-hover:text-[#38BDF8] transition">
           {spec.title}
         </span>
@@ -378,11 +510,11 @@ const DarkEarthLandmarkCard: React.FC<{
           {spec.side === 'LEFT' ? '← Left' : 'Right →'}
         </span>
       </div>
-    </button>
+    </div>
   );
 };
 
-export const HeroMini3DPreview: React.FC<HeroMini3DPreviewProps> = ({ onLaunchRoute }) => {
+export const HeroMini3DPreview: React.FC<HeroMini3DPreviewProps> = ({ onLaunchLandmark }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [inView, setInView] = useState(false);
 
@@ -412,7 +544,7 @@ export const HeroMini3DPreview: React.FC<HeroMini3DPreviewProps> = ({ onLaunchRo
           key={spec.id}
           spec={spec}
           inView={inView}
-          onLaunchRoute={onLaunchRoute}
+          onLaunchLandmark={onLaunchLandmark}
         />
       ))}
     </div>
