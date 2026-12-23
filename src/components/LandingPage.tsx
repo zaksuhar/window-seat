@@ -548,7 +548,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </h1>
 
           <p className="max-w-xl mx-auto text-[15px] sm:text-[17px] text-[#9CA3AF] leading-relaxed">
-            Pick the best side before you book and never miss a sight in flight.
+            Pick the best side so you never miss a sight in flight.
           </p>
 
           {/* Primary CTA -> Clean Line Break -> Instant From -> To Route Checker */}
@@ -815,9 +815,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             strokeDashoffset={(1 - peakDraw) * 320}
                           />
                           {peakDraw >= 0.94 && (
-                            <g className="ws-peak-pulse">
-                              <circle cx="256" cy="244" r="28" fill="#FDE047" opacity="0.35" />
-                              <circle cx="256" cy="244" r="14" fill="#FEF08A" opacity="0.92" />
+                            <g>
+                              <circle
+                                cx="256"
+                                cy="244"
+                                r="24"
+                                fill="none"
+                                stroke="#FDE047"
+                                strokeWidth="6"
+                                className="ws-peak-ring"
+                              />
+                              <g className="ws-peak-pop">
+                                <circle cx="256" cy="244" r="30" fill="#FACC15" opacity="0.38" />
+                                <circle cx="256" cy="244" r="16" fill="#FEF08A" opacity="0.98" />
+                                <circle cx="256" cy="244" r="7" fill="#FFFFFF" opacity="0.95" />
+                              </g>
                             </g>
                           )}
                         </g>

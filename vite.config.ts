@@ -21,9 +21,9 @@ export default defineConfig(() => {
           name: 'Window Seat',
           short_name: 'Window Seat',
           description:
-            'Scenic flight path guide with 3D terrain previews, Left vs. Right window seat briefings, offline maps, and in-flight landmark alerts.',
-          theme_color: '#090B0E',
-          background_color: '#090B0E',
+            'Pick the best side so you never miss a sight in flight. 3D terrain previews, Left vs. Right window seat briefings, offline maps, and in-flight landmark alerts.',
+          theme_color: '#000000',
+          background_color: '#000000',
           display: 'standalone',
           start_url: base,
           scope: base,
