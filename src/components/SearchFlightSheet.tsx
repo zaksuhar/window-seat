@@ -941,7 +941,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                   ))}
                 </div>
               )}
-            {/* 4-Across Fast Action Strip on Mobile & Desktop: Sync Gmail · Scan Ticket · Import CSV · Feeling Lucky */}
+            {/* Fast Action Strip: 2x2 Grid on Mobile, 4-Across on Tablet & Desktop */}
             <div className="mt-2.5 space-y-1.5">
               <input
                 ref={boardingPassInputRef}
@@ -957,45 +957,45 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 onChange={handleCsvOrIcsFile}
                 className="hidden"
               />
-              <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={handleScanGmail}
                   disabled={isConnectingGmail || scanningGmail}
-                  className="h-8 px-1 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[9.5px] min-[400px]:text-[10.5px] sm:text-[11px] tracking-[-0.02em] sm:tracking-normal font-semibold text-white/90 flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
+                  className="min-h-[38px] sm:min-h-[34px] px-2.5 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[12px] sm:text-[11px] font-semibold text-white/90 flex items-center justify-center gap-1.5 sm:gap-1 min-w-0 overflow-hidden transition whitespace-nowrap cursor-pointer"
                 >
                   {isConnectingGmail || scanningGmail ? (
-                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                    <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin shrink-0" />
                   ) : (
-                    <Mail className="w-3 h-3 text-white/75 shrink-0" />
+                    <Mail className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-white/75 shrink-0" />
                   )}
-                  <span>Sync Gmail</span>
+                  <span className="truncate">Sync Gmail</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => boardingPassInputRef.current?.click()}
                   disabled={scanningBoardingPass}
-                  className="h-8 px-1 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[9.5px] min-[400px]:text-[10.5px] sm:text-[11px] tracking-[-0.02em] sm:tracking-normal font-semibold text-white/90 flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
+                  className="min-h-[38px] sm:min-h-[34px] px-2.5 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[12px] sm:text-[11px] font-semibold text-white/90 flex items-center justify-center gap-1.5 sm:gap-1 min-w-0 overflow-hidden transition whitespace-nowrap cursor-pointer"
                 >
                   {scanningBoardingPass ? (
-                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                    <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin shrink-0" />
                   ) : (
-                    <Camera className="w-3 h-3 text-white/75 shrink-0" />
+                    <Camera className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-white/75 shrink-0" />
                   )}
-                  <span>Scan Ticket</span>
+                  <span className="truncate">Scan Ticket</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => fileImportInputRef.current?.click()}
                   disabled={importingFile}
-                  className="h-8 px-1 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[9.5px] min-[400px]:text-[10.5px] sm:text-[11px] tracking-[-0.02em] sm:tracking-normal font-semibold text-white/90 flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
+                  className="min-h-[38px] sm:min-h-[34px] px-2.5 sm:px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 disabled:opacity-60 text-[12px] sm:text-[11px] font-semibold text-white/90 flex items-center justify-center gap-1.5 sm:gap-1 min-w-0 overflow-hidden transition whitespace-nowrap cursor-pointer"
                 >
                   {importingFile ? (
-                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                    <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin shrink-0" />
                   ) : (
-                    <Upload className="w-3 h-3 text-white/75 shrink-0" />
+                    <Upload className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-white/75 shrink-0" />
                   )}
-                  <span>Import CSV</span>
+                  <span className="truncate">Import CSV</span>
                 </button>
                 <button
                   type="button"
@@ -1017,10 +1017,10 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     onAddFlight(luckyFlight);
                   }}
                   title="Jump to a high-scoring 8.8+ scenic route"
-                  className="h-8 px-1 sm:px-2 rounded-full bg-[#38BDF8]/12 hover:bg-[#38BDF8]/22 border border-[#38BDF8]/30 text-[9.5px] min-[400px]:text-[10.5px] sm:text-[11px] tracking-[-0.02em] sm:tracking-normal font-semibold text-[#7DD3FC] hover:text-white flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
+                  className="min-h-[38px] sm:min-h-[34px] px-2.5 sm:px-2 rounded-full bg-[#38BDF8]/12 hover:bg-[#38BDF8]/22 border border-[#38BDF8]/30 text-[12px] sm:text-[11px] font-semibold text-[#7DD3FC] hover:text-white flex items-center justify-center gap-1.5 sm:gap-1 min-w-0 overflow-hidden transition whitespace-nowrap cursor-pointer"
                 >
-                  <Dices className="w-3 h-3 shrink-0" />
-                  <span>Feeling Lucky</span>
+                  <Dices className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
+                  <span className="truncate">Feeling Lucky</span>
                 </button>
               </div>
               {gmailToken && (
@@ -1331,12 +1331,12 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
             )}
           </div>
 
-          {/* Flighty-Style Flight Date & Seat Row (Seat cleanly to the LEFT of our Dark Calendar Picker) */}
+          {/* Flighty-Style Flight Date & Seat Row (Single row on Mobile & Desktop) */}
           <div className="min-w-0 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-white/50">Flight Date &amp; Seat</span>
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-1 sm:gap-1.5 flex-nowrap min-w-0">
               {[
                 { label: 'Today', offsetDays: 0 },
                 { label: 'Tomorrow', offsetDays: 1 },
@@ -1350,7 +1350,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                     key={preset.label}
                     type="button"
                     onClick={() => setDepartureDate(iso)}
-                    className={`min-h-[40px] px-3 rounded-xl border text-[11.5px] font-semibold transition whitespace-nowrap ${
+                    className={`min-h-[40px] px-2 sm:px-3 shrink-0 rounded-xl border text-[11px] sm:text-[11.5px] font-semibold transition whitespace-nowrap ${
                       active
                         ? 'bg-white/22 text-white border-white/30'
                         : 'bg-white/[0.06] text-white/65 border-white/10 hover:text-white hover:bg-white/[0.1]'
@@ -1367,7 +1367,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 placeholder="Seat 14F"
                 aria-label="Seat number (optional)"
                 autoComplete="off"
-                className="w-[84px] shrink-0 min-h-[40px] px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] font-mono-tabular font-semibold text-white placeholder:text-white/40 placeholder:font-sans focus:outline-none focus:border-[#38BDF8]"
+                className="w-[68px] sm:w-[84px] shrink-0 min-h-[40px] px-2 sm:px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[11.5px] sm:text-[12px] font-mono-tabular font-semibold text-white placeholder:text-white/40 placeholder:font-sans focus:outline-none focus:border-[#38BDF8]"
               />
               <DarkDatePicker
                 value={departureDate}
