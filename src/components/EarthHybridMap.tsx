@@ -898,9 +898,9 @@ function buildHybridStyle(
         minzoom: 14,
         filter: ['!', ['has', 'hide_3d']],
         layout: {
-          // 100% solid opaque global 3D OSM buildings in BOTH Satellite 3D and Dark 3D modes
-          // (opacity = 1 enables full WebGL depth-buffer sorting -> zero ghostly translucence!)
-          visibility: is3D ? 'visible' : 'none',
+          // Pure crisp aerial satellite photography on Satellite mode (zero grey untextured blocks);
+          // solid architectural 3D OSM skyscrapers render globally in Dark 3D mode
+          visibility: is3D && !initialSatellite ? 'visible' : 'none',
         },
         paint: {
           'fill-extrusion-color': initialSatellite
@@ -2601,7 +2601,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           activeFlightRef.current && selectedPoiIdRef.current
             ? activeFlightRef.current.pois.find((p) => p.id === selectedPoiIdRef.current)
             : null;
-        const isMonumentSat = Boolean(satelliteEnabled && activePoiObj?.category === 'Monument');
         const isFlatUrbanCloseup =
           z >= 12.8 &&
           (activePoiObj?.category === 'Skyline' ||
@@ -2624,21 +2623,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           terrainExagRef.current = 0;
         }
         if (map.getLayer('city-3d-buildings')) {
-          // 100% solid opaque 3D buildings (opacity 1.0 -> zero translucence!) in BOTH Satellite & Dark 3D;
-          // hide only on close-up Satellite Monuments (e.g. Sydney Opera House) so real white roofs stay crisp.
-          map.setLayoutProperty('city-3d-buildings', 'visibility', isMonumentSat ? 'none' : 'visible');
-          if (satelliteEnabled) {
-            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-color', [
-              'interpolate',
-              ['linear'],
-              ['coalesce', ['get', 'render_height'], 14],
-              0, '#3B4654',
-              35, '#526072',
-              110, '#78889C',
-              240, '#B0C0D4',
-            ]);
-            map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', 1);
-          } else {
+          // Keep Satellite mode pure crisp aerial photography (no grey OSM boxes covering real roofs);
+          // render solid architectural 3D skyscrapers globally in Dark 3D mode!
+          map.setLayoutProperty('city-3d-buildings', 'visibility', satelliteEnabled ? 'none' : 'visible');
+          if (!satelliteEnabled) {
             map.setPaintProperty('city-3d-buildings', 'fill-extrusion-color', [
               'interpolate',
               ['linear'],
@@ -3380,7 +3368,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           const z = map.getZoom();
           map.setProjection({ type: z >= 13.0 ? 'mercator' : 'globe' });
           if (map.getLayer('city-3d-buildings')) {
-            map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+            map.setLayoutProperty(
+              'city-3d-buildings',
+              'visibility',
+              satelliteRef.current ? 'none' : 'visible'
+            );
           }
           if (!terrainActiveRef.current && z < 12.8) {
             const exag = computeRealisticTerrainExaggeration(
@@ -3426,7 +3418,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           terrainActiveRef.current = false;
           terrainExagRef.current = 0;
           if (map.getLayer('city-3d-buildings')) {
-            map.setLayoutProperty('city-3d-buildings', 'visibility', 'visible');
+            map.setLayoutProperty(
+              'city-3d-buildings',
+              'visibility',
+              satelliteRef.current ? 'none' : 'visible'
+            );
           }
           if (map.getLayer('terrain-hillshade')) {
             map.setLayoutProperty('terrain-hillshade', 'visibility', 'none');
@@ -3440,7 +3436,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       map.flyTo({
         center: [apt.lon, apt.lat],
         zoom: 13.8,
-        pitch: use3D ? 58 : 0,
+        pitch: use3D ? (satelliteRef.current ? 46 : 58) : 0,
         duration: 820,
         essential: true,
       });
@@ -3450,11 +3446,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     if (!poi) return;
 
     // Global 3D landmark framing:
-    // - On close-up urban skylines (Manhattan, SF, Chicago, Tokyo, London) & waterfront monuments (Sydney Opera House),
-    //   disable 30m DSM terrain so flat satellite water/streets/roofs NEVER melt into lumpy mounds or dark creases!
-    // - Render 100% solid opaque 3D OSM buildings on Skylines (zero translucence!), and hide generic boxes on
-    //   waterfront Monuments in Satellite mode so iconic white roofs (Sydney Opera House) stay crystal clear.
-    // - Keep full realistic 3D AWS DEM terrain ON for all Mountains, Volcanoes, Glaciers, Canyons & Coastlines!
+    // - On Satellite urban skylines & waterfront monuments, flatten 30m DSM terrain and hide grey OSM boxes
+    //   so real Esri aerial imagery stays razor-sharp (zero melted roofs, zero untextured grey polygons) at a
+    //   natural airplane-window pitch (44°–48°).
+    // - In Dark 3D mode, render full solid architectural OSM 3D skyscrapers at z14.3.
+    // - Keep full realistic 3D AWS DEM terrain ON globally for all Mountains, Volcanoes, Glaciers, Canyons & Coastlines!
     const isSkyline3D = poi.category === 'Skyline';
     const isMonument3D = poi.category === 'Monument';
     const isUrban3D = isSkyline3D || isMonument3D || poi.category === 'Waterway';
@@ -3481,7 +3477,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           map.setLayoutProperty(
             'city-3d-buildings',
             'visibility',
-            satelliteRef.current && isMonument3D ? 'none' : 'visible'
+            satelliteRef.current ? 'none' : 'visible'
           );
         }
         if (map.getLayer('terrain-hillshade')) {
@@ -3506,15 +3502,29 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const targetZoom = isRemotePolar
       ? 7.6
       : isSkyline3D
-      ? 14.3
+      ? satelliteRef.current
+        ? 13.4
+        : 14.3
       : isUrban3D
-      ? 14.0
+      ? satelliteRef.current
+        ? 13.8
+        : 14.2
       : isCoastal3D
       ? 12.6
       : isMountainView
       ? 11.1
       : 12.0;
-    const targetPitch = use3D ? (isRemotePolar ? 48 : isUrban3D ? 62 : isMountainView ? 60 : 62) : 0;
+    const targetPitch = use3D
+      ? isRemotePolar
+        ? 46
+        : isUrban3D
+        ? satelliteRef.current
+          ? 45
+          : 62
+        : isMountainView
+        ? 60
+        : 58
+      : 0;
 
     if (activeCoords.length >= 2) {
       const anchorPct =
