@@ -895,7 +895,7 @@ function buildHybridStyle(
         type: 'fill-extrusion',
         source: 'openfreemap-vector',
         'source-layer': 'building',
-        minzoom: 12.8,
+        minzoom: 14,
         filter: ['!', ['has', 'hide_3d']],
         layout: {
           // 100% solid opaque global 3D OSM buildings in BOTH Satellite 3D and Dark 3D modes
@@ -1916,6 +1916,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   }, []);
 
   const isProgrammaticMoveRef = useRef(false);
+  const userCancelledOrbitRef = useRef(false);
   const lastFittedFlightIdRef = useRef<string | null>(null);
   const handledFitNonceRef = useRef(0);
   const handledFocusNonceRef = useRef(0);
@@ -2133,7 +2134,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     };
 
-    const cancelActiveCameraMotion = () => {
+    const cancelActiveCameraMotion = (stopMapAnimation = true) => {
+      userCancelledOrbitRef.current = true;
+      const hadActiveMotion =
+        orbitRafRef.current !== null ||
+        camDamperRafRef.current !== null ||
+        isProgrammaticMoveRef.current;
       if (orbitRafRef.current !== null) {
         cancelAnimationFrame(orbitRafRef.current);
         orbitRafRef.current = null;
@@ -2144,24 +2150,27 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
       camLiveRef.current = null;
       isProgrammaticMoveRef.current = false;
-      try {
-        map.stop();
-      } catch {
-        // ignore
+      if (stopMapAnimation && hadActiveMotion) {
+        try {
+          map.stop();
+        } catch {
+          // ignore
+        }
       }
     };
 
     const handleUserInteractStart = (e: { originalEvent?: unknown }) => {
       if (e.originalEvent) {
-        cancelActiveCameraMotion();
+        // Don't call map.stop() inside dragstart — let MapLibre carry the user's drag freely!
+        cancelActiveCameraMotion(false);
         onUserPanRef.current();
       }
     };
 
-    // Interrupt any flyover/orbit immediately on first touch or mouse press (before drag threshold)
+    // Interrupt any active flyover/orbit immediately on first touch or mouse press without killing free drag
     const handlePointerTouchCancel = () => {
       if (orbitRafRef.current !== null || camDamperRafRef.current !== null || isProgrammaticMoveRef.current) {
-        cancelActiveCameraMotion();
+        cancelActiveCameraMotion(true);
         onUserPanRef.current();
       }
     };
@@ -3496,10 +3505,10 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       poi.category === 'Mountain' || poi.category === 'Volcano' || poi.category === 'Glacier' || poi.category === 'Canyon';
     const targetZoom = isRemotePolar
       ? 7.6
+      : isSkyline3D
+      ? 14.3
       : isUrban3D
-      ? satelliteRef.current
-        ? 13.6
-        : 14.3
+      ? 14.0
       : isCoastal3D
       ? 12.6
       : isMountainView
@@ -3533,19 +3542,24 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       }
     }
 
+    userCancelledOrbitRef.current = false;
     isProgrammaticMoveRef.current = true;
     map.stop();
 
     let cancelled = false;
     const startOrbit = () => {
-      if (cancelled || lastFocusedPoiRef.current !== focusKey || !use3D) return;
+      if (cancelled || userCancelledOrbitRef.current || lastFocusedPoiRef.current !== focusKey || !use3D) {
+        isProgrammaticMoveRef.current = false;
+        return;
+      }
       const startBearing = map.getBearing();
       const startPitch = map.getPitch();
       const orbitStart = performance.now();
       const orbitDurationMs = 9500;
       const stepOrbit = (now: number) => {
-        if (cancelled || lastFocusedPoiRef.current !== focusKey) {
+        if (cancelled || userCancelledOrbitRef.current || lastFocusedPoiRef.current !== focusKey) {
           orbitRafRef.current = null;
+          isProgrammaticMoveRef.current = false;
           return;
         }
         const t = Math.min(1, (now - orbitStart) / orbitDurationMs);
@@ -3561,6 +3575,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           orbitRafRef.current = requestAnimationFrame(stepOrbit);
         } else {
           orbitRafRef.current = null;
+          isProgrammaticMoveRef.current = false;
         }
       };
       orbitRafRef.current = requestAnimationFrame(stepOrbit);
@@ -3775,34 +3790,44 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
       }
 
-      // Resolve effective look direction & smooth side-blend weight [0 = CHASE, 1 = full window side]
+      // Resolve effective look direction, smooth side-blend [0..1], and continuous POI zoom bell-curve [0..1]
       let effMode: 'CHASE' | 'LEFT' | 'RIGHT' = 'CHASE';
       let sideBlend = 0;
+      let poiFocusBlend = 0;
       let focusPoi: ScenicPOI | null = null;
+
+      // Find nearest approaching/passing POI across a wider [-5.0%, +3.6%] window so camera zooms IN cleanly
+      // onto each landmark and then glides smoothly back OUT to the wide route corridor!
+      let bestDist = Infinity;
+      for (const p of curFlight.pois) {
+        const d = pct - p.progressPct;
+        const sideAllowed =
+          viewMode === 'LEFT' || viewMode === 'RIGHT'
+            ? p.side === viewMode || p.side === 'BOTH'
+            : true;
+        if (sideAllowed && d >= -5.0 && d <= 3.6 && Math.abs(d) < bestDist) {
+          bestDist = Math.abs(d);
+          focusPoi = p;
+        }
+      }
+
+      if (focusPoi) {
+        const d = pct - focusPoi.progressPct;
+        const zoomIn = smoothstep(-5.0, -1.2, d);
+        const zoomOut = 1 - smoothstep(0.9, 3.6, d);
+        poiFocusBlend = Math.min(zoomIn, zoomOut);
+      }
 
       if (viewMode === 'LEFT' || viewMode === 'RIGHT') {
         effMode = viewMode;
         sideBlend = 1;
-        focusPoi =
-          curFlight.pois.find(
-            (p) => Math.abs(p.progressPct - pct) <= 9 && p.side === viewMode
-          ) ?? null;
       } else if (viewMode === 'AUTO') {
-        // Smart Scenic Director: cruises in Chase, smoothly banking out Left or Right window as landmarks pass
-        let bestDist = Infinity;
-        for (const p of curFlight.pois) {
-          const d = pct - p.progressPct;
-          if (d >= -3.8 && d <= 2.4 && Math.abs(d) < bestDist) {
-            bestDist = Math.abs(d);
-            focusPoi = p;
-          }
-        }
+        // Smart Scenic Director: cruises wide in Chase, smoothly zooms in & banks Left/Right as landmarks pass
         if (focusPoi && (focusPoi.side === 'LEFT' || focusPoi.side === 'RIGHT')) {
           effMode = focusPoi.side;
           const d = pct - focusPoi.progressPct;
-          // Continuous smoothstep ramp in [-3.8..-1.6] and out [+0.8..+2.4] (zero abrupt 90-deg snap!)
-          const rampIn = smoothstep(-3.8, -1.6, d);
-          const rampOut = 1 - smoothstep(0.8, 2.4, d);
+          const rampIn = smoothstep(-4.2, -1.5, d);
+          const rampOut = 1 - smoothstep(0.9, 2.8, d);
           sideBlend = Math.min(rampIn, rampOut);
         } else {
           effMode = 'CHASE';
@@ -3830,18 +3855,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           ? heading
           : (heading + shortestAngleDiff(heading, fullSideBearing) * sideBlend + 360) % 360;
 
-      // Continuous smoothstep curves replace discontinuous step cutoffs at 2.2%, 15%, 85%, 93.5%
+      // Continuous smoothstep curves replace discontinuous step cutoffs
       const takeoffClose = 1 - smoothstep(1.0, 5.5, pct);
       const landingClose = smoothstep(91.0, 97.0, pct);
-      const poiFocusBlend = focusPoi ? Math.max(sideBlend, 0.75) : 0;
       const use3DCam = modeRef.current === '3d' && !terrainUnavailableRef.current;
       const isMob = !isSideBySideRef.current;
 
-      // Gentler portrait-mobile pitch (44°–50°) so the horizon, plane, and path ahead stay framed cleanly
+      // Gentler portrait-mobile pitch (43°–51°), tilting slightly steeper as we zoom in on a POI
       const chasePitch = isMob
-        ? 44 + Math.max(takeoffClose, landingClose) * 3 + poiFocusBlend * 3
-        : 51 + Math.max(takeoffClose, landingClose) * 3 + poiFocusBlend * 3;
-      const sidePitch = isMob ? 50 : 58;
+        ? 43 + Math.max(takeoffClose, landingClose) * 3 + poiFocusBlend * 6
+        : 49 + Math.max(takeoffClose, landingClose) * 3 + poiFocusBlend * 6;
+      const sidePitch = isMob ? 51 : 58;
       const targetPitch = !use3DCam
         ? 0
         : chasePitch + (sidePitch - chasePitch) * sideBlend;

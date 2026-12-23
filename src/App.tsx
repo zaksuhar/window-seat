@@ -318,6 +318,9 @@ export default function App() {
 
   const triggeredPoisRef = useRef<Set<string>>(new Set());
   const prevCalloutPctRef = useRef<number>(0);
+  const lastScenicToastMsRef = useRef<number>(0);
+  const pendingPoiQueueRef = useRef<Array<{ flight: FlightRecord; poi: ScenicPOI; leadMin: number }>>([]);
+  const pendingPoiTimerRef = useRef<number | null>(null);
   const userInteractedRef = useRef<boolean>(false);
   const hasHydratedSavedRef = useRef<boolean>(false);
   const zoomSpeedFactorRef = useRef<number>(1);
@@ -343,6 +346,7 @@ export default function App() {
     (pct: number, source: 'snap' | 'scrub' = 'snap', flightIdOverride?: string | null) => {
       const clamped = Math.max(0, Math.min(100, pct));
       playbackProgressRef.current = clamped;
+      prevCalloutPctRef.current = clamped;
       flightPlaybackStore.setFlightProgress(
         flightIdOverride !== undefined ? flightIdOverride : activeFlightRef.current?.id ?? null,
         clamped,
@@ -1273,16 +1277,27 @@ export default function App() {
   useEffect(() => {
     if (!isSimulating || !activeFlight) {
       prevCalloutPctRef.current = flightProgressPct;
+      pendingPoiQueueRef.current = [];
+      if (pendingPoiTimerRef.current !== null) {
+        window.clearTimeout(pendingPoiTimerRef.current);
+        pendingPoiTimerRef.current = null;
+      }
       return;
     }
     const prevPct = prevCalloutPctRef.current;
     prevCalloutPctRef.current = flightProgressPct;
 
-    // Reset if scrubbed backwards
-    if (flightProgressPct < prevPct - 1.5) return;
+    // If scrubbed backwards, clear triggered marks ahead of current position so sights re-trigger cleanly
+    if (flightProgressPct < prevPct - 1.5) {
+      for (const poi of activeFlight.pois) {
+        if (poi.progressPct >= flightProgressPct) {
+          triggeredPoisRef.current.delete(`${activeFlight.id}:${poi.id}`);
+        }
+      }
+      return;
+    }
 
     const isPreviewPlayback = activeFlight.status !== 'In Flight' || isManualPlayRef.current;
-    // Always show on-screen scenic callouts during playback preview; respect notifSettings.enabled for live flights
     if (!isPreviewPlayback && !notifSettings.enabled) return;
 
     const userSide = activeFlight.seat?.confirmedBeforeTakeoff
@@ -1305,7 +1320,40 @@ export default function App() {
 
     if (match) {
       triggeredPoisRef.current.add(`${activeFlight.id}:${match.poi.id}`);
-      triggerPoiAlert(activeFlight, match.poi, match.effectiveLeadMin);
+      const nowMs = Date.now();
+      const MIN_TOAST_GAP_MS = 2600;
+      const elapsedSinceLast = nowMs - lastScenicToastMsRef.current;
+
+      const flushNextQueued = () => {
+        pendingPoiTimerRef.current = null;
+        if (!isSimulatingRef.current) {
+          pendingPoiQueueRef.current = [];
+          return;
+        }
+        const next = pendingPoiQueueRef.current.shift();
+        if (!next) return;
+        lastScenicToastMsRef.current = Date.now();
+        triggerPoiAlert(next.flight, next.poi, next.leadMin);
+        if (pendingPoiQueueRef.current.length > 0) {
+          pendingPoiTimerRef.current = window.setTimeout(flushNextQueued, MIN_TOAST_GAP_MS);
+        }
+      };
+
+      if (elapsedSinceLast >= MIN_TOAST_GAP_MS && pendingPoiQueueRef.current.length === 0) {
+        lastScenicToastMsRef.current = nowMs;
+        triggerPoiAlert(activeFlight, match.poi, match.effectiveLeadMin);
+      } else {
+        // Queue clustered sights (e.g. Statue of Liberty + Verrazzano + Manhattan) so each gets a full readable beat
+        pendingPoiQueueRef.current.push({
+          flight: activeFlight,
+          poi: match.poi,
+          leadMin: match.effectiveLeadMin,
+        });
+        if (pendingPoiTimerRef.current === null) {
+          const waitMs = Math.max(400, MIN_TOAST_GAP_MS - elapsedSinceLast);
+          pendingPoiTimerRef.current = window.setTimeout(flushNextQueued, waitMs);
+        }
+      }
     }
   }, [flightProgressPct, isSimulating, activeFlight, notifSettings]);
 

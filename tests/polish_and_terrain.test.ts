@@ -63,9 +63,17 @@ test('playback camera zoom scales smoothly by route distance and terminal proxim
     sideBlend: 0,
     poiFocusBlend: 0,
   });
+  const longHaulPoiClose = computePlaybackCameraZoom({
+    distanceMiles: 3800,
+    progressPct: 50,
+    isMobile: true,
+    sideBlend: 0.8,
+    poiFocusBlend: 1,
+  });
 
   assert.ok(longHaulCruise < shortHopCruise - 0.8, 'long-haul cruise should pull back to prevent tile thrashing');
   assert.ok(longHaulLanding > longHaulCruise + 1.0, 'final approach should zoom closer into destination');
+  assert.ok(longHaulPoiClose > longHaulCruise + 1.8, 'passing a POI should zoom in markedly before pulling back out');
 });
 
 test('When to Look chart builds left/right curves, lighting bands, sun side, and screen-reader text', () => {

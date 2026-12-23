@@ -79,8 +79,10 @@ export function computeSafeMaxLiftPx(
 }
 
 /**
- * Route-scaled playback camera zoom so long-haul routes glide cleanly over high-res tiles
- * without tile-decoding thrash, while short hops and takeoff/landing stay crisp and close.
+ * Route-scaled playback camera zoom with dramatic POI zoom-in & wide route zoom-out:
+ * - Cruises wide over open stretches (z 6.4–7.9 depending on route length) to frame the route corridor.
+ * - Smoothly zooms IN (+2.25 zoom levels, to z ~9.0–9.9) as a scenic POI approaches and passes.
+ * - Glides smoothly back OUT to the route view once the landmark is behind the wing.
  */
 export function computePlaybackCameraZoom(params: {
   distanceMiles: number;
@@ -91,23 +93,30 @@ export function computePlaybackCameraZoom(params: {
 }): number {
   const dist = Math.max(40, params.distanceMiles || 800);
   const pct = Math.max(0, Math.min(100, params.progressPct));
-  const takeoffClose = 1 - smoothstep(1.0, 6.0, pct);
-  const landingClose = smoothstep(90.5, 97.0, pct);
-  const terminalBlend = Math.max(1 - smoothstep(6.0, 18.0, pct), smoothstep(82.0, 94.0, pct));
+  const takeoffClose = 1 - smoothstep(1.0, 5.5, pct);
+  const landingClose = smoothstep(91.0, 97.0, pct);
+  const terminalBlend = Math.max(1 - smoothstep(5.5, 16.0, pct), smoothstep(84.0, 94.5, pct));
 
-  // Scale base cruise zoom smoothly by route length:
-  // ~200 mi -> 8.2 (desktop) / 7.8 (mobile)
-  // ~1000 mi -> 7.5 / 7.2
-  // ~3000+ mi -> 6.9 / 6.6
+  // Wide scenic cruise framing by route length:
+  // ~200 mi -> 7.8 (desktop) / 7.45 (mobile)
+  // ~1000 mi -> 7.1 / 6.8
+  // ~3000+ mi -> 6.55 / 6.3
   const longHaulT = smoothstep(250, 2600, dist);
-  const baseCruise = (params.isMobile ? 7.85 : 8.25) - longHaulT * 1.25;
+  const baseCruise = (params.isMobile ? 7.45 : 7.85) - longHaulT * 1.2;
+  const poiZoomBoost = Math.max(0, Math.min(1, params.poiFocusBlend)) * 2.25;
+
   const chaseZoom =
     baseCruise +
-    terminalBlend * 0.85 +
-    takeoffClose * 1.2 +
+    terminalBlend * 0.65 +
+    takeoffClose * 1.25 +
     landingClose * 1.35 +
-    params.poiFocusBlend * 0.45;
+    poiZoomBoost;
 
-  const sideZoom = baseCruise + 0.7 + terminalBlend * 0.55 + params.poiFocusBlend * 0.25;
-  return chaseZoom + (sideZoom - chaseZoom) * params.sideBlend;
+  const sideZoom =
+    baseCruise +
+    0.85 +
+    terminalBlend * 0.45 +
+    Math.max(0, Math.min(1, params.poiFocusBlend)) * 1.65;
+
+  return Math.min(10.6, chaseZoom + (sideZoom - chaseZoom) * params.sideBlend);
 }
