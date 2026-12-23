@@ -1235,8 +1235,12 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         return (
           <>
           {!isMobileExpanded && (
-          <div className="absolute right-3.5 top-[calc(14px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
-            <div className="ios-glass-rail rounded-full p-1 flex flex-col items-center gap-0.5">
+          <div className="absolute right-3.5 top-[calc(22px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
+            <div
+              className={`ios-glass-rail rounded-full flex flex-col items-center ${
+                isCollapsedRail ? 'p-0' : 'p-1 gap-0.5'
+              }`}
+            >
               {isCollapsedRail ? (
                 <button
                   type="button"
@@ -1246,7 +1250,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   }}
                   aria-label="Expand map controls"
                   title="Expand Map Controls"
-                  className="w-9 h-9 rounded-full flex items-center justify-center text-white/85 hover:bg-white/12 active:scale-95 transition"
+                  className="w-[42px] h-[42px] rounded-full flex items-center justify-center text-white/85 hover:bg-white/12 active:scale-95 transition"
                 >
                   <ChevronDown className="w-[17px] h-[17px]" />
                 </button>

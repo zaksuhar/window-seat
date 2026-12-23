@@ -1110,8 +1110,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       return cosC > Math.cos(maxDeg * DEG);
     };
 
-    // Project [lon, lat] onto a smooth MSL-level plane when 3D DEM terrain is active so high-altitude
-    // cruise flight paths soar STRAIGHT above mountains instead of zig-zagging up and down Alpine peaks!
+    // Project [lon, lat] strictly at sea level (zero DEM terrain elevation sampling) so high-altitude
+    // cruise flight paths soar RAZOR-STRAIGHT & SILKY-SMOOTH above mountains instead of bumping over peaks!
     const projectCruisePoint = (
       map: MapLibreMap,
       lon: number,
@@ -1119,6 +1119,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       curZoom: number,
       pitchDeg: number
     ): { x: number; y: number } => {
+      if (terrainActiveRef.current && pitchDeg > 5) {
+        try {
+          const tr = (
+            map as unknown as {
+              transform?: { locationPoint?: (lngLat: { lng: number; lat: number }) => { x: number; y: number } };
+            }
+          ).transform;
+          if (tr && typeof tr.locationPoint === 'function') {
+            const flatPt = tr.locationPoint({ lng: lon, lat });
+            if (Number.isFinite(flatPt.x) && Number.isFinite(flatPt.y)) {
+              return flatPt;
+            }
+          }
+        } catch {
+          // fallback below
+        }
+      }
       const pt = map.project([lon, lat]);
       if (
         terrainActiveRef.current &&
@@ -1138,7 +1155,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             const metersPerPx =
               (156543.03392 * Math.max(0.15, Math.cos(lat * DEG))) / Math.pow(2, curZoom);
             const terrainLiftPx = (groundM * exag * Math.sin(pitchDeg * DEG)) / Math.max(0.4, metersPerPx);
-            return { x: pt.x, y: pt.y + Math.min(240, terrainLiftPx) };
+            return { x: pt.x, y: pt.y + Math.min(280, terrainLiftPx) };
           }
         } catch {
           // ignore
@@ -1417,12 +1434,12 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         : [];
 
       // Elevated 3D Altitude Ribbon + Ground Shadow:
-      // Smoothly lift the flight arc above the terrain proportional to real altitude & 3D camera pitch.
+      // Soar high & cleanly above every mountain range proportional to real altitude & 3D camera pitch.
       const pitchDeg = map.getPitch();
       const zoom = map.getZoom();
       const maxLiftPx =
         modeRef.current === '3d' && pitchDeg > 8
-          ? Math.sin(pitchDeg * DEG) * Math.min(44, Math.max(10, (zoom - 2) * 3.8))
+          ? Math.sin(pitchDeg * DEG) * Math.min(78, Math.max(18, (zoom - 2) * 5.8))
           : 0;
 
       const liftAtPct = (routePct: number): number => {
@@ -3053,13 +3070,18 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           terrainActiveRef.current = false;
           terrainExagRef.current = 0;
         } else {
+          const isHighPeak = (poi.elevationFt ?? 0) >= 8500 || poi.category === 'Mountain' || poi.category === 'Volcano' || poi.category === 'Glacier';
           const poiExag = isUrban3D
             ? 0.9
             : isCoastal3D
             ? 1.15
+            : isHighPeak
+            ? isSideBySide
+              ? 1.95
+              : 1.75
             : isSideBySide
-            ? 2.5
-            : 2.2;
+            ? 2.2
+            : 1.95;
           map.setTerrain({
             source: 'terrain-dem',
             exaggeration: poiExag,
@@ -3089,14 +3111,26 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const activeCoords = tracksByIdRef.current[curFlight.id] ?? [];
     let targetCenter: [number, number] = [poi.lon, poi.lat];
     let targetBearing = map.getBearing();
-    // Cap zoom in remote Arctic/sub-Arctic/polar water & ice regions (e.g. Hudson Bay, Baffin Bay, North Pole)
-    // so Esri World Imagery NEVER hits grey "Map data not yet available" placeholder tiles!
+    // Cap zoom in remote Arctic/sub-Arctic/polar water & ice regions so Esri NEVER hits grey placeholder tiles.
+    // Pull mountain/volcano/glacier zooms back to 11.1 so tall peaks frame the entire massif + surrounding valleys!
     const isRemotePolar =
       Math.abs(poi.lat) >= 64 ||
       poi.category === 'Aurora' ||
       (Math.abs(poi.lat) >= 54 && /hudson|baffin|arctic|polar|ice|greenland|nunavut/i.test(poi.name));
-    const targetZoom = isRemotePolar ? 7.6 : isUrban3D ? 13.6 : isCoastal3D ? 13.2 : 12.8;
-    const targetPitch = use3D ? (isRemotePolar ? 48 : isUrban3D ? 60 : 64) : 0;
+    const isMountainView =
+      poi.category === 'Mountain' || poi.category === 'Volcano' || poi.category === 'Glacier' || poi.category === 'Canyon';
+    const targetZoom = isRemotePolar
+      ? 7.6
+      : isUrban3D
+      ? satelliteRef.current
+        ? 13.6
+        : 14.3
+      : isCoastal3D
+      ? 12.6
+      : isMountainView
+      ? 11.1
+      : 12.0;
+    const targetPitch = use3D ? (isRemotePolar ? 48 : isUrban3D ? 62 : isMountainView ? 60 : 62) : 0;
 
     if (activeCoords.length >= 2) {
       const anchorPct =
@@ -3338,7 +3372,18 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const coords = tracksById[activeFlight.id] ?? [];
     if (coords.length < 2) return;
     const { pos, nextPos } = getPlanePosition(coords, flightProgressPct);
-    const heading = computeBearingDeg(pos, nextPos);
+    // Use corridor-consistent heading near runway endpoints (pct < 4% or > 96%) so a curved runway hook
+    // NEVER flips Left Window <-> Right Window 180° relative to the flight corridor!
+    const rawHeading = computeBearingDeg(pos, nextPos);
+    let heading = rawHeading;
+    if (flightProgressPct < 4 || flightProgressPct > 96) {
+      const refPct = flightProgressPct < 4 ? 6 : 94;
+      const refPos = getPlanePosition(coords, refPct);
+      const corridorHeading = computeBearingDeg(refPos.pos, refPos.nextPos);
+      if (Math.abs(shortestAngleDiff(rawHeading, corridorHeading)) > 40) {
+        heading = corridorHeading;
+      }
+    }
 
     const offsetPoint = (distDeg: number, bearingDeg: number): [number, number] => {
       const r = (bearingDeg * Math.PI) / 180;
@@ -3395,22 +3440,22 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const targetPitch = use3DCam
       ? windowViewSide === 'CHASE'
         ? isTakeoffRoll || isFinalLanding
-          ? 60
-          : 56
-        : 66
+          ? 56
+          : 52
+        : 62
       : 0;
     const targetZoom =
       windowViewSide === 'CHASE'
         ? isFinalLanding
-          ? 12.6
+          ? 11.6
           : isTakeoffRoll
-          ? 12.2
+          ? 11.4
           : isTerminalPhase
-          ? 10.8
-          : 9.4
+          ? 9.8
+          : 8.4
         : sidePoi
-        ? 11.4
-        : 10.6;
+        ? 10.6
+        : 9.8;
 
     const modeOrPoiChanged =
       prevWindowModeRef.current !== windowViewSide ||

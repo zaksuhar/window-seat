@@ -516,7 +516,7 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               onClose();
             }}
             aria-label="Back to My Flights"
-            className="w-8 h-8 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
+            className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white transition shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -592,14 +592,14 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
               </div>
             </div>
 
-            {/* Clean 36px Optically Centered Icon Cluster: Share · Close */}
-            <div className="flex items-center gap-1.5">
+            {/* Uniform 40px Sheet Header Icon Cluster: Share · Close */}
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onCopyRouteLink}
                 aria-label="Share route link"
                 title="Copy shareable route link"
-                className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.17] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition"
+                className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.17] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition shrink-0"
               >
                 <Share2 className="w-4 h-4 -ml-0.5" />
               </button>
@@ -609,9 +609,9 @@ export const FlightDetailSheet: React.FC<FlightDetailSheetProps> = ({
                 onClick={onClose}
                 aria-label="Back to My Flights"
                 title="Close flight"
-                className="flex w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 items-center justify-center text-white transition"
+                className="flex w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] active:scale-95 items-center justify-center text-white transition shrink-0"
               >
-                <X className="w-[18px] h-[18px]" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>

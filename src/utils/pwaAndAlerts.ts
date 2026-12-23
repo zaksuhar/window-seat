@@ -126,15 +126,15 @@ export async function dispatchScenicPushNotification(
       : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}${flight.seat ? ` (${flight.seat.code})` : ''}`;
   const timingPhrase = leadMinutes > 0 ? `in ${leadMinutes}m` : 'now';
 
-  // Crisp 1-line title + concise 1-2 line description (zero essay wrapping on iOS lock screen)
+  // Crisp 1-line title + clean 1-2 line lock-screen body
   const title = `${dirArrow} ${shortPoiName}`;
   const firstClause = poi.photographyTip.split(/[.!?]/)[0].trim();
   const shortTip =
-    firstClause.length > 62 ? `${firstClause.slice(0, 60).replace(/\s+\S*$/, '')}.` : `${firstClause}.`;
+    firstClause.length > 52 ? `${firstClause.slice(0, 50).replace(/\s+\S*$/, '')}.` : `${firstClause}.`;
   const body = `${sidePhrase} ${timingPhrase} · ${shortTip}`;
 
   const base = import.meta.env.BASE_URL || '/';
-  const iconUrl = `${base}pwa-192x192.png`;
+  const iconUrl = new URL(`${base}pwa-192x192.png`, window.location.origin).toString();
 
   try {
     if ('serviceWorker' in navigator) {

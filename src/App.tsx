@@ -1119,19 +1119,16 @@ export default function App() {
     triggeredPoisRef.current.clear();
   };
 
-  // Auto-Tour during Play: smoothly follows in Chase -> glides into Google Earth 3D POI Pan for 5.2s
-  // just before each landmark -> smoothly glides right back into Chase behind the moving plane!
+  // Smooth Flighty-Style Playback Tracker: keeps Play in one continuous, buttery 3D Chase from
+  // departure airport to arrival runway without ever hijacking the camera! Google Earth 3D landmark
+  // pans open cleanly ONLY when the user taps a landmark card, pin, or timeline stop.
   useEffect(() => {
     if (!isSimulating || !activeFlight || activeTab !== 'detail') {
       if (isAutoPoiPan) setIsAutoPoiPan(false);
       return;
     }
     if (Date.now() < manualPoiLockUntilRef.current) return;
-    // Let Beat 1 (Airport Takeoff Roll & Initial Climb) play out cleanly before gliding into POI #1!
     if (Date.now() < takeoffHoldUntilRef.current) {
-      if (selectedPoiId !== '__origin__') {
-        setSelectedPoiId('__origin__');
-      }
       return;
     }
     if (selectedPoiId === '__origin__' && flightProgressPct >= 1.2) {
@@ -1143,66 +1140,9 @@ export default function App() {
         setSelectedExplorePoi(null);
         setSelectedAirport(null);
         setSelectedPoiId('__dest__');
-        if (!userManualCamRef.current) {
-          setWindowViewSide('CHASE');
-        }
-      }
-      return;
-    }
-    let upcoming: ScenicPOI | null = null;
-    let bestScore = Infinity;
-    for (const p of activeFlight.pois) {
-      const aheadPct = p.progressPct - flightProgressPct;
-      if (aheadPct >= -0.6 && aheadPct <= 3.4) {
-        const score = aheadPct >= 0 ? aheadPct : Math.abs(aheadPct) + 4.0;
-        if (score < bestScore) {
-          bestScore = score;
-          upcoming = p;
-        }
       }
     }
-    if (upcoming) {
-      if (upcoming.id !== selectedPoiId) {
-        setSelectedExplorePoi(null);
-        setSelectedAirport(null);
-        setSelectedPoiId(upcoming.id);
-      }
-      // Trigger 5.2-second Google Earth 3D POI Pan once per landmark, then smoothly return to Chase!
-      if (!userManualCamRef.current && !autoTourVisitedRef.current.has(upcoming.id)) {
-        autoTourVisitedRef.current.add(upcoming.id);
-        setIsAutoPoiPan(true);
-        if (autoTourTimerRef.current) {
-          window.clearTimeout(autoTourTimerRef.current);
-        }
-        autoTourTimerRef.current = window.setTimeout(() => {
-          setIsAutoPoiPan(false);
-          autoTourTimerRef.current = null;
-        }, 5200);
-      }
-    } else if (selectedPoiId && selectedPoiId !== '__origin__' && selectedPoiId !== '__dest__' && !isAutoPoiPan) {
-      const currentPoi = activeFlight.pois.find((p) => p.id === selectedPoiId);
-      const aheadPct = currentPoi ? currentPoi.progressPct - flightProgressPct : -99;
-      if (!currentPoi || aheadPct < -1.5 || aheadPct > 4.2) {
-        setSelectedPoiId(null);
-      }
-    }
-  }, [isSimulating, isAutoPoiPan, flightProgressPct, activeFlight, activeTab, selectedPoiId, windowViewSide]);
-
-  // Google Earth 3D POI Pan Auto-Return: after panning onto a clicked landmark,
-  // hold the 3D terrain orbit for 10 seconds, then smoothly jump back to the plane on the route
-  // (unless the user taps another stop, pans manually, hits Play, or clicks the Plane icon first).
-  useEffect(() => {
-    if (!selectedPoiId || isSimulating || windowViewSide || hasPannedAway || !activeFlight || activeTab !== 'detail') {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setSelectedPoiId(null);
-      setHasPannedAway(false);
-      setFollowPlane(true);
-      setWindowViewSide('CHASE');
-    }, 10_000);
-    return () => window.clearTimeout(timer);
-  }, [selectedPoiId, isSimulating, windowViewSide, hasPannedAway, activeFlight, activeTab]);
+  }, [isSimulating, isAutoPoiPan, flightProgressPct, activeFlight, activeTab, selectedPoiId]);
 
   // Real App Zero-Latency Prefetch: idle-warm lazy Search/Settings/Seat chunks + top 3 POI thumbnails
   useEffect(() => {
@@ -1266,15 +1206,11 @@ export default function App() {
     if (startPct <= 1.5) {
       autoTourVisitedRef.current.clear();
       setFlightProgressPct(0);
-      takeoffHoldUntilRef.current = Date.now() + 2600;
+      takeoffHoldUntilRef.current = Date.now() + 1800;
       setSelectedPoiId('__origin__');
     } else {
       takeoffHoldUntilRef.current = 0;
-      const nearPoi = activeFlight.pois.find((p) => {
-        const aheadPct = p.progressPct - startPct;
-        return aheadPct >= -0.6 && aheadPct <= 3.4;
-      });
-      setSelectedPoiId(nearPoi ? nearPoi.id : null);
+      setSelectedPoiId(null);
     }
     setWindowViewSide('CHASE');
     setFollowPlane(true);
@@ -2459,15 +2395,18 @@ export default function App() {
           {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (windowViewSide || selectedPoiId || hudTapVisible) && (() => {
             const hudAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
             const coords = buildFlightTrackCoords(activeFlight);
-            const headingDeg =
-              coords.length >= 2
-                ? Math.round(
-                    computeBearingDeg(
-                      getPlanePosition(coords, flightProgressPct).pos,
-                      getPlanePosition(coords, flightProgressPct).nextPos
-                    )
-                  )
-                : 0;
+            let headingDeg = 0;
+            if (coords.length >= 2) {
+              const p0 = getPlanePosition(coords, flightProgressPct);
+              let rawDeg = computeBearingDeg(p0.pos, p0.nextPos);
+              if (flightProgressPct < 4 || flightProgressPct > 96) {
+                const refP = getPlanePosition(coords, flightProgressPct < 4 ? 6 : 94);
+                const corrDeg = computeBearingDeg(refP.pos, refP.nextPos);
+                const diff = ((corrDeg - rawDeg + 540) % 360) - 180;
+                if (Math.abs(diff) > 40) rawDeg = corrDeg;
+              }
+              headingDeg = Math.round(rawDeg);
+            }
             const activeLookMode: Exclude<Camera3DMode, null> =
               windowViewSide ??
               (selectedPoi?.side === 'LEFT'
@@ -2486,7 +2425,7 @@ export default function App() {
             ];
 
             return (
-              <div className="absolute top-[calc(16px+env(safe-area-inset-top))] lg:top-4 left-1/2 -translate-x-1/2 z-[25] flex flex-col items-center max-w-[calc(100vw-112px)]">
+              <div className="absolute top-[calc(22px+env(safe-area-inset-top))] lg:top-4 left-1/2 -translate-x-1/2 z-[25] flex flex-col items-center max-w-[calc(100vw-116px)]">
                 <motion.div
                   key="compass-heading-tape"
                   initial={{ opacity: 0, y: -8 }}
@@ -2574,9 +2513,9 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.16 }}
-                className="lg:hidden absolute top-[calc(14px+env(safe-area-inset-top))] left-3.5 right-[66px] z-[23]"
+                className="lg:hidden absolute top-[calc(22px+env(safe-area-inset-top))] left-3.5 right-[68px] z-[23]"
               >
-                <div className="w-full h-[44px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
+                <div className="w-full h-[44px] box-border pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
                   <button
                     type="button"
                     onClick={openSearch}
@@ -2703,10 +2642,10 @@ export default function App() {
                 transition={{ duration: 0.18 }}
                 className={`absolute left-1/2 -translate-x-1/2 z-[24] flex flex-col items-center gap-2 ${
                   mobileSearchBarVisible
-                    ? 'top-[calc(70px+env(safe-area-inset-top))]'
+                    ? 'top-[calc(74px+env(safe-area-inset-top))]'
                     : hasCompassHud
-                    ? 'top-[calc(62px+env(safe-area-inset-top))] lg:top-[62px]'
-                    : 'top-[calc(16px+env(safe-area-inset-top))] lg:top-4'
+                    ? 'top-[calc(68px+env(safe-area-inset-top))] lg:top-[62px]'
+                    : 'top-[calc(22px+env(safe-area-inset-top))] lg:top-4'
                 }`}
               >
                 {showFloatingRecenter && (

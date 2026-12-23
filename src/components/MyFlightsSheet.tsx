@@ -142,7 +142,7 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
             type="button"
             onClick={onOpenAddFlight}
             aria-label="Add flight or check route"
-            className="lg:hidden h-10 px-3.5 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 text-xs font-bold flex items-center gap-1.5 transition shrink-0 whitespace-nowrap"
+            className="h-10 px-3.5 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 text-xs font-bold flex items-center gap-1.5 transition shrink-0 whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Flight</span>

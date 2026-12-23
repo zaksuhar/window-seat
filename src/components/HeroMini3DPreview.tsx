@@ -3,7 +3,7 @@ import type * as GeoJSON from 'geojson';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { slerpGreatCirclePoint } from '../utils/flightTrack';
 
-export type HeroLandmarkId = 'manhattan' | 'glacier';
+export type HeroLandmarkId = 'manhattan' | 'rainier';
 
 interface HeroMini3DPreviewProps {
   onLaunchLandmark: (landmarkId: HeroLandmarkId) => void;
@@ -18,6 +18,7 @@ interface LandmarkCardSpec {
   side: 'LEFT' | 'RIGHT';
   center: [number, number];
   pin: [number, number];
+  pinElevationMeters: number;
   zoom: number;
   pitch: number;
   bearing: number;
@@ -28,44 +29,46 @@ interface LandmarkCardSpec {
 const LANDMARK_CARDS: LandmarkCardSpec[] = [
   {
     id: 'manhattan',
-    title: 'Midtown Manhattan Skyline',
+    title: 'Empire State & Midtown Skyline',
     stopIndexLabel: '3/12',
     etaLabel: '4m',
     altitudeLabel: '8,200 ft',
     side: 'RIGHT',
-    // Pulled back over Flatiron / Madison Square Park looking NNE at pitch 74° so the entire stepped Empire State Building spire & Midtown skyline silhouette dramatically against the horizon sky
-    center: [-73.9857, 40.7492],
-    pin: [-73.9857, 40.7484],
-    zoom: 13.4,
-    pitch: 74,
-    bearing: 18,
-    orbitDelta: 20,
+    // Exact Empire State Building coordinates as the 360° 3D rotation axis; NW 315° angle keeps every stepped Art Deco tier & spire completely unobstructed
+    center: [-73.985664, 40.748433],
+    pin: [-73.985664, 40.748433],
+    pinElevationMeters: 443,
+    zoom: 14.95,
+    pitch: 62,
+    bearing: 315,
+    orbitDelta: 24,
     isUrbanBuildings: true,
   },
   {
-    id: 'glacier',
-    title: 'Glacier National Park',
-    stopIndexLabel: '8/12',
-    etaLabel: '3h 48m',
-    altitudeLabel: '36,000 ft',
+    id: 'rainier',
+    title: 'Mount Rainier Summit',
+    stopIndexLabel: '10/12',
+    etaLabel: '5h 18m',
+    altitudeLabel: '28,000 ft',
     side: 'LEFT',
-    // Panoramic Continental Divide vista across Saint Mary Lake, Going-to-the-Sun Mountain, Reynolds & Clements peaks at pitch 74° with sky horizon glow behind the jagged ridges
-    center: [-113.665, 48.698],
-    pin: [-113.7195, 48.7595],
-    zoom: 10.25,
-    pitch: 74,
-    bearing: 312,
-    orbitDelta: 22,
+    // Exact Mount Rainier Columbia Crest summit (14,411 ft) as the 360° 3D rotation axis, pulled back cleanly so the entire volcanic cone rises above the Cascades
+    center: [-121.7603, 46.8523],
+    pin: [-121.7603, 46.8523],
+    pinElevationMeters: 0,
+    zoom: 10.55,
+    pitch: 63,
+    bearing: 218,
+    orbitDelta: 26,
     isUrbanBuildings: false,
   },
 ];
 
 function buildRouteGeoJson(): GeoJSON.FeatureCollection {
   const jfk: [number, number] = [-73.7781, 40.6413];
-  const yvr: [number, number] = [-123.1815, 49.1967];
+  const sea: [number, number] = [-122.3088, 47.4502];
   const coords: Array<[number, number]> = [];
   for (let i = 0; i <= 90; i++) {
-    coords.push(slerpGreatCirclePoint(jfk, yvr, i / 90));
+    coords.push(slerpGreatCirclePoint(jfk, sea, i / 90));
   }
   return {
     type: 'FeatureCollection',
@@ -124,7 +127,7 @@ const DarkEarthLandmarkCard: React.FC<{
           container: containerRef.current,
           attributionControl: false,
           interactive: false,
-          maxPitch: 80,
+          maxPitch: 76,
           pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
           center: spec.center,
           zoom: spec.zoom,
@@ -141,7 +144,7 @@ const DarkEarthLandmarkCard: React.FC<{
             },
             sky: {
               'sky-color': '#03060E',
-              'horizon-color': spec.isUrbanBuildings ? '#15243A' : '#18304B',
+              'horizon-color': spec.isUrbanBuildings ? '#15243A' : '#1A3452',
               'fog-color': '#0B1524',
               'sky-horizon-blend': 0.45,
               'horizon-fog-blend': 0.65,
@@ -179,7 +182,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 type: 'raster',
                 source: 'dark-basemap',
                 paint: {
-                  'raster-opacity': 0.9,
+                  'raster-opacity': 0.88,
                   'raster-brightness-min': 0.03,
                   'raster-brightness-max': 0.48,
                   'raster-contrast': 0.28,
@@ -213,7 +216,7 @@ const DarkEarthLandmarkCard: React.FC<{
                 paint: {
                   'line-color': '#233248',
                   'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 14, 1.5],
-                  'line-opacity': 0.76,
+                  'line-opacity': 0.74,
                 },
               },
               {
@@ -225,10 +228,10 @@ const DarkEarthLandmarkCard: React.FC<{
                 },
                 paint: {
                   'hillshade-illumination-direction': 315,
-                  'hillshade-exaggeration': 0.92,
+                  'hillshade-exaggeration': 0.88,
                   'hillshade-shadow-color': '#02050B',
-                  'hillshade-highlight-color': '#88B4E0',
-                  'hillshade-accent-color': '#274360',
+                  'hillshade-highlight-color': '#93C5FD',
+                  'hillshade-accent-color': '#25415E',
                 },
               },
               {
@@ -246,15 +249,15 @@ const DarkEarthLandmarkCard: React.FC<{
                     ['linear'],
                     ['coalesce', ['get', 'render_height'], 14],
                     0,
-                    '#151D2B',
+                    '#161E2C',
                     60,
-                    '#243348',
+                    '#253449',
                     150,
-                    '#3D5576',
+                    '#3F5778',
                     260,
-                    '#6487B5',
+                    '#688CB9',
                     350,
-                    '#A2C6F2',
+                    '#A6CBF7',
                   ],
                   'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 14],
                   'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
@@ -292,13 +295,23 @@ const DarkEarthLandmarkCard: React.FC<{
 
         mapRef.current = map;
 
+        const DEG = Math.PI / 180;
         const syncPinPosition = () => {
           if (!map || !pinElRef.current) return;
           const pt = map.project(spec.pin);
-          if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
-            pinElRef.current.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
-            pinElRef.current.style.opacity = '1';
+          if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
+          // Lift urban tower pins (e.g. Empire State Building 443m antenna) up onto the literal spire tip!
+          let liftPx = 0;
+          if (spec.pinElevationMeters > 0) {
+            const z = map.getZoom();
+            const p = map.getPitch();
+            const metersPerPx =
+              (156543.03392 * Math.max(0.2, Math.cos(spec.pin[1] * DEG))) / Math.pow(2, z);
+            liftPx = (spec.pinElevationMeters * Math.sin(p * DEG)) / Math.max(0.4, metersPerPx);
           }
+          const finalY = Math.max(32, pt.y - liftPx);
+          pinElRef.current.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${finalY.toFixed(1)}px, 0) translate(-50%, -50%)`;
+          pinElRef.current.style.opacity = '1';
         };
 
         map.on('render', syncPinPosition);
@@ -308,7 +321,7 @@ const DarkEarthLandmarkCard: React.FC<{
           if (cancelled || !map) return;
           try {
             if (!spec.isUrbanBuildings) {
-              map.setTerrain({ source: 'terrain-dem', exaggeration: 3.1 });
+              map.setTerrain({ source: 'terrain-dem', exaggeration: 1.9 });
             }
           } catch {
             // ignore if terrain unsupported
@@ -319,15 +332,16 @@ const DarkEarthLandmarkCard: React.FC<{
             if (userInteractingRef.current || performance.now() < resumeAutoAtRef.current) return;
             const curBearing = mapRef.current.getBearing();
             mapRef.current.easeTo({
+              center: spec.center,
               bearing: curBearing + dir * spec.orbitDelta,
-              duration: 9000,
+              duration: 9500,
               easing: (t) => 0.5 - 0.5 * Math.cos(t * Math.PI),
               essential: true,
             });
             dir *= -1;
           };
           glide();
-          loopTimer = window.setInterval(glide, 9200);
+          loopTimer = window.setInterval(glide, 9700);
         });
       } catch {
         // graceful dark fallback if WebGL unavailable
@@ -380,7 +394,6 @@ const DarkEarthLandmarkCard: React.FC<{
     const dist = Math.hypot(dx, dy);
     st.movedPx = Math.max(st.movedPx, dist);
 
-    // On touchscreens, let normal quick vertical swipes scroll the page unless user holds (>= 160ms) or drags horizontally
     if (!st.orbiting) {
       if (st.pointerType === 'touch') {
         const heldMs = performance.now() - st.startTime;
@@ -403,9 +416,11 @@ const DarkEarthLandmarkCard: React.FC<{
       }
     }
 
-    const nextBearing = st.startBearing - dx * 0.42;
-    const nextPitch = Math.max(36, Math.min(80, st.startPitch - dy * 0.22));
+    // Orbit strictly around spec.center (Empire State Building antenna / Mount Rainier summit axis!)
+    const nextBearing = st.startBearing - dx * 0.45;
+    const nextPitch = Math.max(36, Math.min(76, st.startPitch - dy * 0.22));
     map.jumpTo({
+      center: spec.center,
       bearing: nextBearing,
       pitch: nextPitch,
     });
@@ -437,7 +452,7 @@ const DarkEarthLandmarkCard: React.FC<{
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${spec.title} — drag to orbit 3D view or click to snap to landmark on JFK to YVR`}
+      aria-label={`${spec.title} — hold and drag to orbit 3D view or click to snap to landmark on JFK to SEA`}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -448,13 +463,13 @@ const DarkEarthLandmarkCard: React.FC<{
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
-      className={`group relative w-full h-[238px] sm:h-[268px] rounded-[24px] bg-[#070B12] border border-white/[0.1] hover:border-white/[0.24] overflow-hidden shadow-[0_20px_54px_rgba(0,0,0,0.85)] transition select-none touch-pan-y text-left ${
+      className={`group relative w-full h-[242px] sm:h-[272px] rounded-[24px] bg-[#070B12] border border-white/[0.1] hover:border-white/[0.24] overflow-hidden shadow-[0_20px_54px_rgba(0,0,0,0.85)] transition select-none touch-pan-y text-left ${
         isDragging3D ? 'cursor-grabbing border-[#38BDF8]/45' : 'cursor-grab'
       }`}
     >
       <div ref={containerRef} className="absolute inset-0 w-full h-full pointer-events-none" />
 
-      {/* Screen-Projected Glowing POI Pin (Never Buried Under 3D Skyscrapers or Mountain Terrain!) */}
+      {/* Screen-Projected Glowing Axis Pin (Perched on Empire State Building Antenna & Mount Rainier Summit Peak!) */}
       <div
         ref={pinElRef}
         style={{ opacity: 0 }}
@@ -476,7 +491,7 @@ const DarkEarthLandmarkCard: React.FC<{
 
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-transparent to-black/28 z-10" />
 
-      {/* Top Row: Stop Index (3/12 · 8/12) + Time + Altitude + Subtle Drag/Tap Hint */}
+      {/* Top Row: Stop Index + Time + Altitude + Orbit Hint */}
       <div className="pointer-events-none absolute top-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/78 border border-white/[0.14] backdrop-blur-md text-[10.5px] font-semibold text-white/92 font-mono-tabular">
           <span

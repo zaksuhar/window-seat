@@ -195,11 +195,11 @@ const ICONIC_LANDMARKS = [
     zoom: 11,
   },
   {
-    name: 'Manhattan & Rockies',
+    name: 'Manhattan & Rainier',
     subtitle: 'Transcontinental Corridor',
-    routeLabel: 'JFK → YVR',
+    routeLabel: 'JFK → SEA',
     origin: 'JFK',
-    dest: 'YVR',
+    dest: 'SEA',
     side: 'Both',
     lat: 40.7549,
     lon: -73.984,
@@ -526,9 +526,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-7 text-[13px] font-medium text-[#94A3B8]">
+          <nav className="hidden md:flex items-center gap-6 text-[13px] font-medium text-[#94A3B8]">
             <button type="button" onClick={() => scrollToSection('overview')} className="hover:text-white transition cursor-pointer">
               Overview
+            </button>
+            <button type="button" onClick={() => scrollToSection('download')} className="hover:text-white transition cursor-pointer">
+              Install
             </button>
             <button type="button" onClick={() => scrollToSection('routes')} className="hover:text-white transition cursor-pointer">
               Routes
@@ -542,8 +545,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button type="button" onClick={() => scrollToSection('agents')} className="hover:text-white transition cursor-pointer">
               Agents
             </button>
-            <button type="button" onClick={() => scrollToSection('download')} className="hover:text-white transition cursor-pointer">
-              Download
+            <button type="button" onClick={() => scrollToSection('faq')} className="hover:text-white transition cursor-pointer">
+              FAQ
             </button>
           </nav>
 
@@ -576,16 +579,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
 
-        {/* Mobile Flighty-Style Dropdown Drawer */}
+        {/* Mobile Flighty-Style Dropdown Drawer (Synced 1:1 to Live Page Section Order) */}
         {mobileNavOpen && (
           <div className="md:hidden border-t border-white/[0.08] bg-black px-4 py-3 space-y-1">
             {[
               { id: 'overview', label: 'Overview' },
+              { id: 'download', label: 'Install App' },
               { id: 'routes', label: 'Scenic Routes' },
               { id: 'landmarks', label: 'Iconic Landmarks' },
               { id: 'compare', label: 'Compare' },
               { id: 'agents', label: 'For Agents' },
-              { id: 'download', label: 'Download App' },
               { id: 'faq', label: 'FAQ' },
             ].map((item) => (
               <button
@@ -683,7 +686,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       setShowHeroToAc(true);
                       setHeroError(null);
                     }}
-                    placeholder="↘ To (e.g. YVR)"
+                    placeholder="↘ To (e.g. SEA)"
                     aria-label="Destination airport or city"
                     autoComplete="off"
                     className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
@@ -758,13 +761,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           {/* Left Floating Alerts (Desktop) */}
           <div className="hidden lg:flex flex-col gap-3.5 absolute left-0 top-10 w-[265px] z-10">
             <div className="rounded-2xl bg-[#0D0E12]/92 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md">
-              <div className="flex items-center gap-2 text-[11px] font-bold text-[#38BDF8]">
+              <div className="flex items-center gap-2 text-[11px] font-bold text-[#FF9F0A]">
                 <Eye className="w-3.5 h-3.5" />
-                <span>← Left Window · In 4m</span>
+                <span>Right Window → · In 4m</span>
               </div>
-              <div className="text-[13px] font-bold text-white mt-1">Midtown Manhattan Skyline</div>
+              <div className="text-[13px] font-bold text-white mt-1">Empire State &amp; Midtown</div>
               <div className="text-[11px] text-[#9CA3AF] mt-0.5">
-                Look down on climb-out · Clear skyline view
+                Look across on climb-out · Clear skyline view
               </div>
             </div>
 
@@ -773,22 +776,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <Sun className="w-3.5 h-3.5" />
                 <span>Shade &amp; Sleep Pick</span>
               </div>
-              <div className="text-[13px] font-bold text-white mt-1">Right Window · 94% Shaded</div>
+              <div className="text-[13px] font-bold text-white mt-1">Right Window · 92% Shaded</div>
               <div className="text-[11px] text-[#9CA3AF] mt-0.5">
                 Avoids direct cabin glare heading northwest
               </div>
             </div>
           </div>
 
-          {/* Center Phone Mockup — Sample Flight JFK -> YVR with Scroll-to-Sunset-Mountain-Logo Morph */}
+          {/* Center Phone Mockup — Sample Flight JFK -> SEA with Scroll-to-Sunset-Mountain-Logo Morph */}
           <div
-            onClick={() => onSelectRoute('JFK', 'YVR')}
+            onClick={() => onSelectRoute('JFK', 'SEA')}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                onSelectRoute('JFK', 'YVR');
+                onSelectRoute('JFK', 'SEA');
               }
             }}
             className="w-[310px] sm:w-[340px] rounded-[42px] bg-[#050608] border-[6px] border-[#1A1C22] shadow-[0_32px_90px_rgba(0,0,0,0.92)] overflow-hidden cursor-pointer group transition hover:scale-[1.01]"
@@ -822,15 +825,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   opacity="0.9"
                 />
                 <circle cx="24" cy="72" r="4" fill="#FFFFFF" />
-                <circle cx="99.6" cy="43.9" r="4.5" fill="#38BDF8" />
-                <circle cx="190.3" cy="40.6" r="5" fill="#FF9F0A" />
+                <circle cx="99.6" cy="43.9" r="4.5" fill="#FF9F0A" />
+                <circle cx="190.3" cy="40.6" r="5" fill="#38BDF8" />
                 <circle cx="276" cy="68" r="4" fill="#FFFFFF" />
               </svg>
 
               <div className="flex items-center justify-between text-[10px] text-white/60">
                 <span className="px-2 py-0.5 rounded-full bg-white text-black font-bold">JFK</span>
-                <span className="text-[10.5px] font-medium text-white/75">Tap to fly JFK → YVR in 3D</span>
-                <span className="px-2 py-0.5 rounded-full bg-white text-black font-bold">YVR</span>
+                <span className="text-[10.5px] font-medium text-white/75">Tap to fly JFK → SEA in 3D</span>
+                <span className="px-2 py-0.5 rounded-full bg-white text-black font-bold">SEA</span>
               </div>
             </div>
 
@@ -838,8 +841,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="p-4 bg-[#0A0B0E] border-t border-white/[0.08] space-y-3 text-left">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-[15px] font-bold text-white leading-tight">JFK → YVR</div>
-                  <div className="text-[11px] text-[#9CA3AF]">New York to Vancouver · 5h 42m</div>
+                  <div className="text-[15px] font-bold text-white leading-tight">JFK → SEA</div>
+                  <div className="text-[11px] text-[#9CA3AF]">New York to Seattle · 5h 48m</div>
                 </div>
                 <div className="flex items-center gap-3 text-right">
                   <div>
@@ -847,7 +850,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <div className="text-[10px] text-[#9CA3AF] mt-0.5">Best</div>
                   </div>
                   <div>
-                    <div className="text-[15px] font-bold text-white leading-none">6</div>
+                    <div className="text-[15px] font-bold text-white leading-none">10</div>
                     <div className="text-[10px] text-[#9CA3AF] mt-0.5">Sights</div>
                   </div>
                 </div>
@@ -875,11 +878,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold text-white">← Left</span>
                           <span className="px-1.5 py-0.5 rounded-full bg-[#FBBF24] text-black text-[10px] font-bold">
-                            7.9
+                            8.4
                           </span>
                         </div>
                         <div className="text-[10px] text-[#9CA3AF] mt-1 leading-snug">
-                          NYC Harbor, Great Lakes &amp; Mount Baker
+                          Mount Rainier, Cascades &amp; Puget Sound
                         </div>
                       </div>
 
@@ -890,11 +893,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold text-white">Right →</span>
                           <span className="px-1.5 py-0.5 rounded-full bg-[#34D399] text-black text-[10px] font-bold">
-                            9.3
+                            9.4
                           </span>
                         </div>
                         <div className="text-[10px] text-[#9CA3AF] mt-1 leading-snug">
-                          Canadian Rockies, Glacier Park &amp; shaded cruise
+                          Manhattan Skyline, Great Lakes &amp; shaded cruise
                         </div>
                       </div>
                     </div>
@@ -1014,18 +1017,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           {/* Right Floating Alerts (Desktop) */}
           <div className="hidden lg:flex flex-col gap-3.5 absolute right-0 top-14 w-[265px] z-10">
             <div className="rounded-2xl bg-[#0D0E12]/92 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md">
-              <div className="flex items-center gap-2 text-[11px] font-bold text-[#34D399]">
+              <div className="flex items-center gap-2 text-[11px] font-bold text-[#38BDF8]">
                 <Plane className="w-3.5 h-3.5" />
-                <span>→ Right Window · Now</span>
+                <span>← Left Window · Now</span>
               </div>
-              <div className="text-[13px] font-bold text-white mt-1">Glacier National Park</div>
+              <div className="text-[13px] font-bold text-white mt-1">Mount Rainier Summit</div>
               <div className="text-[11px] text-[#9CA3AF] mt-0.5">
-                Front-lit alpine tarns · 36,000 ft clear skies
+                Glacier-draped 14,411 ft cone on descent
               </div>
             </div>
 
             <div className="rounded-2xl bg-[#0D0E12]/88 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md -translate-x-4">
-              <div className="flex items-center gap-2 text-[11px] font-bold text-[#38BDF8]">
+              <div className="flex items-center gap-2 text-[11px] font-bold text-[#34D399]">
                 <WifiOff className="w-3.5 h-3.5" />
                 <span>Airplane-Mode Ready</span>
               </div>
@@ -1037,9 +1040,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
 
-        {/* Mini Horizontal Live 3D Map Preview (JFK -> YVR: Drag to Orbit, Tap to Snap Directly to Landmark) */}
+        {/* Mini Horizontal Live 3D Map Preview (JFK -> SEA: Hold to Orbit Around Empire State Spire / Rainier Peak, Tap to Snap!) */}
         <HeroMini3DPreview
-          onLaunchLandmark={(landmarkId) => onSelectRoute('JFK', 'YVR', landmarkId)}
+          onLaunchLandmark={(landmarkId) => onSelectRoute('JFK', 'SEA', landmarkId)}
         />
       </section>
 
@@ -1109,37 +1112,46 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             )}
           </div>
 
-          {/* Flighty-Style Fast Import + Share & Explore Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* 3 Equal Flighty-Style Value Props */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="rounded-[24px] bg-[#0A0B0E] border border-white/[0.09] p-5 sm:p-6 space-y-2.5">
-              <div className="w-9 h-9 rounded-xl bg-white/[0.07] text-[#38BDF8] flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-white/[0.07] text-[#38BDF8] flex items-center justify-center">
                 <Mail className="w-4 h-4" />
               </div>
-              <h3 className="font-display text-[17px] font-bold text-white tracking-tight">
-                Import your flights in seconds
+              <h3 className="font-display text-[16px] font-bold text-white tracking-tight">
+                Import flights in seconds
               </h3>
               <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
-                Pull upcoming trips from Gmail, scan a boarding pass screenshot, or drop in a Flighty CSV or Calendar (.ics) export. Zero manual typing.
+                Pull upcoming trips from Gmail, scan a boarding pass screenshot, or drop in a Flighty CSV or Calendar (.ics) file.
+              </p>
+            </div>
+
+            <div className="rounded-[24px] bg-[#0A0B0E] border border-white/[0.09] p-5 sm:p-6 space-y-2.5">
+              <div className="w-10 h-10 rounded-xl bg-white/[0.07] text-[#34D399] flex items-center justify-center">
+                <Share2 className="w-4 h-4" />
+              </div>
+              <h3 className="font-display text-[16px] font-bold text-white tracking-tight">
+                Share your flight path
+              </h3>
+              <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
+                Send one link to friends and travel companions so they can preview your route, best window side, and timed sights.
               </p>
             </div>
 
             <div className="rounded-[24px] bg-[#0A0B0E] border border-white/[0.09] p-5 sm:p-6 space-y-2.5">
               <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-white/[0.07] text-[#34D399] flex items-center justify-center">
-                  <Share2 className="w-4 h-4" />
-                </div>
-                <div className="w-9 h-9 rounded-xl bg-white/[0.07] text-white/80 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-white/[0.07] text-white/85 flex items-center justify-center">
                   <Globe className="w-4 h-4" />
                 </div>
-                <div className="w-9 h-9 rounded-xl bg-white/[0.07] text-white/80 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-white/[0.07] text-white/85 flex items-center justify-center">
                   <ExternalLink className="w-4 h-4" />
                 </div>
               </div>
-              <h3 className="font-display text-[17px] font-bold text-white tracking-tight">
-                Share views &amp; jump to Google Earth
+              <h3 className="font-display text-[16px] font-bold text-white tracking-tight">
+                Jump to Google Earth and Search
               </h3>
               <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
-                Send your timed window guide to friends and travel companions in one tap, or open any landmark straight in 3D Google Earth and Google Search.
+                Tap the Globe icon on any landmark to fly straight into 3D Google Earth, or tap the link icon for instant Google Search context.
               </p>
             </div>
           </div>
