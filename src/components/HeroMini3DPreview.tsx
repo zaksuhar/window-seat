@@ -34,13 +34,13 @@ const LANDMARK_CARDS: LandmarkCardSpec[] = [
     etaLabel: '4m',
     altitudeLabel: '8,200 ft',
     side: 'RIGHT',
-    // Exact Empire State Building coordinates as the 360° 3D rotation axis; NW 315° angle keeps every stepped Art Deco tier & spire completely unobstructed
+    // Exact Empire State Building coordinates as the 360° 3D rotation axis; NW 318° at z14.15 / pitch 58° loads full z14 building:part tiers while framing the entire stepped Art Deco tower & antenna spire inside the card
     center: [-73.985664, 40.748433],
     pin: [-73.985664, 40.748433],
     pinElevationMeters: 443,
-    zoom: 14.95,
-    pitch: 62,
-    bearing: 315,
+    zoom: 14.15,
+    pitch: 58,
+    bearing: 318,
     orbitDelta: 24,
     isUrbanBuildings: true,
   },
@@ -240,6 +240,9 @@ const DarkEarthLandmarkCard: React.FC<{
                 source: 'openfreemap-vector',
                 'source-layer': 'building',
                 minzoom: 12,
+                // CRITICAL OpenMapTiles / ArcGIS 3D rule: exclude hide_3d bounding-box shells so detailed
+                // stepped 3D building:part tiers (Empire State Building Art Deco setbacks + spire!) render cleanly!
+                filter: ['!', ['has', 'hide_3d']],
                 layout: {
                   visibility: spec.isUrbanBuildings ? 'visible' : 'none',
                 },

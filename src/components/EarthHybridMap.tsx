@@ -3680,19 +3680,19 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           strokeLinejoin="round"
         />
       </svg>
-      {/* Gentle Animated Snowfall on Santa's Sleigh Route (pure GPU CSS particles, zero map lag) */}
+      {/* Soft Animated Snowfall on Santa's Sleigh Route (z-18 above map & markers, pure GPU CSS particles) */}
       {activeFlight?.origin.iata === 'NP' && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden z-[12]"
+          className="pointer-events-none absolute inset-0 overflow-hidden z-[18]"
         >
-          {Array.from({ length: 28 }, (_, i) => {
-            const leftPct = (i * 37 + 7) % 100;
-            const sizePx = 2.5 + ((i * 13) % 4);
-            const durSec = 6.5 + ((i * 19) % 7);
-            const delaySec = -((i * 2.3) % 11);
-            const dxPx = ((i % 2 === 0 ? 1 : -1) * (14 + ((i * 11) % 28)));
-            const opacity = 0.42 + ((i * 7) % 45) / 100;
+          {Array.from({ length: 44 }, (_, i) => {
+            const leftPct = (i * 29 + 3) % 100;
+            const sizePx = 3 + ((i * 11) % 5);
+            const durSec = 5.5 + ((i * 17) % 6.5);
+            const delaySec = -((i * 1.7) % 9);
+            const dxPx = (i % 2 === 0 ? 1 : -1) * (16 + ((i * 13) % 34));
+            const opacity = 0.65 + ((i * 7) % 30) / 100;
             return (
               <span
                 key={i}

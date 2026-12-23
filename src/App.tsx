@@ -1662,17 +1662,27 @@ export default function App() {
     setDockDetent('half');
   };
 
+  const closeMyFlights = () => {
+    userInteractedRef.current = true;
+    setViewedPastFlight(null);
+    // Closing My Flights never forces a sample preview flight — open Explore Routes (Search) cleanly!
+    setActiveTab('search');
+    setDockDetent(isWideScreen ? 'full' : 'half');
+  };
+
   const returnToActiveFlightPill = () => {
     userInteractedRef.current = true;
     setViewedPastFlight(null);
-    const nextUpcoming = flights.find((f) => f.id === activeFlightId) ?? pickUpcomingFlight(flights);
-    if (nextUpcoming) {
-      setActiveFlightId(nextUpcoming.id);
+    const loggedFlights = flights.filter((f) => !f.isRoutePreview && hasRealFlightNumber(f));
+    const nextReal =
+      loggedFlights.find((f) => f.id === activeFlightId) ?? pickUpcomingFlight(loggedFlights);
+    if (nextReal) {
+      setActiveFlightId(nextReal.id);
       setActiveTab('detail');
       setDockDetent('pill');
     } else {
       setActiveTab('flights');
-      setDockDetent('half');
+      setDockDetent('pill');
     }
   };
 
@@ -2253,7 +2263,7 @@ export default function App() {
                   onQuickSelectSeat={(f) => setSeatPickerFlightId(f.id)}
                   onDeleteFlight={handleDeleteFlight}
                   onExpandToHalf={() => setDockDetent('half')}
-                  onClose={returnToActiveFlightPill}
+                  onClose={closeMyFlights}
                 />
               )}
             </motion.div>

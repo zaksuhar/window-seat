@@ -137,7 +137,7 @@ const ICONIC_LANDMARKS = [
     side: 'Left',
     lat: 45.9766,
     lon: 7.6586,
-    zoom: 12,
+    zoom: 13,
   },
   {
     name: 'Patagonia & Fitz Roy',
@@ -148,7 +148,7 @@ const ICONIC_LANDMARKS = [
     side: 'Left',
     lat: -49.2712,
     lon: -73.0432,
-    zoom: 11,
+    zoom: 12,
   },
   {
     name: 'Sydney Opera House',
@@ -159,7 +159,7 @@ const ICONIC_LANDMARKS = [
     side: 'Left',
     lat: -33.8568,
     lon: 151.2153,
-    zoom: 14,
+    zoom: 15,
   },
   {
     name: 'Mount Fuji',
@@ -170,7 +170,7 @@ const ICONIC_LANDMARKS = [
     side: 'Right',
     lat: 35.3606,
     lon: 138.7274,
-    zoom: 11,
+    zoom: 12,
   },
   {
     name: 'Haleakalā Crater',
@@ -181,7 +181,7 @@ const ICONIC_LANDMARKS = [
     side: 'Right',
     lat: 20.7097,
     lon: -156.2533,
-    zoom: 11,
+    zoom: 12,
   },
   {
     name: 'Lofoten Fjords',
@@ -192,7 +192,7 @@ const ICONIC_LANDMARKS = [
     side: 'Right',
     lat: 68.2342,
     lon: 14.5683,
-    zoom: 11,
+    zoom: 12,
   },
   {
     name: 'Manhattan & Rainier',
@@ -201,9 +201,9 @@ const ICONIC_LANDMARKS = [
     origin: 'JFK',
     dest: 'SEA',
     side: 'Both',
-    lat: 40.7549,
-    lon: -73.984,
-    zoom: 12,
+    lat: 40.7484,
+    lon: -73.9857,
+    zoom: 14,
   },
   {
     name: "🎄 Santa's Sleigh Route",
@@ -212,9 +212,9 @@ const ICONIC_LANDMARKS = [
     origin: 'NP',
     dest: 'ORD',
     side: 'Both',
-    lat: 74.5,
-    lon: -78.5,
-    zoom: 6,
+    lat: 69.2198,
+    lon: -51.0986,
+    zoom: 10,
     isSanta: true,
   },
 ];
@@ -256,7 +256,11 @@ const FAQ_ITEMS: Array<{ q: string; a: React.ReactNode }> = [
     a: 'Completely free for now with zero accounts required, so test it out while you can! Your flights, seat choices, and preferences stay privately on your device and are never sold or shared.',
   },
   {
-    q: 'Is the app missing something?',
+    q: 'How do I avoid a wing block or windowless seat?',
+    a: 'After picking Left or Right in Window Seat, use our aircraft-aware seat picker to choose rows ahead of the wing for unobstructed forward views, and check exact window alignment on aeroLOPA or SeatMaps before locking in your row.',
+  },
+  {
+    q: 'Have a feature request?',
     a: (
       <>
         Send{' '}
@@ -381,7 +385,6 @@ const AGENT_LINKS: Array<{ name: string; url: string; renderIcon: () => React.Re
 export const LandingPage: React.FC<LandingPageProps> = ({
   onExploreMap,
   onSelectRoute,
-  onOpenAgents,
   initialSection,
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -449,7 +452,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     const container = scrollContainerRef.current;
     const el = document.getElementById(id);
     if (container && el) {
-      const top = Math.max(0, el.offsetTop - 72);
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const top = Math.max(0, container.scrollTop + (elRect.top - containerRect.top) - 72);
       container.scrollTo({ top, behavior: 'smooth' });
     } else if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1151,7 +1156,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Jump to Google Earth and Search
               </h3>
               <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
-                Tap the Globe icon on any landmark to fly straight into 3D Google Earth, or tap the link icon for instant Google Search context.
+                Tap the Globe icon on any landmark to fly straight into 3D Google Earth, or tap the link icon for an instant Google Search.
               </p>
             </div>
           </div>
@@ -1208,10 +1213,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <p className="text-[12px] text-[#9CA3AF] leading-snug whitespace-nowrap">{r.highlight}</p>
                 <div className="flex items-center justify-between pt-1 text-[11px] font-mono-tabular">
                   <div className="flex items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-full bg-[#16181E] text-white/85 font-semibold">
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-semibold ${
+                        r.bestSide === 'LEFT'
+                          ? 'bg-[#34D399]/16 border border-[#34D399]/35 text-[#34D399] font-bold'
+                          : 'bg-[#16181E] text-white/75'
+                      }`}
+                    >
                       L {r.leftScore}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[#16181E] text-white/85 font-semibold">
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-semibold ${
+                        r.bestSide === 'RIGHT'
+                          ? 'bg-[#34D399]/16 border border-[#34D399]/35 text-[#34D399] font-bold'
+                          : 'bg-[#16181E] text-white/75'
+                      }`}
+                    >
                       R {r.rightScore}
                     </span>
                   </div>
@@ -1239,44 +1256,79 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
-            {ICONIC_LANDMARKS.map((lm) => (
+            {ICONIC_LANDMARKS.map((lm, idx) => (
               <button
                 key={lm.name}
                 type="button"
                 onClick={() => onSelectRoute(lm.origin, lm.dest)}
-                className={`group relative text-left rounded-2xl overflow-hidden border transition active:scale-[0.98] cursor-pointer ${
+                className={`group relative h-[198px] sm:h-[214px] text-left rounded-2xl overflow-hidden border transition active:scale-[0.98] cursor-pointer flex flex-col justify-between p-3.5 ${
                   lm.isSanta
-                    ? 'border-[#34D399]/40 bg-[#0A0B0E] hover:border-[#34D399]'
-                    : 'border-white/[0.09] bg-[#0A0B0E] hover:border-white/[0.26]'
+                    ? 'border-[#34D399]/45 bg-[#04101B] hover:border-[#34D399]'
+                    : 'border-white/[0.12] bg-[#080C12] hover:border-white/[0.3]'
                 }`}
               >
-                <div className="relative h-28 w-full overflow-hidden bg-black">
-                  <img
-                    src={aerialTileUrl(lm.lat, lm.lon, lm.zoom)}
-                    alt={`${lm.name} aerial view`}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500 opacity-90"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-transparent" />
+                {/* Full-Bleed Edge-to-Edge 3D-Tilted Geospatial Satellite Imagery (Zero Black Bars!) */}
+                <img
+                  src={aerialTileUrl(lm.lat, lm.lon, lm.zoom)}
+                  alt={`${lm.name} aerial view`}
+                  loading="lazy"
+                  decoding="async"
+                  style={{
+                    transform: `perspective(720px) rotateX(9deg) rotateZ(${idx % 2 === 0 ? '-2.2deg' : '2.2deg'}) scale(1.22)`,
+                  }}
+                  className="pointer-events-none absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.3] group-hover:rotate-0 opacity-95"
+                />
+                {lm.isSanta && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#064E3B]/45 via-[#0F172A]/25 to-[#020617]/75"
+                    />
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden z-[5]">
+                      {Array.from({ length: 18 }, (_, sIdx) => (
+                        <span
+                          key={sIdx}
+                          className="ws-snowflake-card"
+                          style={{
+                            left: `${(sIdx * 43 + 5) % 100}%`,
+                            width: `${2.5 + (sIdx % 3) * 1.2}px`,
+                            height: `${2.5 + (sIdx % 3) * 1.2}px`,
+                            ['--snow-dur' as string]: `${4.8 + (sIdx % 5) * 1.1}s`,
+                            ['--snow-delay' as string]: `${-((sIdx * 1.1) % 6)}s`,
+                            ['--snow-dx' as string]: `${(sIdx % 2 === 0 ? 1 : -1) * (8 + (sIdx % 14))}px`,
+                            ['--snow-o' as string]: `${0.68 + (sIdx % 3) * 0.1}`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/92 via-black/38 to-black/18" />
+
+                {/* Top Side Pill */}
+                <div className="relative z-10 flex justify-end">
                   <span
-                    className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md ${
                       lm.side === 'Left'
-                        ? 'bg-[#38BDF8]/25 text-[#BAE6FD] border border-[#38BDF8]/40'
+                        ? 'bg-[#08121E]/75 text-[#7DD3FC] border border-[#38BDF8]/45'
                         : lm.side === 'Right'
-                        ? 'bg-[#FF9F0A]/25 text-[#FDE68A] border border-[#FF9F0A]/40'
-                        : 'bg-[#34D399]/25 text-[#A7F3D0] border border-[#34D399]/40'
+                        ? 'bg-[#1C1206]/75 text-[#FDE68A] border border-[#FF9F0A]/45'
+                        : 'bg-[#061A14]/75 text-[#A7F3D0] border border-[#34D399]/45'
                     }`}
                   >
                     {lm.side === 'Left' ? '← Left' : lm.side === 'Right' ? 'Right →' : '↔ Both'}
                   </span>
                 </div>
-                <div className="p-3 space-y-0.5">
-                  <div className="text-[13.5px] font-bold text-white group-hover:text-[#38BDF8] transition leading-tight">
+
+                {/* Bottom Overlay Title & Corridor */}
+                <div className="relative z-10 space-y-0.5">
+                  <div className="text-[13.5px] sm:text-[14px] font-bold text-white group-hover:text-[#38BDF8] transition leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
                     {lm.name}
                   </div>
-                  <div className="text-[11px] text-[#9CA3AF] leading-snug">{lm.subtitle}</div>
-                  <div className="text-[10.5px] font-mono-tabular font-semibold text-[#38BDF8] pt-1">
+                  <div className="text-[11px] text-white/80 leading-snug drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+                    {lm.subtitle}
+                  </div>
+                  <div className="text-[10.5px] font-mono-tabular font-bold text-[#7DD3FC] pt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
                     {lm.routeLabel}
                   </div>
                 </div>
@@ -1451,21 +1503,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <WindowSeatLogo className="w-4 h-4" />
             <span>Window Seat · 3D Scenic Flight Path Guide</span>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-4">
             <button type="button" onClick={onExploreMap} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
               Explore Map
             </button>
-            <button type="button" onClick={onOpenAgents} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
+            <button type="button" onClick={() => scrollToSection('agents')} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
               For Agents
             </button>
             <button type="button" onClick={() => scrollToSection('download')} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
               Download
             </button>
+            <button type="button" onClick={() => scrollToSection('explore-more')} className="text-[#34D399] hover:text-[#6EE7B7] transition cursor-pointer">
+              Explore More
+            </button>
           </div>
         </div>
 
         {/* Explore More · Leave No Trace Outdoor Stewardship Sign-Off */}
-        <div className="max-w-md mx-auto pt-6 border-t border-white/[0.06] flex flex-col items-center gap-2">
+        <div id="explore-more" className="max-w-md mx-auto pt-6 border-t border-white/[0.06] flex flex-col items-center gap-2">
           <div className="w-9 h-9 rounded-full bg-[#34D399]/[0.08] border border-[#34D399]/30 flex items-center justify-center text-[#34D399]">
             <TreePine className="w-4 h-4" strokeWidth={1.8} />
           </div>
