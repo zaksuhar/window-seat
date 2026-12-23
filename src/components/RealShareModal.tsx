@@ -134,6 +134,7 @@ function quadBezierPt(
 function buildShare3DStyle(
   isSatellite: boolean,
   isUrban: boolean,
+  useTerrain3D: boolean,
   routeGeoJson: GeoJSON.FeatureCollection
 ): StyleSpecification {
   const urbanScale = 0.62;
@@ -161,7 +162,7 @@ function buildShare3DStyle(
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
-        maxzoom: 16,
+        maxzoom: 18,
       },
       'dark-basemap': {
         type: 'raster',
@@ -202,8 +203,10 @@ function buildShare3DStyle(
         },
         paint: {
           'raster-opacity': 1,
-          'raster-contrast': 0.08,
-          'raster-saturation': 0.1,
+          'raster-contrast': 0.16,
+          'raster-saturation': 0.24,
+          'raster-brightness-min': 0.02,
+          'raster-brightness-max': 0.98,
         },
       },
       {
@@ -265,13 +268,13 @@ function buildShare3DStyle(
         type: 'hillshade',
         source: 'terrain-dem',
         layout: {
-          visibility: !isSatellite && !isUrban ? 'visible' : 'none',
+          visibility: useTerrain3D ? 'visible' : 'none',
         },
         paint: {
           'hillshade-illumination-direction': 315,
-          'hillshade-exaggeration': 0.86,
+          'hillshade-exaggeration': isSatellite ? 0.38 : 0.86,
           'hillshade-shadow-color': '#02050B',
-          'hillshade-highlight-color': '#93C5FD',
+          'hillshade-highlight-color': isSatellite ? '#FFFFFF' : '#93C5FD',
           'hillshade-accent-color': '#25415E',
         },
       },
@@ -280,10 +283,10 @@ function buildShare3DStyle(
         type: 'fill-extrusion',
         source: 'openfreemap-vector',
         'source-layer': 'building',
-        minzoom: 12,
+        minzoom: 11,
         filter: ['!', ['has', 'hide_3d']],
         layout: {
-          visibility: !isSatellite && isUrban ? 'visible' : 'none',
+          visibility: isUrban ? 'visible' : 'none',
         },
         paint: {
           'fill-extrusion-color': [
@@ -291,15 +294,15 @@ function buildShare3DStyle(
             ['linear'],
             ['coalesce', ['get', 'render_height'], 14],
             0,
-            '#141C28',
+            isSatellite ? '#1E293B' : '#141C28',
             70,
-            '#223044',
+            isSatellite ? '#334155' : '#223044',
             180,
-            '#384F6E',
+            isSatellite ? '#64748B' : '#384F6E',
             320,
-            '#7FA6D6',
+            isSatellite ? '#CBD5E1' : '#7FA6D6',
             395,
-            '#D6EAFF',
+            isSatellite ? '#F1F5F9' : '#D6EAFF',
           ],
           'fill-extrusion-height': [
             '*',
@@ -311,7 +314,7 @@ function buildShare3DStyle(
             ['coalesce', ['get', 'render_min_height'], 0],
             urbanScale,
           ],
-          'fill-extrusion-opacity': 0.96,
+          'fill-extrusion-opacity': isSatellite ? 0.72 : 0.96,
           'fill-extrusion-vertical-gradient': true,
         },
       },
@@ -350,7 +353,9 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
   onClose,
 }) => {
   const [mapStyle, setMapStyle] = useState<'satellite' | 'dark'>(initialMapStyle);
-  const [statusBadge, setStatusBadge] = useState<'shared-link' | 'copied' | 'saved' | null>(null);
+  const [statusBadge, setStatusBadge] = useState<
+    'shared-link' | 'copied' | 'copy-error' | 'saved' | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [poiMapReady, setPoiMapReady] = useState(false);
 
@@ -388,15 +393,29 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     if (!spotlightPoi) return null;
     const lower = spotlightPoi.name.toLowerCase();
     const isPolar = Math.abs(spotlightPoi.lat) >= 64;
+    const isSkyscraper =
+      /\b(empire state|one world trade|willis tower|sears tower|burj khalifa|eiffel tower|space needle|cn tower|transamerica|chrysler building)\b/.test(
+        lower
+      );
     const isUrban =
+      isSkyscraper ||
       spotlightPoi.category === 'Skyline' ||
       spotlightPoi.category === 'Monument' ||
-      /\b(empire state|skyline|downtown|stadium|field|arena|opera house|bridge|tower)\b/.test(lower);
+      /\b(statue of liberty|skyline|downtown|stadium|field|arena|opera house|bridge|tower|manhattan|midtown)\b/.test(
+        lower
+      );
     const isMountain =
       spotlightPoi.category === 'Mountain' ||
       spotlightPoi.category === 'Volcano' ||
       spotlightPoi.category === 'Glacier' ||
-      spotlightPoi.category === 'Canyon';
+      spotlightPoi.category === 'Canyon' ||
+      /\b(mount |mt\.?\s|peak|volcano|glacier|canyon|alps|rockies|sierra|teton|matterhorn|fuji|rainier|denali|kilimanjaro|everest|yosemite|grand canyon)\b/.test(
+        lower
+      );
+
+    // Only apply 30m DEM terrain relief to genuine topographic landmarks;
+    // coastal/island/harbor/urban monuments distort badly under coarse DEM tiles.
+    const useTerrain3D = isMountain && !isUrban;
 
     const { pos } = getPlanePosition(trackCoords, spotlightPoi.progressPct);
     const rawBrng = computeBearingDeg(pos, [spotlightPoi.lon, spotlightPoi.lat]);
@@ -405,12 +424,21 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
 
     return {
       center: [spotlightPoi.lon, spotlightPoi.lat] as [number, number],
-      zoom: isPolar ? 7.6 : isUrban ? 14.12 : isMountain ? 10.75 : 11.7,
-      pitch: isUrban ? 57 : isMountain ? 61 : 58,
+      zoom: isPolar
+        ? 7.6
+        : isSkyscraper
+        ? 14.55
+        : isUrban
+        ? 13.4
+        : useTerrain3D
+        ? 10.2
+        : 11.4,
+      pitch: isSkyscraper ? 56 : isUrban ? 50 : useTerrain3D ? 59 : 44,
       bearing,
-      padTop: isUrban ? 42 : 26,
+      padTop: isSkyscraper ? 48 : isUrban ? 24 : useTerrain3D ? 34 : 18,
       isUrban,
-      terrainExag: isUrban ? 1.15 : isMountain ? 1.95 : 1.7,
+      useTerrain3D,
+      terrainExag: useTerrain3D ? 1.85 : 0,
       pinLiftMeters: isEmpireState ? 444 * 0.62 : 0,
     };
   }, [spotlightPoi, trackCoords]);
@@ -439,7 +467,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
           scrollZoom: false,
           doubleClickZoom: false,
           maxPitch: 76,
-          pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+          pixelRatio: Math.min(window.devicePixelRatio || 2, 2),
           canvasContextAttributes: {
             preserveDrawingBuffer: true,
           },
@@ -447,7 +475,12 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
           zoom: poi3DSpec.zoom,
           pitch: poi3DSpec.pitch,
           bearing: poi3DSpec.bearing,
-          style: buildShare3DStyle(mapStyle === 'satellite', poi3DSpec.isUrban, routeGeoJson),
+          style: buildShare3DStyle(
+            mapStyle === 'satellite',
+            poi3DSpec.isUrban,
+            poi3DSpec.useTerrain3D,
+            routeGeoJson
+          ),
         });
 
         poiMapRef.current = map;
@@ -462,8 +495,8 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
           const pt = map.project(poi3DSpec.center);
           if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
           let liftPx = 0;
-          if (poi3DSpec.pinLiftMeters > 0 && mapStyle === 'dark') {
-            const h = poiMapContainerRef.current?.clientHeight || 212;
+          if (poi3DSpec.pinLiftMeters > 0) {
+            const h = poiMapContainerRef.current?.clientHeight || 260;
             const z = map.getZoom();
             const p = map.getPitch();
             const camDist = (0.5 / Math.tan(FOV_RAD / 2)) * h;
@@ -491,20 +524,22 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
 
         map.on('load', () => {
           if (cancelled || !map) return;
-          try {
-            map.setTerrain({
-              source: 'terrain-dem',
-              exaggeration: poi3DSpec.terrainExag,
-            });
-          } catch {
-            // ignore if DEM unavailable
+          if (poi3DSpec.useTerrain3D && poi3DSpec.terrainExag > 0) {
+            try {
+              map.setTerrain({
+                source: 'terrain-dem',
+                exaggeration: poi3DSpec.terrainExag,
+              });
+            } catch {
+              // ignore if DEM unavailable
+            }
           }
           setPoiMapReady(true);
           syncPin();
 
           const stepOrbit = () => {
             if (cancelled || !map) return;
-            const targetBrng = poi3DSpec.bearing + orbitDir * 16;
+            const targetBrng = poi3DSpec.bearing + orbitDir * 14;
             orbitDir *= -1;
             map.easeTo({
               center: poi3DSpec.center,
@@ -558,9 +593,20 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     setVis('dark-water', !isSat);
     setVis('dark-park', !isSat);
     setVis('dark-roads', !isSat);
-    setVis('terrain-hillshade', !isSat && !poi3DSpec.isUrban);
-    setVis('city-3d-buildings', !isSat && poi3DSpec.isUrban);
+    setVis('terrain-hillshade', poi3DSpec.useTerrain3D);
+    setVis('city-3d-buildings', poi3DSpec.isUrban);
     try {
+      if (map.getLayer('terrain-hillshade')) {
+        map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', isSat ? 0.38 : 0.86);
+        map.setPaintProperty(
+          'terrain-hillshade',
+          'hillshade-highlight-color',
+          isSat ? '#FFFFFF' : '#93C5FD'
+        );
+      }
+      if (map.getLayer('city-3d-buildings')) {
+        map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', isSat ? 0.72 : 0.96);
+      }
       map.triggerRepaint();
     } catch {
       // ignore
@@ -662,11 +708,11 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     } sights on Window Seat`;
   }, [bestLetter, cleanPoiTitle, flight, recommendedSide, spotlightPoi, winningRating]);
 
-  const flashBadge = (kind: 'shared-link' | 'copied' | 'saved') => {
+  const flashBadge = (kind: 'shared-link' | 'copied' | 'copy-error' | 'saved') => {
     setStatusBadge(kind);
     window.setTimeout(() => {
       setStatusBadge((curr) => (curr === kind ? null : curr));
-    }, 2200);
+    }, 2400);
   };
 
   const activeSide = spotlightPoi?.side ?? recommendedSide;
@@ -677,13 +723,13 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     activeSide === 'LEFT' ? '← Left' : activeSide === 'RIGHT' ? 'Right →' : '↔ Both';
 
   /**
-   * Renders a crisp 1080x800 2x Retina PNG matching whichever card mode is active:
-   * - POI Mode: composites the live pitched 3D MapLibre WebGL canvas of that POI + Landmark Name + From -> To Airports
-   * - Flight Overview Mode: renders the compact Flight Overview card with Satellite/Dark stage, glowing curved Flight Path arc + colored POI dots, Best Rating, # of POIs, and Left vs Right score boxes
+   * Renders a crisp 1080x1080 (1:1 Square) Retina PNG for easy social sharing:
+   * - POI Mode: composites the live pitched 3D MapLibre WebGL canvas of that POI + Landmark Name + Airport-Code Route
+   * - Flight Overview Mode: renders the square Flight Overview card with Satellite/Dark stage, glowing curved Flight Path arc + colored POI dots, Best Rating, # of POIs, and Left vs Right score boxes
    */
   const renderCardBlob = useCallback(async (): Promise<Blob | null> => {
     const W = 1080;
-    const H = spotlightPoi ? 780 : 820;
+    const H = 1080;
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -761,8 +807,8 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     };
 
     if (spotlightPoi && cleanPoiTitle) {
-      // === MODE A: 3D POI SHARE CARD ===
-      const BANNER_H = 470;
+      // === MODE A: 1:1 SQUARE 3D POI SHARE CARD ===
+      const BANNER_H = 740;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, W, BANNER_H);
@@ -771,6 +817,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
       ctx.fillRect(0, 0, W, BANNER_H);
 
       let drewWebGL3D = false;
+      let drawRect: { dx: number; dy: number; dw: number; dh: number } | null = null;
       const liveMap = poiMapRef.current;
       if (liveMap) {
         try {
@@ -780,7 +827,10 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
             const scale = Math.max(W / glCanvas.width, BANNER_H / glCanvas.height);
             const dw = glCanvas.width * scale;
             const dh = glCanvas.height * scale;
-            ctx.drawImage(glCanvas, (W - dw) * 0.5, (BANNER_H - dh) * 0.5, dw, dh);
+            const dx = (W - dw) * 0.5;
+            const dy = (BANNER_H - dh) * 0.5;
+            ctx.drawImage(glCanvas, dx, dy, dw, dh);
+            drawRect = { dx, dy, dw, dh };
             drewWebGL3D = true;
           }
         } catch {
@@ -792,22 +842,25 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
         await drawTileMosaic(BANNER_H);
       }
 
-      const fade = ctx.createLinearGradient(0, BANNER_H * 0.45, 0, BANNER_H);
+      const fade = ctx.createLinearGradient(0, BANNER_H * 0.58, 0, BANNER_H);
       fade.addColorStop(0, 'rgba(9, 12, 18, 0)');
       fade.addColorStop(0.76, 'rgba(9, 12, 18, 0.58)');
       fade.addColorStop(1, '#090C12');
       ctx.fillStyle = fade;
       ctx.fillRect(0, 0, W, BANNER_H);
 
-      // Center 3D Pin on canvas
+      // Center 3D Pin on canvas (aligned to cover-crop transform)
       let pinCanvasX = W * 0.5;
       let pinCanvasY = BANNER_H * 0.5;
-      if (drewWebGL3D && liveMap && poi3DSpec) {
+      if (drewWebGL3D && liveMap && poi3DSpec && drawRect) {
         const cont = poiMapContainerRef.current;
         const pt = liveMap.project(poi3DSpec.center);
         if (cont && cont.clientWidth > 0 && cont.clientHeight > 0) {
-          pinCanvasX = (pt.x / cont.clientWidth) * W;
-          pinCanvasY = Math.max(46, Math.min(BANNER_H - 54, (pt.y / cont.clientHeight) * BANNER_H));
+          pinCanvasX = drawRect.dx + (pt.x / cont.clientWidth) * drawRect.dw;
+          pinCanvasY = Math.max(
+            54,
+            Math.min(BANNER_H - 54, drawRect.dy + (pt.y / cont.clientHeight) * drawRect.dh)
+          );
         }
       }
 
@@ -850,26 +903,26 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
       ctx.fillStyle = sideColorHex;
       ctx.fillText(sidePill, W - 40 - spW + 22, 67);
 
-      // Body: Emblem + Landmark Name + From -> To Airport
-      const bodyY = BANNER_H + 16;
-      drawEmblem(48, bodyY, 84);
+      // Body: Emblem + Landmark Name + Single-Line Airport-Code Route
+      const bodyY = BANNER_H + 34;
+      drawEmblem(48, bodyY, 88);
 
       ctx.fillStyle = '#FFFFFF';
       ctx.font = `800 44px ${fontStack}`;
-      ctx.fillText(fitCanvasText(ctx, cleanPoiTitle, W - 210), 154, bodyY + 43);
+      ctx.fillText(fitCanvasText(ctx, cleanPoiTitle, W - 210), 158, bodyY + 42);
 
       const altStr = estimateFlightAltitude(flight, spotlightPoi.progressPct).formattedFt;
-      const subLine = `${flight.origin.city} (${flight.origin.iata}) → ${flight.destination.city} (${flight.destination.iata}) · ${formatDurationShort(
+      const subLine = `${flight.origin.iata} → ${flight.destination.iata} · ${formatDurationShort(
         spotlightPoi.etaMinutes
       )} · ${altStr}`;
       ctx.fillStyle = '#9CA3AF';
-      ctx.font = `600 23px ${fontStack}`;
-      ctx.fillText(fitCanvasText(ctx, subLine, W - 210), 154, bodyY + 79);
+      ctx.font = `600 25px ${fontStack}`;
+      ctx.fillText(fitCanvasText(ctx, subLine, W - 210), 158, bodyY + 80);
 
       // Bottom flight progress bar with POI dots
       const trackX = 54;
       const trackW = W - 108;
-      const trackY = H - 90;
+      const trackY = H - 110;
       drawRoundedRect(ctx, trackX, trackY - 4, trackW, 8, 4);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.fill();
@@ -903,17 +956,17 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
 
       ctx.font = `700 20px ${fontStack}`;
       ctx.fillStyle = '#9CA3AF';
-      ctx.fillText(flight.origin.iata, trackX, trackY + 38);
+      ctx.fillText(flight.origin.iata, trackX, trackY + 46);
       ctx.fillStyle = '#38BDF8';
       const brandTxt = 'Window Seat · 3D Flight Guide';
       const brandW = ctx.measureText(brandTxt).width;
-      ctx.fillText(brandTxt, W * 0.5 - brandW * 0.5, trackY + 38);
+      ctx.fillText(brandTxt, W * 0.5 - brandW * 0.5, trackY + 46);
       ctx.fillStyle = '#9CA3AF';
       const destW = ctx.measureText(flight.destination.iata).width;
-      ctx.fillText(flight.destination.iata, trackX + trackW - destW, trackY + 38);
+      ctx.fillText(flight.destination.iata, trackX + trackW - destW, trackY + 46);
     } else {
-      // === MODE B: FLIGHT OVERVIEW MINI CARD ===
-      const STAGE_H = 385;
+      // === MODE B: 1:1 SQUARE FLIGHT OVERVIEW CARD ===
+      const STAGE_H = 500;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, W, STAGE_H);
@@ -923,7 +976,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
         ctx.fillStyle = '#07111E';
         ctx.fillRect(0, 0, W, STAGE_H);
         await drawTileMosaic(STAGE_H);
-        ctx.fillStyle = 'rgba(6, 10, 18, 0.56)';
+        ctx.fillStyle = 'rgba(6, 10, 18, 0.52)';
         ctx.fillRect(0, 0, W, STAGE_H);
       } else {
         const bgGrad = ctx.createLinearGradient(0, 0, 0, STAGE_H);
@@ -941,7 +994,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
           ctx.lineTo(gx, STAGE_H);
           ctx.stroke();
         }
-        for (let gy = 85; gy < STAGE_H; gy += 95) {
+        for (let gy = 95; gy < STAGE_H; gy += 100) {
           ctx.beginPath();
           ctx.moveTo(0, gy);
           ctx.lineTo(W, gy);
@@ -949,7 +1002,7 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
         }
       }
 
-      const stageFade = ctx.createLinearGradient(0, STAGE_H * 0.62, 0, STAGE_H);
+      const stageFade = ctx.createLinearGradient(0, STAGE_H * 0.65, 0, STAGE_H);
       stageFade.addColorStop(0, 'rgba(9, 12, 18, 0)');
       stageFade.addColorStop(1, '#090C12');
       ctx.fillStyle = stageFade;
@@ -959,36 +1012,36 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
       const topLeftTxt = `3D Flight Path · ${formatDurationShort(flight.durationMinutes)}`;
       ctx.font = `700 22px ${fontStack}`;
       const tlW = ctx.measureText(topLeftTxt).width + 40;
-      drawRoundedRect(ctx, 40, 32, tlW, 46, 23);
+      drawRoundedRect(ctx, 40, 34, tlW, 46, 23);
       ctx.fillStyle = 'rgba(6, 9, 15, 0.82)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = '#E2E8F0';
-      ctx.fillText(topLeftTxt, 60, 62);
+      ctx.fillText(topLeftTxt, 60, 64);
 
       const bestPillTxt = `${winningRating.toFixed(1)} Best · ${
         recommendedSide === 'LEFT' ? '← Left' : 'Right →'
       }`;
       ctx.font = `800 22px ${fontStack}`;
       const bpW = ctx.measureText(bestPillTxt).width + 42;
-      drawRoundedRect(ctx, W - 40 - bpW, 32, bpW, 46, 23);
+      drawRoundedRect(ctx, W - 40 - bpW, 34, bpW, 46, 23);
       ctx.fillStyle = 'rgba(16, 46, 36, 0.88)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = '#34D399';
-      ctx.fillText(bestPillTxt, W - 40 - bpW + 21, 62);
+      ctx.fillText(bestPillTxt, W - 40 - bpW + 21, 64);
 
       // Curved Flight Path Arc + Color-Coded POI Dots + Origin / Destination Pills
       const x0 = 112;
-      const y0 = 282;
+      const y0 = 368;
       const cx = W * 0.5;
-      const cy = 92;
+      const cy = 122;
       const x1 = W - 112;
-      const y1 = 274;
+      const y1 = 358;
 
       // Soft glow behind arc
       ctx.save();
@@ -1029,11 +1082,11 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
 
         ctx.font = `800 22px ${fontStack}`;
         const pw = ctx.measureText(ep.code).width + 34;
-        drawRoundedRect(ctx, ep.x - pw / 2, ep.y + 20, pw, 40, 20);
+        drawRoundedRect(ctx, ep.x - pw / 2, ep.y + 24, pw, 40, 20);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
         ctx.fillStyle = '#000000';
-        ctx.fillText(ep.code, ep.x - pw / 2 + 17, ep.y + 47);
+        ctx.fillText(ep.code, ep.x - pw / 2 + 17, ep.y + 51);
       }
 
       // Colored POI Dots along the curved Flight Path
@@ -1051,18 +1104,20 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
       }
       ctx.restore();
 
-      // Overview Body Header: Emblem + Route + Best Side + # of POIs
-      const bodyY = STAGE_H + 10;
-      drawEmblem(48, bodyY, 82);
+      // Overview Body Header: Emblem + Airport Codes + Best Side + # of POIs
+      const bodyY = STAGE_H + 34;
+      drawEmblem(48, bodyY, 86);
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `800 42px ${fontStack}`;
-      ctx.fillText(`${flight.origin.iata} → ${flight.destination.iata}`, 152, bodyY + 42);
+      ctx.font = `800 44px ${fontStack}`;
+      ctx.fillText(`${flight.origin.iata} → ${flight.destination.iata}`, 154, bodyY + 42);
 
       ctx.fillStyle = '#9CA3AF';
-      ctx.font = `600 23px ${fontStack}`;
-      const citySub = `${flight.origin.city} to ${flight.destination.city} · ${flight.distanceMiles.toLocaleString()} mi`;
-      ctx.fillText(fitCanvasText(ctx, citySub, 560), 152, bodyY + 76);
+      ctx.font = `600 24px ${fontStack}`;
+      const routeMeta = `${flight.distanceMiles.toLocaleString()} mi · ${formatDurationShort(
+        flight.durationMinutes
+      )}`;
+      ctx.fillText(fitCanvasText(ctx, routeMeta, 540), 154, bodyY + 78);
 
       // Right Stats: Best Side & # of POIs
       ctx.textAlign = 'right';
@@ -1075,21 +1130,21 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
       );
       ctx.fillStyle = '#9CA3AF';
       ctx.font = `600 20px ${fontStack}`;
-      ctx.fillText('Best Side', W - 190, bodyY + 72);
+      ctx.fillText('Best Side', W - 190, bodyY + 74);
 
       ctx.fillStyle = '#FFFFFF';
       ctx.font = `800 38px ${fontStack}`;
       ctx.fillText(`${flight.pois.length}`, W - 52, bodyY + 42);
       ctx.fillStyle = '#9CA3AF';
       ctx.font = `600 20px ${fontStack}`;
-      ctx.fillText(flight.pois.length === 1 ? 'Sight' : 'POIs', W - 52, bodyY + 72);
+      ctx.fillText(flight.pois.length === 1 ? 'Sight' : 'POIs', W - 52, bodyY + 74);
       ctx.textAlign = 'left';
 
       // Two Side-by-Side Left vs Right Mini Verdict Cards
-      const cardsY = bodyY + 112;
+      const cardsY = bodyY + 132;
       const cardGap = 24;
       const cardW = (W - 96 - cardGap) / 2;
-      const cardH = 196;
+      const cardH = 264;
 
       const sideBoxes = [
         {
@@ -1119,41 +1174,41 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
         ctx.stroke();
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = `800 27px ${fontStack}`;
-        ctx.fillText(box.title, box.x + 28, cardsY + 52);
+        ctx.font = `800 28px ${fontStack}`;
+        ctx.fillText(box.title, box.x + 28, cardsY + 58);
 
         const scoreTxt = box.score.toFixed(1);
         ctx.font = `800 24px ${fontStack}`;
         const sw = ctx.measureText(scoreTxt).width + 32;
-        drawRoundedRect(ctx, box.x + cardW - 28 - sw, cardsY + 24, sw, 40, 20);
+        drawRoundedRect(ctx, box.x + cardW - 28 - sw, cardsY + 30, sw, 40, 20);
         ctx.fillStyle = box.isWinner ? '#34D399' : '#FBBF24';
         ctx.fill();
         ctx.fillStyle = '#000000';
-        ctx.fillText(scoreTxt, box.x + cardW - 28 - sw + 16, cardsY + 52);
+        ctx.fillText(scoreTxt, box.x + cardW - 28 - sw + 16, cardsY + 58);
 
         ctx.fillStyle = box.isWinner ? '#34D399' : '#6B7280';
-        ctx.font = `700 20px ${fontStack}`;
+        ctx.font = `700 21px ${fontStack}`;
         ctx.fillText(
           box.isWinner ? 'Recommended Window' : 'Opposite Window',
           box.x + 28,
-          cardsY + 94
+          cardsY + 112
         );
 
         ctx.fillStyle = '#D1D5DB';
-        ctx.font = `500 22px ${fontStack}`;
+        ctx.font = `500 23px ${fontStack}`;
         ctx.fillText(
           fitCanvasText(ctx, box.highlights, cardW - 56),
           box.x + 28,
-          cardsY + 144
+          cardsY + 172
         );
       }
 
       // Subtle Brand Footer
       ctx.fillStyle = '#38BDF8';
-      ctx.font = `700 20px ${fontStack}`;
+      ctx.font = `700 21px ${fontStack}`;
       const footerTxt = 'Window Seat · 3D Scenic Flight Path Guide';
       const fw = ctx.measureText(footerTxt).width;
-      ctx.fillText(footerTxt, W * 0.5 - fw * 0.5, H - 28);
+      ctx.fillText(footerTxt, W * 0.5 - fw * 0.5, H - 52);
     }
 
     ctx.restore();
@@ -1163,7 +1218,11 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     ctx.stroke();
 
     return new Promise((resolve) => {
-      canvas.toBlob((b) => resolve(b), 'image/png', 1);
+      try {
+        canvas.toBlob((b) => resolve(b), 'image/png', 1);
+      } catch {
+        resolve(null);
+      }
     });
   }, [
     backdropCoords,
@@ -1214,27 +1273,61 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
     if (busy) return;
     setBusy(true);
     try {
-      const blob = await renderCardBlob();
-      if (
-        blob &&
+      const canWriteImage =
         typeof navigator !== 'undefined' &&
-        navigator.clipboard &&
+        !!navigator.clipboard &&
         typeof navigator.clipboard.write === 'function' &&
-        typeof ClipboardItem !== 'undefined'
-      ) {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        typeof ClipboardItem !== 'undefined';
+
+      if (canWriteImage) {
+        // Pass Promise<Blob> synchronously inside the tap/click gesture so Safari/iOS
+        // preserves user activation while the 1080x1080 PNG renders.
+        const blobPromise = renderCardBlob().then((b) => {
+          if (!b) throw new Error('Could not render share image');
+          return b;
+        });
+        try {
+          await navigator.clipboard.write([
+            new ClipboardItem({ 'image/png': blobPromise }),
+          ]);
+          flashBadge('copied');
+          return;
+        } catch {
+          // Fallback for browsers whose ClipboardItem requires a resolved Blob
+          const resolvedBlob = await blobPromise;
+          await navigator.clipboard.write([
+            new ClipboardItem({ 'image/png': resolvedBlob }),
+          ]);
+          flashBadge('copied');
+          return;
+        }
+      }
+
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
         flashBadge('copied');
         return;
       }
-      await navigator.clipboard?.writeText(`${shareText}\n${shareUrl}`);
-      flashBadge('copied');
+      throw new Error('Clipboard unavailable');
     } catch {
       try {
-        await navigator.clipboard?.writeText(`${shareText}\n${shareUrl}`);
-        flashBadge('copied');
+        const ta = document.createElement('textarea');
+        ta.value = `${shareText}\n${shareUrl}`;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (ok) {
+          flashBadge('copied');
+          return;
+        }
       } catch {
         // ignore
       }
+      flashBadge('copy-error');
     } finally {
       setBusy(false);
     }
@@ -1333,11 +1426,11 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
           </div>
         </div>
 
-        {/* Shareable Visual Card (3D POI Imagery View OR Compact Flight Overview Little Card) */}
+        {/* Shareable Visual Card (1:1 Square 3D POI Imagery View OR Square Flight Overview Card) */}
         {spotlightPoi && cleanPoiTitle ? (
-          <div className="rounded-[22px] bg-[#0B0E15] border border-white/[0.13] overflow-hidden shadow-[0_16px_44px_rgba(0,0,0,0.8)]">
+          <div className="aspect-square flex flex-col rounded-[22px] bg-[#0B0E15] border border-white/[0.13] overflow-hidden shadow-[0_16px_44px_rgba(0,0,0,0.8)]">
             {/* Live Pitched 3D Imagery Stage of the Selected POI */}
-            <div className="relative h-[214px] w-full overflow-hidden bg-[#070B12]">
+            <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#070B12]">
               {/* Instantaneous Tile Backdrop While 3D DEM & Vector Extrusions Hydrate */}
               <div
                 aria-hidden="true"
@@ -1403,19 +1496,19 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
               </div>
             </div>
 
-            {/* POI Card Details: Landmark Name + From -> To Airport + Route Track */}
-            <div className="px-4 pb-4 pt-2.5 space-y-2.5">
+            {/* POI Card Details: Landmark Name + Single-Line Airport-Code Route + Route Track */}
+            <div className="shrink-0 px-4 pb-4 pt-2.5 space-y-2.5">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#05070B] border border-white/[0.12] flex items-center justify-center shrink-0">
                   <WindowSeatLogo className="w-5 h-5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[16px] font-extrabold text-white tracking-tight leading-snug">
+                  <div className="text-[16px] font-extrabold text-white tracking-tight leading-snug truncate">
                     {cleanPoiTitle}
                   </div>
-                  <div className="text-[11.5px] text-white/65 font-medium leading-snug mt-0.5">
-                    {flight.origin.city} ({flight.origin.iata}) → {flight.destination.city} (
-                    {flight.destination.iata}) · {formatDurationShort(spotlightPoi.etaMinutes)} ·{' '}
+                  <div className="text-[11.5px] text-white/65 font-medium font-mono-tabular leading-snug mt-0.5 whitespace-nowrap truncate">
+                    {flight.origin.iata} → {flight.destination.iata} ·{' '}
+                    {formatDurationShort(spotlightPoi.etaMinutes)} ·{' '}
                     {estimateFlightAltitude(flight, spotlightPoi.progressPct).formattedFt}
                   </div>
                 </div>
@@ -1453,10 +1546,10 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
             </div>
           </div>
         ) : (
-          /* Compact Flight Overview Little Card: Flight Path + Best Rating + # of POIs + Left vs Right */
-          <div className="rounded-[22px] bg-[#0A0C12] border border-white/[0.13] overflow-hidden shadow-[0_16px_44px_rgba(0,0,0,0.8)]">
+          /* 1:1 Square Flight Overview Card: Flight Path + Best Rating + # of POIs + Left vs Right */
+          <div className="aspect-square flex flex-col rounded-[22px] bg-[#0A0C12] border border-white/[0.13] overflow-hidden shadow-[0_16px_44px_rgba(0,0,0,0.8)]">
             {/* Flight Path Arc Header (Dark Aviation Stage or Satellite Corridor Mosaic) */}
-            <div className="relative h-[168px] w-full overflow-hidden bg-gradient-to-b from-[#060A13] via-[#0B1424] to-[#0A0C12] p-3.5 flex flex-col justify-between">
+            <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-gradient-to-b from-[#060A13] via-[#0B1424] to-[#0A0C12] p-3.5 flex flex-col justify-between">
               {mapStyle === 'satellite' && (
                 <>
                   <div
@@ -1562,14 +1655,14 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
             </div>
 
             {/* Little Card Body: Route + Best Rating + # of POIs + Left vs Right Mini Verdict */}
-            <div className="p-4 bg-[#0A0C12] border-t border-white/[0.08] space-y-3">
+            <div className="shrink-0 p-4 bg-[#0A0C12] border-t border-white/[0.08] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-[16px] font-extrabold text-white leading-tight">
+                  <div className="text-[16px] font-extrabold text-white leading-tight font-mono-tabular whitespace-nowrap truncate">
                     {flight.origin.iata} → {flight.destination.iata}
                   </div>
-                  <div className="text-[11.5px] text-[#9CA3AF] mt-0.5">
-                    {flight.origin.city} to {flight.destination.city} ·{' '}
+                  <div className="text-[11.5px] text-[#9CA3AF] mt-0.5 whitespace-nowrap truncate">
+                    {flight.distanceMiles.toLocaleString()} mi ·{' '}
                     {formatDurationShort(flight.durationMinutes)}
                   </div>
                 </div>
@@ -1646,22 +1739,22 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
           </div>
         )}
 
-        {/* Unified Action Row Directly Beneath Card: Share Link · Copy to Clipboard · Save to Photos */}
+        {/* Unified Action Row Directly Beneath Card: Share Link · Copy Image · Save Photo */}
         <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={handleShareLink}
-            className="h-11 px-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] active:scale-[0.98] flex items-center justify-center gap-1.5 text-[11.5px] sm:text-[12px] font-bold text-white transition cursor-pointer whitespace-nowrap"
+            className="h-11 px-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] active:scale-[0.98] flex items-center justify-center gap-1.5 min-w-0 overflow-hidden text-[11.5px] sm:text-[12px] font-bold text-white transition cursor-pointer whitespace-nowrap"
           >
             {statusBadge === 'shared-link' ? (
               <>
                 <Check className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
-                <span className="text-[#34D399]">Link Copied</span>
+                <span className="text-[#34D399] truncate">Link Copied</span>
               </>
             ) : (
               <>
                 <Share2 className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-                <span>Share Link</span>
+                <span className="truncate">Share Link</span>
               </>
             )}
           </button>
@@ -1670,17 +1763,19 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
             type="button"
             onClick={handleCopyToClipboard}
             disabled={busy}
-            className="h-11 px-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] disabled:opacity-60 active:scale-[0.98] flex items-center justify-center gap-1.5 text-[11.5px] sm:text-[12px] font-bold text-white transition cursor-pointer whitespace-nowrap"
+            className="h-11 px-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] disabled:opacity-60 active:scale-[0.98] flex items-center justify-center gap-1.5 min-w-0 overflow-hidden text-[11.5px] sm:text-[12px] font-bold text-white transition cursor-pointer whitespace-nowrap"
           >
             {statusBadge === 'copied' ? (
               <>
                 <Check className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
-                <span className="text-[#34D399]">Copied</span>
+                <span className="text-[#34D399] truncate">Copied!</span>
               </>
+            ) : statusBadge === 'copy-error' ? (
+              <span className="text-amber-300 truncate">Try Save Photo</span>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 text-white/85 shrink-0" />
-                <span>Copy to Clipboard</span>
+                <span className="truncate">Copy Image</span>
               </>
             )}
           </button>
@@ -1689,17 +1784,17 @@ export const RealShareModal: React.FC<RealShareModalProps> = ({
             type="button"
             onClick={handleSaveToPhotos}
             disabled={busy}
-            className="h-11 px-2 rounded-2xl bg-[#38BDF8]/16 hover:bg-[#38BDF8]/26 border border-[#38BDF8]/40 disabled:opacity-60 active:scale-[0.98] flex items-center justify-center gap-1.5 text-[11.5px] sm:text-[12px] font-bold text-white transition cursor-pointer whitespace-nowrap"
+            className="h-11 px-2 rounded-2xl bg-[#38BDF8]/16 hover:bg-[#38BDF8]/26 border border-[#38BDF8]/40 disabled:opacity-60 active:scale-[0.98] flex items-center justify-center gap-1.5 min-w-0 overflow-hidden text-[11.5px] sm:text-[12px] font-bold text-white transition cursor-pointer whitespace-nowrap"
           >
             {statusBadge === 'saved' ? (
               <>
                 <Check className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
-                <span className="text-[#34D399]">Saved</span>
+                <span className="text-[#34D399] truncate">Saved!</span>
               </>
             ) : (
               <>
                 <Download className="w-3.5 h-3.5 text-[#7DD3FC] shrink-0" />
-                <span>Save to Photos</span>
+                <span className="truncate">Save Photo</span>
               </>
             )}
           </button>
