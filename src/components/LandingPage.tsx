@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bot,
@@ -10,13 +10,19 @@ import {
   Eye,
   Lock,
   Plane,
-  Search,
   Sparkles,
   Sun,
   WifiOff,
   X,
 } from 'lucide-react';
-import { findAirport } from '../data/airports';
+import {
+  findAirport,
+  getGlobalAirportCount,
+  hydrateGlobalAirports,
+  searchAirports,
+  subscribeAirportsHydrated,
+} from '../data/airports';
+import { loadGlobalAirports } from '../utils/geoDataLoader';
 import { WindowSeatLogo } from './WindowSeatLogo';
 import { HeroMini3DPreview } from './HeroMini3DPreview';
 
@@ -339,11 +345,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [heroFrom, setHeroFrom] = useState('');
   const [heroTo, setHeroTo] = useState('');
+  const [showHeroFromAc, setShowHeroFromAc] = useState(false);
+  const [showHeroToAc, setShowHeroToAc] = useState(false);
   const [heroError, setHeroError] = useState<string | null>(null);
+  const [airportsRev, setAirportsRev] = useState<number>(() => getGlobalAirportCount());
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [scrollMorphT, setScrollMorphT] = useState<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribeAirportsHydrated(() => setAirportsRev(getGlobalAirportCount()));
+    if (getGlobalAirportCount() < 100) {
+      loadGlobalAirports()
+        .then((airportMap) => hydrateGlobalAirports(Array.from(airportMap.values())))
+        .catch(() => undefined);
+    }
+    return unsub;
+  }, []);
+
+  const heroFromSuggestions = useMemo(() => searchAirports(heroFrom, 8), [heroFrom, airportsRev]);
+  const heroToSuggestions = useMemo(() => searchAirports(heroTo, 8), [heroTo, airportsRev]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -531,19 +553,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </header>
 
       {/* Hero Section — Flighty Dark Mode Composition */}
-      <section id="overview" className="relative pt-12 sm:pt-18 pb-20 px-4 sm:px-6 overflow-hidden">
+      <section id="overview" className="relative pt-9 sm:pt-14 pb-20 px-4 sm:px-6 overflow-x-clip">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[780px] h-[420px] rounded-full bg-[#38BDF8]/[0.08] blur-[120px]"
         />
 
-        <div className="max-w-3xl mx-auto text-center space-y-5 relative z-10">
+        <div className="max-w-3xl mx-auto text-center space-y-4 relative z-20">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111317] border border-white/[0.1] text-[11px] font-semibold text-[#38BDF8]">
             <Sparkles className="w-3 h-3" />
             <span>3D Scenic Flight Path Guide</span>
           </div>
 
-          <h1 className="font-display text-[42px] sm:text-[60px] font-bold tracking-[-0.03em] text-white leading-[1.03]">
+          <h1 className="font-display text-[40px] sm:text-[58px] font-bold tracking-[-0.03em] text-white leading-[1.03]">
             Window Seat
           </h1>
 
@@ -551,12 +573,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             Pick the best side so you never miss a sight in flight.
           </p>
 
-          {/* Primary CTA -> Clean Line Break -> Instant From -> To Route Checker */}
-          <div className="pt-1 flex flex-col items-center gap-5">
+          {/* Primary CTA -> Clean Line Break -> Side-by-Side Global Airport Picker + Check Side Pill */}
+          <div className="pt-1 flex flex-col items-center gap-4">
             <button
               type="button"
               onClick={onExploreMap}
-              className="h-12 px-8 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-[14px] font-bold inline-flex items-center gap-2 shadow-[0_12px_36px_rgba(255,255,255,0.12)] transition cursor-pointer"
+              className="h-11 px-8 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-[14px] font-bold inline-flex items-center gap-2 shadow-[0_12px_36px_rgba(255,255,255,0.12)] transition cursor-pointer"
             >
               <span>Explore Map</span>
               <ArrowRight className="w-4 h-4" />
@@ -572,52 +594,119 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <form
               onSubmit={handleHeroRouteSubmit}
-              className="w-full max-w-lg rounded-2xl bg-[#0A0B0E] border border-white/[0.1] p-2 shadow-2xl"
+              className="w-full max-w-md rounded-2xl bg-[#0A0B0E] border border-white/[0.1] p-2 space-y-2 shadow-2xl"
             >
-              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                {/* Side-by-Side From Input + Global Airport Dropdown */}
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={heroFrom}
+                    onFocus={() => setShowHeroFromAc(true)}
+                    onBlur={() => window.setTimeout(() => setShowHeroFromAc(false), 140)}
                     onChange={(e) => {
                       setHeroFrom(e.target.value);
+                      setShowHeroFromAc(true);
                       setHeroError(null);
                     }}
-                    placeholder="From (e.g. JFK)"
+                    placeholder="↗ From (e.g. JFK)"
                     aria-label="Departure airport or city"
-                    className="w-full h-10 pl-8 pr-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/35 focus:outline-none focus:border-white/35"
+                    autoComplete="off"
+                    className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
                   />
+                  {showHeroFromAc && heroFromSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 sm:w-[280px] top-[calc(100%+6px)] z-50 max-h-[250px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.92)] divide-y divide-white/[0.06] text-left">
+                      {heroFromSuggestions.map((a) => (
+                        <button
+                          key={a.iata}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setHeroFrom(`${a.iata} · ${a.city}`);
+                            setShowHeroFromAc(false);
+                            setHeroError(null);
+                          }}
+                          className="w-full px-3 py-2 hover:bg-white/[0.08] flex items-center justify-between gap-2 transition cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[12px] font-bold text-white leading-tight">
+                              {a.city}{a.country ? `, ${a.country}` : ''}
+                            </div>
+                            <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
+                          </div>
+                          <span className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                            {a.iata}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-white/35 shrink-0" />
-                <input
-                  type="text"
-                  value={heroTo}
-                  onChange={(e) => {
-                    setHeroTo(e.target.value);
-                    setHeroError(null);
-                  }}
-                  placeholder="To (e.g. YVR)"
-                  aria-label="Destination airport or city"
-                  className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/35 focus:outline-none focus:border-white/35"
-                />
-                <button
-                  type="submit"
-                  className="h-10 px-4 rounded-full bg-[#38BDF8]/[0.12] hover:bg-[#38BDF8]/[0.22] active:scale-[0.98] border-[1.5px] border-[#38BDF8] text-[#38BDF8] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                >
-                  <span>Check Side</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+
+                {/* Side-by-Side To Input + Global Airport Dropdown */}
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={heroTo}
+                    onFocus={() => setShowHeroToAc(true)}
+                    onBlur={() => window.setTimeout(() => setShowHeroToAc(false), 140)}
+                    onChange={(e) => {
+                      setHeroTo(e.target.value);
+                      setShowHeroToAc(true);
+                      setHeroError(null);
+                    }}
+                    placeholder="↘ To (e.g. YVR)"
+                    aria-label="Destination airport or city"
+                    autoComplete="off"
+                    className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
+                  />
+                  {showHeroToAc && heroToSuggestions.length > 0 && (
+                    <div className="absolute right-0 left-0 sm:left-auto sm:w-[280px] top-[calc(100%+6px)] z-50 max-h-[250px] overflow-y-auto sheet-scroll rounded-2xl bg-[#111319] border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.92)] divide-y divide-white/[0.06] text-left">
+                      {heroToSuggestions.map((a) => (
+                        <button
+                          key={a.iata}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setHeroTo(`${a.iata} · ${a.city}`);
+                            setShowHeroToAc(false);
+                            setHeroError(null);
+                          }}
+                          className="w-full px-3 py-2 hover:bg-white/[0.08] flex items-center justify-between gap-2 transition cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[12px] font-bold text-white leading-tight">
+                              {a.city}{a.country ? `, ${a.country}` : ''}
+                            </div>
+                            <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
+                          </div>
+                          <span className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
+                            {a.iata}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
+
+              <button
+                type="submit"
+                className="w-full h-10 px-4 rounded-full bg-[#38BDF8]/[0.12] hover:bg-[#38BDF8]/[0.22] active:scale-[0.98] border-[1.5px] border-[#38BDF8] text-[#38BDF8] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                <span>Check Side</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+
               {heroError && (
-                <p className="text-[11px] text-[#FBBF24] text-left px-2 pt-2">{heroError}</p>
+                <p className="text-[11px] text-[#FBBF24] text-left px-2 pt-0.5">{heroError}</p>
               )}
             </form>
           </div>
         </div>
 
         {/* Flighty-Style Center Device Frame (Sample Flight: JFK -> YVR) + Floating Scenic Notification Pills */}
-        <div className="max-w-5xl mx-auto mt-14 relative flex items-center justify-center">
+        <div className="max-w-5xl mx-auto mt-10 relative flex items-center justify-center">
           {/* Left Floating Alerts (Desktop) */}
           <div className="hidden lg:flex flex-col gap-3.5 absolute left-0 top-10 w-[265px] z-10">
             <div className="rounded-2xl bg-[#0D0E12]/92 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md">

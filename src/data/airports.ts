@@ -114,11 +114,24 @@ export function getAirportNearbyHighlights(airport: AirportInfo): string {
 }
 
 let extendedAirports: AirportInfo[] = [];
+const airportSizeByIata = new Map<string, 'L' | 'M' | 'S'>();
 const coreIataSet = new Set(AIRPORTS.map((a) => a.iata.toUpperCase()));
+const hydrationListeners = new Set<() => void>();
+
+export function subscribeAirportsHydrated(cb: () => void): () => void {
+  hydrationListeners.add(cb);
+  return () => {
+    hydrationListeners.delete(cb);
+  };
+}
+
+export function getGlobalAirportCount(): number {
+  return AIRPORTS.length + extendedAirports.length;
+}
 
 /**
- * Hydrates the search & lookup catalog with lazy-loaded OurAirports commercial airports (~3,000+ worldwide)
- * without overwriting curated core hub metadata.
+ * Hydrates the search & lookup catalog with lazy-loaded OurAirports commercial airports (~5,338+ worldwide,
+ * covering large, medium, and small scheduled airports) without overwriting curated core hub metadata.
  */
 export function hydrateGlobalAirports(
   records: Array<{
@@ -129,6 +142,7 @@ export function hydrateGlobalAirports(
     country: string;
     lat: number;
     lon: number;
+    type?: 'L' | 'M' | 'S';
     timezone?: string;
   }>
 ): void {
@@ -136,7 +150,9 @@ export function hydrateGlobalAirports(
   const seen = new Set(coreIataSet);
   for (const r of records) {
     const code = r.iata.toUpperCase();
-    if (!code || seen.has(code)) continue;
+    if (!code) continue;
+    if (r.type) airportSizeByIata.set(code, r.type);
+    if (seen.has(code)) continue;
     seen.add(code);
     next.push({
       iata: code,
@@ -150,6 +166,13 @@ export function hydrateGlobalAirports(
     });
   }
   extendedAirports = next;
+  hydrationListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // ignore listener errors
+    }
+  });
 }
 
 function getAllAirports(): AirportInfo[] {
@@ -157,8 +180,9 @@ function getAllAirports(): AirportInfo[] {
 }
 
 export function findAirport(query: string): AirportInfo | undefined {
-  const q = query.trim().toLowerCase();
-  if (!q) return undefined;
+  const raw = query.trim().toLowerCase();
+  if (!raw) return undefined;
+  const q = raw.split('·')[0].trim();
   const catalog = getAllAirports();
   // Prefer exact IATA or ICAO match first
   const exact = catalog.find(
@@ -166,7 +190,7 @@ export function findAirport(query: string): AirportInfo | undefined {
   );
   if (exact) return exact;
   // Support "LGA · New York" or "New York (LGA)" autocomplete strings
-  const codeMatch = q.match(/\b([a-z]{3})\b/);
+  const codeMatch = raw.match(/\b([a-z]{3})\b/);
   if (codeMatch) {
     const byCode = catalog.find((a) => a.iata.toLowerCase() === codeMatch[1]);
     if (byCode) return byCode;
@@ -178,9 +202,9 @@ export function findAirport(query: string): AirportInfo | undefined {
   );
 }
 
-export function searchAirports(query: string, limit = 6): AirportInfo[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return AIRPORTS.slice(0, limit);
+export function searchAirports(query: string, limit = 8): AirportInfo[] {
+  const cleaned = query.split('·')[0].trim().toLowerCase();
+  if (!cleaned) return AIRPORTS.slice(0, limit);
   const catalog = getAllAirports();
   const scored: Array<{ airport: AirportInfo; score: number }> = [];
   for (const a of catalog) {
@@ -188,15 +212,22 @@ export function searchAirports(query: string, limit = 6): AirportInfo[] {
     const city = a.city.toLowerCase();
     const name = a.name.toLowerCase();
     const icao = a.icao.toLowerCase();
+    const country = (a.country || '').toLowerCase();
     let score = 0;
-    if (iata === q || icao === q) score = 100;
-    else if (iata.startsWith(q)) score = 80;
-    else if (city.startsWith(q)) score = 60;
-    else if (name.startsWith(q)) score = 40;
-    else if (city.includes(q) || name.includes(q) || iata.includes(q)) score = 20;
+    if (iata === cleaned || icao === cleaned) score = 120;
+    else if (iata.startsWith(cleaned)) score = 95;
+    else if (city.startsWith(cleaned)) score = 75;
+    else if (name.startsWith(cleaned)) score = 62;
+    else if (city.includes(cleaned)) score = 46;
+    else if (name.includes(cleaned)) score = 36;
+    else if (country === cleaned && cleaned.length === 2) score = 28;
+    else if (iata.includes(cleaned) || icao.includes(cleaned)) score = 22;
     if (score > 0) {
-      // Slight tie-break boost for curated core hubs
-      if (coreIataSet.has(a.iata.toUpperCase())) score += 5;
+      const sz = airportSizeByIata.get(a.iata.toUpperCase());
+      if (sz === 'L') score += 8;
+      else if (sz === 'M') score += 4;
+      else if (sz === 'S') score += 1;
+      if (coreIataSet.has(a.iata.toUpperCase())) score += 6;
       scored.push({ airport: a, score });
     }
   }

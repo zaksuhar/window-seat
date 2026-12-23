@@ -22,7 +22,14 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { AirportInfo, FlightRecord } from '../types/flight';
-import { findAirport, searchAirports } from '../data/airports';
+import {
+  findAirport,
+  getGlobalAirportCount,
+  hydrateGlobalAirports,
+  searchAirports,
+  subscribeAirportsHydrated,
+} from '../data/airports';
+import { loadGlobalAirports } from '../utils/geoDataLoader';
 import { buildRouteGuideFlight } from '../utils/routePlanner';
 import {
   getRatingBadgeStyle,
@@ -148,8 +155,19 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
   const [scannedCount, setScannedCount] = useState<number>(0);
   const [importingGmailId, setImportingGmailId] = useState<string | null>(null);
 
-  const originSuggestions = useMemo(() => searchAirports(originQuery, 5), [originQuery]);
-  const destSuggestions = useMemo(() => searchAirports(destinationQuery, 5), [destinationQuery]);
+  const [airportsRev, setAirportsRev] = useState<number>(() => getGlobalAirportCount());
+  useEffect(() => {
+    const unsub = subscribeAirportsHydrated(() => setAirportsRev(getGlobalAirportCount()));
+    if (getGlobalAirportCount() < 100) {
+      loadGlobalAirports()
+        .then((airportMap) => hydrateGlobalAirports(Array.from(airportMap.values())))
+        .catch(() => undefined);
+    }
+    return unsub;
+  }, []);
+
+  const originSuggestions = useMemo(() => searchAirports(originQuery, 8), [originQuery, airportsRev]);
+  const destSuggestions = useMemo(() => searchAirports(destinationQuery, 8), [destinationQuery, airportsRev]);
 
   // Universal smart parser: supports pasted confirmation emails/texts, IATA BCBP, "JFK LAX", "AS 1067", or cities/airports
   const universalResults = useMemo(() => {
@@ -207,11 +225,11 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
       );
     }).slice(0, 5);
 
-    // 3. Match airports/cities
-    const matchedAirports = parsedRoute || pastedFlight ? [] : searchAirports(raw, 4);
+    // 3. Match global airports/cities (large, medium & small commercial airports)
+    const matchedAirports = parsedRoute || pastedFlight ? [] : searchAirports(raw, 6);
 
     return { pastedFlight, parsedRoute, flights: matchedFlights, airports: matchedAirports };
-  }, [universalQuery]);
+  }, [universalQuery, airportsRev]);
 
   // Live keyless flight-number route autocomplete via adsb.lol for any airborne/recent flight #
   useEffect(() => {
@@ -1189,7 +1207,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 className="block w-full min-w-0 box-border min-h-[44px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-[12px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
               {showOriginAc && originSuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
+                <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-[260px] overflow-y-auto sheet-scroll rounded-2xl bg-[#14161C] border border-white/15 shadow-2xl divide-y divide-white/[0.06]">
                   {originSuggestions.map((a) => (
                     <button
                       key={a.iata}
@@ -1201,11 +1219,12 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                       className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {a.city} <span className="text-white/50 font-normal">· {a.name}</span>
+                        <div className="text-xs font-bold text-white leading-tight">
+                          {a.city}{a.country ? `, ${a.country}` : ''}
                         </div>
+                        <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
                       </div>
-                      <span className="font-mono-tabular text-[11px] font-bold text-[#0A84FF] shrink-0">
+                      <span className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
                         {a.iata}
                       </span>
                     </button>
@@ -1247,7 +1266,7 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                 className="block w-full min-w-0 box-border min-h-[44px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-[16px] sm:text-sm text-white placeholder:text-[12px] placeholder:text-white/40 focus:outline-none focus:border-white/40"
               />
               {showDestAc && destSuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-2xl bg-[#1C1C21] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
+                <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-[260px] overflow-y-auto sheet-scroll rounded-2xl bg-[#14161C] border border-white/15 shadow-2xl divide-y divide-white/[0.06]">
                   {destSuggestions.map((a) => (
                     <button
                       key={a.iata}
@@ -1259,11 +1278,12 @@ export const SearchFlightSheet: React.FC<SearchFlightSheetProps> = ({
                       className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center justify-between gap-2 transition"
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {a.city} <span className="text-white/50 font-normal">· {a.name}</span>
+                        <div className="text-xs font-bold text-white leading-tight">
+                          {a.city}{a.country ? `, ${a.country}` : ''}
                         </div>
+                        <div className="text-[10.5px] text-white/50 leading-snug">{a.name}</div>
                       </div>
-                      <span className="font-mono-tabular text-[11px] font-bold text-[#0A84FF] shrink-0">
+                      <span className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] shrink-0">
                         {a.iata}
                       </span>
                     </button>
