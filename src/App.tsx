@@ -1837,7 +1837,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-[100dvh] w-full bg-[#080D16] text-white overflow-hidden flex flex-col lg:flex-row relative">
+    <div className="h-[100dvh] w-full bg-black text-white overflow-hidden flex flex-col lg:flex-row relative">
 
       {/* Slim, Clean Top Pop-Up Notification Toast (1-Line Title + Max 2-Line Description; Tap Snaps Straight to POI) */}
       <AnimatePresence>

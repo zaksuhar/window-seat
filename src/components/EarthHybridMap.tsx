@@ -201,14 +201,14 @@ function buildHybridStyle(
         data: buildNightTerminatorGeoJSON(),
       },
     },
-    terrain: is3D ? { source: 'terrain-dem', exaggeration: isMobile ? 1.9 : 2.2 } : undefined,
+    terrain: undefined,
     layers: [
       {
         id: 'background',
         type: 'background',
         paint: {
-          // FlightDeck-inspired midnight slate land (#141F2E) vs deep ocean (#080D16) for unmistakable Dark Mode contrast!
-          'background-color': initialSatellite ? '#05080F' : '#141F2E',
+          // OLED Obsidian dark land (#0E1117) vs pitch-black ocean (#030406) — FlightDeck / X dark mode contrast!
+          'background-color': initialSatellite ? '#020306' : '#0E1117',
         },
       },
       {
@@ -233,7 +233,7 @@ function buildHybridStyle(
           'raster-opacity': 0,
         },
       },
-      // FlightDeck-Inspired Midnight Aviation Vector Basemap (crisp at every zoom in both 3D Globe & 2D Map)
+      // OLED Obsidian Aviation Vector Basemap (crisp X / FlightDeck contrast at every zoom in 3D & 2D)
       {
         id: 'dark-vec-landuse',
         type: 'fill',
@@ -243,7 +243,7 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'fill-color': '#1A283B',
+          'fill-color': '#131720',
           'fill-opacity': 0.65,
         },
       },
@@ -256,7 +256,7 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'fill-color': '#122624',
+          'fill-color': '#0D1916',
           'fill-opacity': 0.85,
         },
       },
@@ -269,7 +269,7 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'fill-color': '#080D16',
+          'fill-color': '#030407',
         },
       },
       {
@@ -281,7 +281,7 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'line-color': '#2B466B',
+          'line-color': '#253244',
           'line-opacity': 0.72,
           'line-width': ['interpolate', ['linear'], ['zoom'], 2, 0.7, 8, 1.15, 14, 1.5],
         },
@@ -296,7 +296,7 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'line-color': '#0A192F',
+          'line-color': '#05080E',
           'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 13, 2.4],
         },
       },
@@ -310,7 +310,7 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'line-color': '#38506E',
+          'line-color': '#2B3544',
           'line-opacity': ['interpolate', ['linear'], ['zoom'], 1.5, 0.48, 8, 0.72],
           'line-width': ['interpolate', ['linear'], ['zoom'], 1.5, 0.7, 8, 1.2],
         },
@@ -1934,7 +1934,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     try {
       if (map.getLayer('background')) {
-        map.setPaintProperty('background', 'background-color', satelliteEnabled ? '#05080F' : '#141F2E');
+        map.setPaintProperty('background', 'background-color', satelliteEnabled ? '#020306' : '#0E1117');
       }
       if (map.getLayer('satellite-layer')) {
         map.setLayoutProperty('satellite-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
@@ -1993,7 +1993,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             map.setPaintProperty(
               'city-3d-buildings',
               'fill-extrusion-color',
-              ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#182536', 45, '#263B56', 120, '#38587E', 240, '#5A84B4']
+              ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 18], 0, '#14171F', 45, '#1E2430', 120, '#2C3648', 240, '#44536B']
             );
             map.setPaintProperty('city-3d-buildings', 'fill-extrusion-opacity', 0.92);
           }

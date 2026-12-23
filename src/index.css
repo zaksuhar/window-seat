@@ -5,15 +5,15 @@
     --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Plus Jakarta Sans", system-ui, sans-serif;
     --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "DM Sans", system-ui, sans-serif;
     --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", SFMono-Regular, monospace;
-    /* FlightDeck-Inspired Midnight Aviation Design Tokens */
-    --ws-bg-primary: #080d16;
-    --ws-bg-secondary: #0e1623;
-    --ws-surface-elevated: #141f2e;
-    --ws-surface-card: #182536;
-    --ws-text-primary: #f1f5f9;
-    --ws-text-secondary: #94a3b8;
-    --ws-text-muted: #64748b;
-    --ws-border: #263548;
+    /* True OLED Obsidian Black Aviation Design Tokens (X / FlightDeck Inspired) */
+    --ws-bg-primary: #000000;
+    --ws-bg-secondary: #07080a;
+    --ws-surface-elevated: #0d0e12;
+    --ws-surface-card: #12141a;
+    --ws-text-primary: #f5f7fa;
+    --ws-text-secondary: #9ca3af;
+    --ws-text-muted: #6b7280;
+    --ws-border: #20232a;
     --ws-accent: #38bdf8;
     --ws-success: #34d399;
     --ws-warning: #fbbf24;
@@ -72,49 +72,49 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* FlightDeck-Inspired Midnight Navy Aviation Glass Surfaces */
+/* True OLED Obsidian Black Glass Surfaces (X / FlightDeck Inspired) */
 .ios-glass-sheet {
   isolation: isolate;
   background: linear-gradient(
     180deg,
-    rgba(14, 22, 35, 0.96) 0%,
-    rgba(10, 16, 26, 0.975) 50%,
-    rgba(8, 13, 22, 0.99) 100%
+    rgba(9, 10, 13, 0.965) 0%,
+    rgba(5, 6, 8, 0.98) 50%,
+    rgba(0, 0, 0, 0.995) 100%
   );
-  backdrop-filter: blur(44px) saturate(135%);
-  -webkit-backdrop-filter: blur(44px) saturate(135%);
+  backdrop-filter: blur(44px) saturate(130%);
+  -webkit-backdrop-filter: blur(44px) saturate(130%);
   box-shadow:
-    inset 0 1px 0 rgba(148, 163, 184, 0.16),
-    0 24px 64px rgba(2, 6, 15, 0.9);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 24px 64px rgba(0, 0, 0, 0.94);
 }
 
 .ios-glass-card {
-  background: rgba(24, 37, 54, 0.56);
-  border: 1px solid rgba(56, 82, 114, 0.42);
-  box-shadow: inset 0 1px 0 rgba(241, 245, 249, 0.05);
+  background: rgba(16, 18, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
 }
 
 .ios-glass-pill {
   isolation: isolate;
-  background: rgba(14, 22, 35, 0.93);
-  backdrop-filter: blur(36px) saturate(135%);
-  -webkit-backdrop-filter: blur(36px) saturate(135%);
-  border: 1px solid rgba(56, 82, 114, 0.48);
+  background: rgba(8, 9, 12, 0.94);
+  backdrop-filter: blur(36px) saturate(130%);
+  -webkit-backdrop-filter: blur(36px) saturate(130%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(241, 245, 249, 0.12),
-    0 16px 40px rgba(2, 6, 15, 0.8);
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 16px 40px rgba(0, 0, 0, 0.88);
 }
 
 /* Lighter translucent frosted glass for the vertical map rail */
 .ios-glass-rail {
   isolation: isolate;
-  background: rgba(14, 22, 35, 0.78);
-  backdrop-filter: blur(28px) saturate(140%);
-  -webkit-backdrop-filter: blur(28px) saturate(140%);
-  border: 1px solid rgba(56, 82, 114, 0.45);
+  background: rgba(8, 9, 12, 0.82);
+  backdrop-filter: blur(28px) saturate(135%);
+  -webkit-backdrop-filter: blur(28px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow:
-    inset 0 1px 0 rgba(241, 245, 249, 0.11),
-    0 12px 32px rgba(2, 6, 15, 0.6);
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 12px 32px rgba(0, 0, 0, 0.7);
 }
 
 /* Mobile GPU Relief: lighter backdrop blur + isolated compositing prevents iOS Safari frosted-glass clipping & FPS drops */
@@ -122,30 +122,30 @@
   .ios-glass-sheet {
     background: linear-gradient(
       180deg,
-      rgba(14, 22, 35, 0.975) 0%,
-      rgba(10, 16, 26, 0.985) 55%,
-      rgba(8, 13, 22, 0.995) 100%
+      rgba(9, 10, 13, 0.98) 0%,
+      rgba(4, 5, 7, 0.99) 55%,
+      rgba(0, 0, 0, 1) 100%
     );
-    backdrop-filter: blur(14px) saturate(135%);
-    -webkit-backdrop-filter: blur(14px) saturate(135%);
+    backdrop-filter: blur(14px) saturate(130%);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
     box-shadow:
-      inset 0 1px 0 rgba(148, 163, 184, 0.15),
-      0 14px 36px rgba(2, 6, 15, 0.82);
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 14px 36px rgba(0, 0, 0, 0.88);
   }
 
   .ios-glass-pill {
-    background: rgba(14, 22, 35, 0.95);
-    backdrop-filter: blur(14px) saturate(135%);
-    -webkit-backdrop-filter: blur(14px) saturate(135%);
+    background: rgba(8, 9, 12, 0.96);
+    backdrop-filter: blur(14px) saturate(130%);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
     box-shadow:
-      inset 0 1px 0 rgba(241, 245, 249, 0.12),
-      0 10px 26px rgba(2, 6, 15, 0.72);
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 10px 26px rgba(0, 0, 0, 0.8);
   }
 
   .ios-glass-rail {
-    background: rgba(14, 22, 35, 0.88);
-    backdrop-filter: blur(14px) saturate(135%);
-    -webkit-backdrop-filter: blur(14px) saturate(135%);
+    background: rgba(8, 9, 12, 0.9);
+    backdrop-filter: blur(14px) saturate(130%);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
   }
 }
 

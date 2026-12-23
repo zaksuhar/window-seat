@@ -240,7 +240,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [heroTo, setHeroTo] = useState('');
   const [heroError, setHeroError] = useState<string | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [scrollMorphT, setScrollMorphT] = useState<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        const y = el.scrollTop;
+        const t = Math.max(0, Math.min(1, (y - 24) / 240));
+        setScrollMorphT(t);
+      });
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyPrompt = async () => {
     try {
@@ -316,17 +339,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     <div
       ref={scrollContainerRef}
       style={{ WebkitOverflowScrolling: 'touch' }}
-      className="fixed inset-0 z-[100] w-full h-[100dvh] bg-[#080D16] text-[#F1F5F9] overflow-y-auto overflow-x-hidden overscroll-y-contain selection:bg-[#38BDF8]/30"
+      className="fixed inset-0 z-[100] w-full h-[100dvh] bg-black text-[#F5F7FA] overflow-y-auto overflow-x-hidden overscroll-y-contain selection:bg-[#38BDF8]/30"
     >
       {/* Sticky Flighty-Style Top Navigation Bar (with Mobile 2-Line Menu Drawer) */}
-      <header className="sticky top-0 z-40 bg-[#080D16]/88 backdrop-blur-xl border-b border-[#263548]/60">
+      <header className="sticky top-0 z-40 bg-black/88 backdrop-blur-xl border-b border-white/[0.08]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => scrollToSection('overview')}
             className="flex items-center gap-2.5 cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-xl bg-[#0E1623] border border-[#263548] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-[#0A0B0E] border border-white/[0.12] flex items-center justify-center">
               <WindowSeatLogo className="w-5 h-5" />
             </div>
             <span className="font-display text-[15px] font-bold tracking-tight text-white">
@@ -367,7 +390,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               type="button"
               onClick={() => setMobileNavOpen((v) => !v)}
               aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="md:hidden w-9 h-9 rounded-full bg-[#141F2E] border border-[#263548] flex items-center justify-center text-white active:scale-95 transition"
+              className="md:hidden w-9 h-9 rounded-full bg-[#111317] border border-white/[0.12] flex items-center justify-center text-white active:scale-95 transition"
             >
               {mobileNavOpen ? (
                 <X className="w-4 h-4" />
@@ -383,7 +406,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         {/* Mobile Flighty-Style Dropdown Drawer */}
         {mobileNavOpen && (
-          <div className="md:hidden border-t border-[#263548]/70 bg-[#0B1220]/98 backdrop-blur-2xl px-4 py-3 space-y-1">
+          <div className="md:hidden border-t border-white/[0.08] bg-[#07080A]/98 backdrop-blur-2xl px-4 py-3 space-y-1">
             {[
               { id: 'overview', label: 'Overview' },
               { id: 'routes', label: 'Scenic Routes' },
@@ -413,7 +436,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         />
 
         <div className="max-w-3xl mx-auto text-center space-y-5 relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141F2E] border border-[#263548] text-[11px] font-semibold text-[#38BDF8]">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111317] border border-white/[0.1] text-[11px] font-semibold text-[#38BDF8]">
             <Sparkles className="w-3 h-3" />
             <span>3D Scenic Flight Path Guide</span>
           </div>
@@ -422,7 +445,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             Window Seat
           </h1>
 
-          <p className="max-w-xl mx-auto text-[15px] sm:text-[17px] text-[#94A3B8] leading-relaxed">
+          <p className="max-w-xl mx-auto text-[15px] sm:text-[17px] text-[#9CA3AF] leading-relaxed">
             Pick the best side before you book and never miss a sight in flight.
           </p>
 
@@ -431,27 +454,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={onExploreMap}
-              className="h-12 px-8 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-[14px] font-bold inline-flex items-center gap-2 shadow-[0_12px_36px_rgba(56,189,248,0.22)] transition cursor-pointer"
+              className="h-12 px-8 rounded-full bg-white hover:bg-white/90 active:scale-[0.98] text-black text-[14px] font-bold inline-flex items-center gap-2 shadow-[0_12px_36px_rgba(255,255,255,0.12)] transition cursor-pointer"
             >
               <span>Explore Map</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
             <div className="w-full max-w-md flex items-center gap-3">
-              <div className="flex-1 h-px bg-[#263548]/80" />
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#64748B]">
+              <div className="flex-1 h-px bg-white/[0.1]" />
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/40">
                 Or check a route
               </span>
-              <div className="flex-1 h-px bg-[#263548]/80" />
+              <div className="flex-1 h-px bg-white/[0.1]" />
             </div>
 
             <form
               onSubmit={handleHeroRouteSubmit}
-              className="w-full max-w-lg rounded-2xl bg-[#0E1623]/95 border border-[#263548] p-2 shadow-2xl"
+              className="w-full max-w-lg rounded-2xl bg-[#0A0B0E] border border-white/[0.1] p-2 shadow-2xl"
             >
               <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={heroFrom}
@@ -461,10 +484,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     }}
                     placeholder="From (e.g. JFK)"
                     aria-label="Departure airport or city"
-                    className="w-full h-10 pl-8 pr-3 rounded-xl bg-[#141F2E] border border-[#263548]/80 text-[13px] text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#38BDF8]"
+                    className="w-full h-10 pl-8 pr-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/35 focus:outline-none focus:border-white/35"
                   />
                 </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-[#64748B] shrink-0" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-white/35 shrink-0" />
                 <input
                   type="text"
                   value={heroTo}
@@ -474,11 +497,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   placeholder="To (e.g. YVR)"
                   aria-label="Destination airport or city"
-                  className="w-full h-10 px-3 rounded-xl bg-[#141F2E] border border-[#263548]/80 text-[13px] text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#38BDF8]"
+                  className="w-full h-10 px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[13px] text-white placeholder:text-white/35 focus:outline-none focus:border-white/35"
                 />
                 <button
                   type="submit"
-                  className="h-10 px-4 rounded-xl bg-[#38BDF8] hover:bg-[#38BDF8]/90 active:scale-[0.98] text-[#080D16] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="h-10 px-4 rounded-xl bg-[#38BDF8] hover:bg-[#38BDF8]/90 active:scale-[0.98] text-black text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
                   <span>Check Side</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -495,30 +518,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="max-w-5xl mx-auto mt-14 relative flex items-center justify-center">
           {/* Left Floating Alerts (Desktop) */}
           <div className="hidden lg:flex flex-col gap-3.5 absolute left-0 top-10 w-[265px] z-10">
-            <div className="rounded-2xl bg-[#141F2E]/90 border border-[#263548] p-3.5 shadow-xl backdrop-blur-md">
+            <div className="rounded-2xl bg-[#0D0E12]/92 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md">
               <div className="flex items-center gap-2 text-[11px] font-bold text-[#38BDF8]">
                 <Eye className="w-3.5 h-3.5" />
                 <span>← Left Window · In 4m</span>
               </div>
               <div className="text-[13px] font-bold text-white mt-1">Midtown Manhattan Skyline</div>
-              <div className="text-[11px] text-[#94A3B8] mt-0.5">
+              <div className="text-[11px] text-[#9CA3AF] mt-0.5">
                 Look down on climb-out · Clear skyline view
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#141F2E]/85 border border-[#263548] p-3.5 shadow-xl backdrop-blur-md translate-x-4">
+            <div className="rounded-2xl bg-[#0D0E12]/88 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md translate-x-4">
               <div className="flex items-center gap-2 text-[11px] font-bold text-[#FBBF24]">
                 <Sun className="w-3.5 h-3.5" />
                 <span>Shade &amp; Sleep Pick</span>
               </div>
               <div className="text-[13px] font-bold text-white mt-1">Right Window · 94% Shaded</div>
-              <div className="text-[11px] text-[#94A3B8] mt-0.5">
+              <div className="text-[11px] text-[#9CA3AF] mt-0.5">
                 Avoids direct cabin glare heading northwest
               </div>
             </div>
           </div>
 
-          {/* Center Phone Mockup — Sample Flight JFK -> YVR */}
+          {/* Center Phone Mockup — Sample Flight JFK -> YVR with Scroll-to-Sunset-Mountain-Logo Morph */}
           <div
             onClick={() => onSelectRoute('JFK', 'YVR')}
             role="button"
@@ -529,12 +552,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onSelectRoute('JFK', 'YVR');
               }
             }}
-            className="w-[310px] sm:w-[340px] rounded-[42px] bg-[#0B111C] border-[6px] border-[#1E2B3E] shadow-[0_32px_90px_rgba(0,0,0,0.85)] overflow-hidden cursor-pointer group transition hover:scale-[1.01]"
+            className="w-[310px] sm:w-[340px] rounded-[42px] bg-[#050608] border-[6px] border-[#1A1C22] shadow-[0_32px_90px_rgba(0,0,0,0.92)] overflow-hidden cursor-pointer group transition hover:scale-[1.01]"
           >
             {/* Simulated 3D Map Header Inside Phone */}
-            <div className="relative h-[195px] bg-gradient-to-b from-[#0A192F] via-[#102542] to-[#080D16] p-4 flex flex-col justify-between overflow-hidden">
+            <div className="relative h-[195px] bg-gradient-to-b from-[#070B12] via-[#0B1220] to-[#050608] p-4 flex flex-col justify-between overflow-hidden">
               <div className="flex items-center justify-between text-[10px] font-mono-tabular text-white/75">
-                <span className="px-2.5 py-1 rounded-full bg-[#080D16]/85 border border-[#263548] font-bold">
+                <span className="px-2.5 py-1 rounded-full bg-black/85 border border-white/[0.12] font-bold">
                   294° NW · 👁 CHASE · 36,000 ft
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-[#34D399]/20 text-[#34D399] font-bold">
@@ -572,50 +595,151 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
 
-            {/* Simulated Sheet Card Inside Phone */}
-            <div className="p-4 bg-[#0E1623] border-t border-[#263548]/80 space-y-3 text-left">
+            {/* Simulated Sheet Card Inside Phone: Left vs. Right Morphs on Scroll Into Yellow Mountain Sunset Window Logo */}
+            <div className="p-4 bg-[#0A0B0E] border-t border-white/[0.08] space-y-3 text-left">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-[15px] font-bold text-white leading-tight">JFK → YVR</div>
-                  <div className="text-[11px] text-[#94A3B8]">New York to Vancouver · 5h 42m</div>
+                  <div className="text-[11px] text-[#9CA3AF]">New York to Vancouver · 5h 42m</div>
                 </div>
                 <div className="flex items-center gap-3 text-right">
                   <div>
                     <div className="text-[15px] font-bold text-[#34D399] leading-none">R</div>
-                    <div className="text-[10px] text-[#94A3B8] mt-0.5">Best</div>
+                    <div className="text-[10px] text-[#9CA3AF] mt-0.5">Best</div>
                   </div>
                   <div>
                     <div className="text-[15px] font-bold text-white leading-none">6</div>
-                    <div className="text-[10px] text-[#94A3B8] mt-0.5">Sights</div>
+                    <div className="text-[10px] text-[#9CA3AF] mt-0.5">Sights</div>
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-2xl bg-[#141F2E] border border-[#263548]/80 p-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-white">← Left</span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#FBBF24] text-black text-[10px] font-bold">
-                      7.9
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-[#94A3B8] mt-1 leading-snug">
-                    NYC Harbor, Great Lakes &amp; Mount Baker
-                  </div>
-                </div>
+              {/* Scroll-Driven Morph Stage: Left vs. Right Converges -> Yellow-Line Mountain Peak at Sunset Logo */}
+              {(() => {
+                const cardsOpacity = Math.max(0, 1 - scrollMorphT * 1.45);
+                const cardsShift = scrollMorphT * 26;
+                const logoOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.16) / 0.62));
+                const peakDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.22) / 0.68));
+                const frameDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.1) / 0.65));
+                const sunsetOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.25) / 0.65));
+                return (
+                  <div className="relative min-h-[86px]">
+                    {/* Layer A: Left vs Right Cards (Converge Inward on Scroll) */}
+                    <div
+                      style={{ opacity: cardsOpacity }}
+                      className="grid grid-cols-2 gap-2 transition-opacity duration-75"
+                    >
+                      <div
+                        style={{ transform: `translate3d(${cardsShift.toFixed(1)}px, 0, 0) scale(${(1 - scrollMorphT * 0.08).toFixed(3)})` }}
+                        className="rounded-2xl bg-[#13151B] border border-white/[0.08] p-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-white">← Left</span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#FBBF24] text-black text-[10px] font-bold">
+                            7.9
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#9CA3AF] mt-1 leading-snug">
+                          NYC Harbor, Great Lakes &amp; Mount Baker
+                        </div>
+                      </div>
 
-                <div className="rounded-2xl bg-[#141F2E] border border-[#34D399]/40 p-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-white">Right →</span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#34D399] text-black text-[10px] font-bold">
-                      9.3
-                    </span>
+                      <div
+                        style={{ transform: `translate3d(${(-cardsShift).toFixed(1)}px, 0, 0) scale(${(1 - scrollMorphT * 0.08).toFixed(3)})` }}
+                        className="rounded-2xl bg-[#13151B] border border-[#34D399]/35 p-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-white">Right →</span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#34D399] text-black text-[10px] font-bold">
+                            9.3
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#9CA3AF] mt-1 leading-snug">
+                          Canadian Rockies, Glacier Park &amp; shaded cruise
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Layer B: Window Seat Logo — Airplane Window + Golden Sunset Glow + Drawing Yellow Mountain Peak */}
+                    <div
+                      aria-hidden={logoOpacity < 0.05}
+                      style={{
+                        opacity: logoOpacity,
+                        transform: `scale(${(0.84 + 0.16 * logoOpacity).toFixed(3)})`,
+                      }}
+                      className="pointer-events-none absolute inset-0 rounded-2xl bg-black border border-white/[0.1] flex items-center justify-center gap-3.5 px-4 overflow-hidden"
+                    >
+                      <div
+                        style={{ opacity: sunsetOpacity * 0.55 }}
+                        className="absolute inset-0 bg-[radial-gradient(circle_at_34%_58%,rgba(250,204,21,0.34),rgba(251,146,60,0.16)_42%,transparent_72%)]"
+                      />
+                      <svg viewBox="0 0 512 512" fill="none" className="w-16 h-16 shrink-0 relative z-10" aria-hidden="true">
+                        <defs>
+                          <clipPath id="lpSunsetWindowClip">
+                            <rect x="148" y="88" width="216" height="336" rx="108" />
+                          </clipPath>
+                          <radialGradient id="lpSunsetSky" cx="50%" cy="62%" r="58%">
+                            <stop offset="0%" stopColor="#FACC15" stopOpacity="0.92" />
+                            <stop offset="42%" stopColor="#FB923C" stopOpacity="0.58" />
+                            <stop offset="78%" stopColor="#7C2D12" stopOpacity="0.28" />
+                            <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+                          </radialGradient>
+                        </defs>
+                        <rect width="512" height="512" rx="112" fill="#000000" />
+                        <g clipPath="url(#lpSunsetWindowClip)">
+                          <rect
+                            x="148"
+                            y="88"
+                            width="216"
+                            height="336"
+                            fill="url(#lpSunsetSky)"
+                            opacity={sunsetOpacity}
+                          />
+                          <circle
+                            cx="256"
+                            cy={262 - sunsetOpacity * 16}
+                            r="36"
+                            fill="#FDE047"
+                            opacity={sunsetOpacity * 0.88}
+                          />
+                          <polyline
+                            points="132,324 256,244 380,324"
+                            fill="none"
+                            stroke="#FACC15"
+                            strokeWidth="26"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeDasharray="320"
+                            strokeDashoffset={(1 - peakDraw) * 320}
+                          />
+                        </g>
+                        <rect
+                          x="148"
+                          y="88"
+                          width="216"
+                          height="336"
+                          rx="108"
+                          stroke="#38BDF8"
+                          strokeWidth="28"
+                          strokeDasharray="960"
+                          strokeDashoffset={(1 - frameDraw) * 960}
+                        />
+                      </svg>
+                      <div className="relative z-10 text-left min-w-0">
+                        <div className="text-[12.5px] font-bold text-white tracking-tight">
+                          Window Seat
+                        </div>
+                        <div className="text-[10.5px] text-[#FDE047] font-semibold mt-0.5">
+                          Golden Hour &amp; Peaks Timed
+                        </div>
+                        <div className="text-[10px] text-white/55 mt-0.5">
+                          Left vs. Right unified in 3D
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[10px] text-[#94A3B8] mt-1 leading-snug">
-                    Canadian Rockies, Glacier Park &amp; shaded cruise
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               <div className="w-full py-2.5 rounded-full bg-white text-black text-center text-[12px] font-bold group-hover:bg-white/90 transition">
                 Launch 3D Flight Preview →
@@ -625,24 +749,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Right Floating Alerts (Desktop) */}
           <div className="hidden lg:flex flex-col gap-3.5 absolute right-0 top-14 w-[265px] z-10">
-            <div className="rounded-2xl bg-[#141F2E]/90 border border-[#263548] p-3.5 shadow-xl backdrop-blur-md">
+            <div className="rounded-2xl bg-[#0D0E12]/92 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md">
               <div className="flex items-center gap-2 text-[11px] font-bold text-[#34D399]">
                 <Plane className="w-3.5 h-3.5" />
                 <span>→ Right Window · Now</span>
               </div>
               <div className="text-[13px] font-bold text-white mt-1">Glacier National Park</div>
-              <div className="text-[11px] text-[#94A3B8] mt-0.5">
+              <div className="text-[11px] text-[#9CA3AF] mt-0.5">
                 Front-lit alpine tarns · 36,000 ft clear skies
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#141F2E]/85 border border-[#263548] p-3.5 shadow-xl backdrop-blur-md -translate-x-4">
+            <div className="rounded-2xl bg-[#0D0E12]/88 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md -translate-x-4">
               <div className="flex items-center gap-2 text-[11px] font-bold text-[#38BDF8]">
                 <WifiOff className="w-3.5 h-3.5" />
                 <span>Airplane-Mode Ready</span>
               </div>
               <div className="text-[13px] font-bold text-white mt-1">Offline Corridor Cached</div>
-              <div className="text-[11px] text-[#94A3B8] mt-0.5">
+              <div className="text-[11px] text-[#9CA3AF] mt-0.5">
                 Works at 35,000 ft with zero cabin Wi-Fi
               </div>
             </div>
@@ -651,7 +775,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* Featured Scenic Routes Grid (Norway · Matterhorn · Dolomites · Patagonia · Hawaiʻi · New Zealand) */}
-      <section id="routes" className="py-16 px-4 sm:px-6 border-t border-[#263548]/50">
+      <section id="routes" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-5xl mx-auto space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
@@ -678,26 +802,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 key={`${r.origin}-${r.dest}`}
                 type="button"
                 onClick={() => onSelectRoute(r.origin, r.dest)}
-                className="text-left rounded-2xl bg-[#0E1623] hover:bg-[#141F2E] border border-[#263548]/80 hover:border-[#38BDF8]/50 p-4 space-y-3 transition active:scale-[0.99] cursor-pointer group"
+                className="text-left rounded-2xl bg-[#0A0B0E] hover:bg-[#12141A] border border-white/[0.09] hover:border-white/[0.24] p-4 space-y-3 transition active:scale-[0.99] cursor-pointer group"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-[15px] font-bold text-white group-hover:text-[#38BDF8] transition">
                       {r.title}
                     </div>
-                    <div className="text-[11.5px] text-[#94A3B8]">{r.region}</div>
+                    <div className="text-[11.5px] text-[#9CA3AF]">{r.region}</div>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-[#34D399]/18 text-[#34D399] text-[10.5px] font-bold whitespace-nowrap">
                     {r.bestSide === 'LEFT' ? '← Left' : 'Right →'}
                   </span>
                 </div>
-                <p className="text-[12px] text-[#94A3B8] leading-snug">{r.highlight}</p>
+                <p className="text-[12px] text-[#9CA3AF] leading-snug">{r.highlight}</p>
                 <div className="flex items-center justify-between pt-1 text-[11px] font-mono-tabular">
                   <div className="flex items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-full bg-[#182536] text-white/85 font-semibold">
+                    <span className="px-2 py-0.5 rounded-full bg-[#16181E] text-white/85 font-semibold">
                       L {r.leftScore}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[#182536] text-white/85 font-semibold">
+                    <span className="px-2 py-0.5 rounded-full bg-[#16181E] text-white/85 font-semibold">
                       R {r.rightScore}
                     </span>
                   </div>
@@ -710,7 +834,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* Explore by Iconic Landmark Visual Strip (WhichSideOfThePlane-Inspired + Santa's North Pole -> Chicago!) */}
-      <section id="landmarks" className="py-16 px-4 sm:px-6 border-t border-[#263548]/50">
+      <section id="landmarks" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-5xl mx-auto space-y-6">
           <div>
             <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
@@ -719,7 +843,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <h2 className="font-display text-[26px] sm:text-[32px] font-bold text-white tracking-tight mt-1">
               Pick a Wonder, See Which Side Wins
             </h2>
-            <p className="text-[13.5px] text-[#94A3B8] mt-1">
+            <p className="text-[13.5px] text-[#9CA3AF] mt-1">
               Tap any landmark below to launch its signature corridor right on the 3D globe.
             </p>
           </div>
@@ -732,11 +856,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onClick={() => onSelectRoute(lm.origin, lm.dest)}
                 className={`group relative text-left rounded-2xl overflow-hidden border transition active:scale-[0.98] cursor-pointer ${
                   lm.isSanta
-                    ? 'col-span-2 sm:col-span-1 border-[#34D399]/40 bg-[#0E1623] hover:border-[#34D399]'
-                    : 'border-[#263548]/80 bg-[#0E1623] hover:border-[#38BDF8]/60'
+                    ? 'col-span-2 sm:col-span-1 border-[#34D399]/40 bg-[#0A0B0E] hover:border-[#34D399]'
+                    : 'border-white/[0.09] bg-[#0A0B0E] hover:border-white/[0.26]'
                 }`}
               >
-                <div className="relative h-28 w-full overflow-hidden bg-[#0A1424]">
+                <div className="relative h-28 w-full overflow-hidden bg-black">
                   <img
                     src={aerialTileUrl(lm.lat, lm.lon, lm.zoom)}
                     alt={`${lm.name} aerial view`}
@@ -744,7 +868,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     decoding="async"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-500 opacity-90"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#080D16] via-[#080D16]/35 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-transparent" />
                   <span
                     className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md ${
                       lm.side === 'Left'
@@ -761,7 +885,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <div className="text-[13.5px] font-bold text-white group-hover:text-[#38BDF8] transition leading-tight">
                     {lm.name}
                   </div>
-                  <div className="text-[11px] text-[#94A3B8] truncate">{lm.subtitle}</div>
+                  <div className="text-[11px] text-[#9CA3AF] truncate">{lm.subtitle}</div>
                   <div className="text-[10.5px] font-mono-tabular font-semibold text-[#38BDF8] pt-1">
                     {lm.routeLabel} →
                   </div>
@@ -773,7 +897,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* Honest Side-by-Side Comparison Section (Credit to Flighty + Seat Sites) */}
-      <section id="compare" className="py-16 px-4 sm:px-6 border-t border-[#263548]/50">
+      <section id="compare" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="text-center space-y-2">
             <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
@@ -782,33 +906,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <h2 className="font-display text-[26px] sm:text-[32px] font-bold text-white tracking-tight">
               Compare Window Seat to Others
             </h2>
-            <p className="text-[13.5px] text-[#94A3B8]">
+            <p className="text-[13.5px] text-[#9CA3AF]">
               Flighty owns live flight tracking and delay alerts. Window Seat owns everything outside your window.
             </p>
           </div>
 
-          <div className="rounded-2xl bg-[#0E1623] border border-[#263548] overflow-hidden">
-            <div className="grid grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,0.6fr))] items-center gap-1 px-4 py-3 bg-[#141F2E] border-b border-[#263548] text-center">
-              <div className="text-left text-[10px] font-bold uppercase tracking-[0.1em] text-[#64748B]">
+          <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.1] overflow-hidden">
+            <div className="grid grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,0.6fr))] items-center gap-1 px-4 py-3 bg-[#111317] border-b border-white/[0.08] text-center">
+              <div className="text-left text-[10px] font-bold uppercase tracking-[0.1em] text-white/45">
                 Feature
               </div>
               <div className="text-[10px] sm:text-[10.5px] font-bold uppercase tracking-wider text-[#34D399]">
                 Window Seat
               </div>
-              <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+              <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
                 Flighty
               </div>
-              <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+              <div className="text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
                 Seat Sites
               </div>
             </div>
-            <div className="divide-y divide-[#263548]/60">
+            <div className="divide-y divide-white/[0.06]">
               {COMPARE_ROWS.map((row) => (
                 <div
                   key={row.label}
                   className="grid grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,0.6fr))] items-center gap-1 px-4 py-2.5 text-center"
                 >
-                  <div className="text-left text-[12px] sm:text-[13px] font-medium text-[#F1F5F9] whitespace-nowrap truncate pr-2">
+                  <div className="text-left text-[12px] sm:text-[13px] font-medium text-[#F5F7FA] whitespace-nowrap truncate pr-2">
                     {row.label}
                   </div>
                   <div className="flex justify-center">{renderCell(row.windowSeat, true)}</div>
@@ -819,7 +943,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          <p className="text-[12px] text-[#94A3B8] text-center leading-relaxed max-w-2xl mx-auto">
+          <p className="text-[12px] text-[#9CA3AF] text-center leading-relaxed max-w-2xl mx-auto">
             We use Flighty ourselves for FAA delay predictions, gate changes, and inbound aircraft tracking.
             Window Seat is built to pair right alongside it — answering which side of the plane to sit on and what you&apos;ll see in 3D.
           </p>
@@ -827,8 +951,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* Agents Section */}
-      <section id="agents" className="py-16 px-4 sm:px-6 border-t border-[#263548]/50">
-        <div className="max-w-3xl mx-auto rounded-[28px] bg-[#0E1623] border border-[#263548] p-6 sm:p-8 space-y-5">
+      <section id="agents" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
+        <div className="max-w-3xl mx-auto rounded-[28px] bg-[#0A0B0E] border border-white/[0.1] p-6 sm:p-8 space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
@@ -838,7 +962,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <h2 className="font-display text-[24px] sm:text-[28px] font-bold text-white tracking-tight">
                 Have your AI agent pick the right side automatically.
               </h2>
-              <p className="text-[13px] text-[#94A3B8] leading-relaxed">
+              <p className="text-[13px] text-[#9CA3AF] leading-relaxed">
                 Copy one prompt so Gemini, ChatGPT, Claude, Perplexity, or Grok checks Window Seat
                 before you book or board.
               </p>
@@ -853,10 +977,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleCopyPrompt}
-                className="h-9 px-3.5 rounded-full bg-[#141F2E] hover:bg-[#182536] border border-[#263548] text-[12px] font-semibold text-white inline-flex items-center gap-1.5 transition"
+                className="h-9 px-3.5 rounded-full bg-[#13151B] hover:bg-[#1B1E26] border border-white/[0.1] text-[12px] font-semibold text-white inline-flex items-center gap-1.5 transition"
               >
                 <span>{ag.name}</span>
-                <ExternalLink className="w-3 h-3 text-[#94A3B8]" />
+                <ExternalLink className="w-3 h-3 text-[#9CA3AF]" />
               </a>
             ))}
             <button
@@ -872,7 +996,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* Compact 3-Question SEO FAQ + Free & Privacy Trust Strip */}
-      <section id="faq" className="py-14 px-4 sm:px-6 border-t border-[#263548]/50">
+      <section id="faq" className="py-14 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="text-center">
             <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
@@ -883,7 +1007,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </h2>
           </div>
 
-          <div className="rounded-2xl bg-[#0E1623] border border-[#263548] divide-y divide-[#263548]/60 overflow-hidden">
+          <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.1] divide-y divide-white/[0.06] overflow-hidden">
             {FAQ_ITEMS.map((item, idx) => {
               const isOpen = openFaqIdx === idx;
               return (
@@ -895,13 +1019,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   >
                     <span className="text-[13.5px] font-semibold text-white">{item.q}</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-[#94A3B8] shrink-0 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-[#9CA3AF] shrink-0 transition-transform duration-200 ${
                         isOpen ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {isOpen && (
-                    <p className="px-5 pb-4 text-[12.5px] text-[#94A3B8] leading-relaxed">
+                    <p className="px-5 pb-4 text-[12.5px] text-[#9CA3AF] leading-relaxed">
                       {item.a}
                     </p>
                   )}
@@ -912,15 +1036,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Privacy / Free / Offline Trust Bar */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
-            <div className="rounded-2xl bg-[#0E1623]/80 border border-[#263548]/70 px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#94A3B8]">
+            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.08] px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#9CA3AF]">
               <Lock className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
               <span>Private · Zero accounts</span>
             </div>
-            <div className="rounded-2xl bg-[#0E1623]/80 border border-[#263548]/70 px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#94A3B8]">
+            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.08] px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#9CA3AF]">
               <Sparkles className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
               <span>100% Free · Open data</span>
             </div>
-            <div className="rounded-2xl bg-[#0E1623]/80 border border-[#263548]/70 px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#94A3B8]">
+            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.08] px-4 py-3 flex items-center justify-center gap-2 text-[12px] text-[#9CA3AF]">
               <WifiOff className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
               <span>Works in Airplane Mode</span>
             </div>
@@ -929,17 +1053,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* Clean Footer */}
-      <footer className="py-10 px-4 sm:px-6 border-t border-[#263548]/50 text-center">
-        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-[#64748B]">
+      <footer className="py-10 px-4 sm:px-6 border-t border-white/[0.08] text-center">
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-white/45">
           <div className="flex items-center gap-2">
             <WindowSeatLogo className="w-4 h-4" />
             <span>Window Seat · 3D Scenic Flight Path Guide</span>
           </div>
           <div className="flex items-center gap-4">
-            <button type="button" onClick={onExploreMap} className="text-[#94A3B8] hover:text-white transition cursor-pointer">
+            <button type="button" onClick={onExploreMap} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
               Explore Map
             </button>
-            <button type="button" onClick={onOpenAgents} className="text-[#94A3B8] hover:text-white transition cursor-pointer">
+            <button type="button" onClick={onOpenAgents} className="text-[#9CA3AF] hover:text-white transition cursor-pointer">
               For Agents
             </button>
           </div>

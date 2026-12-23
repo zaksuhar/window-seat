@@ -122,7 +122,16 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onGoHome}
+            aria-label="Go to Window Seat homepage"
+            title="Homepage"
+            className="min-w-[36px] min-h-[36px] rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 text-white/85 hover:text-white flex items-center justify-center transition"
+          >
+            <Home className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={onOpenAddFlight}
