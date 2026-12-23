@@ -83,7 +83,12 @@ export const DarkDatePicker: React.FC<DarkDatePickerProps> = ({
     return toIsoDate(now.getFullYear(), now.getMonth(), now.getDate());
   }, []);
 
+  const todayYear = useMemo(() => new Date().getFullYear(), []);
   const displayLabel = `${SHORT_MONTHS[parsed.month]} ${parsed.day}, ${parsed.year}`;
+  const compactLabel =
+    parsed.year === todayYear
+      ? `${SHORT_MONTHS[parsed.month]} ${parsed.day}`
+      : `${SHORT_MONTHS[parsed.month]} ${parsed.day} '${String(parsed.year).slice(-2)}`;
 
   const calendarCells = useMemo(() => {
     const firstDow = new Date(viewYear, viewMonth, 1).getDay();
@@ -116,19 +121,20 @@ export const DarkDatePicker: React.FC<DarkDatePickerProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative flex-1 min-w-[126px]">
+    <div ref={containerRef} className="relative flex-1 min-w-0 sm:min-w-[126px]">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={ariaLabel}
         aria-expanded={open}
-        className={`w-full min-h-[40px] px-3 rounded-xl border text-[12px] font-mono-tabular font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
+        className={`w-full min-h-[40px] px-2 sm:px-3 rounded-xl border text-[11.5px] sm:text-[12px] font-mono-tabular font-medium flex items-center justify-between gap-1 sm:gap-2 min-w-0 transition cursor-pointer ${
           open
             ? 'bg-white/[0.12] border-[#38BDF8]/65 text-white'
             : 'bg-white/[0.06] border-white/10 hover:bg-white/[0.1] text-white'
         }`}
       >
-        <span className="whitespace-nowrap">{displayLabel}</span>
+        <span className="whitespace-nowrap truncate sm:hidden">{compactLabel}</span>
+        <span className="whitespace-nowrap hidden sm:inline">{displayLabel}</span>
         <Calendar className="w-3.5 h-3.5 text-white/60 shrink-0" />
       </button>
 
