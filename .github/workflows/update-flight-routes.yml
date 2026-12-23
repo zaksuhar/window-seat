@@ -1,6 +1,12 @@
 name: Update Daily Flight Routes
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build_flight_routes.py'
+      - 'scripts/build_flight_corridors.py'
+      - '.github/workflows/update-flight-routes.yml'
   schedule:
     # Run daily at 06:15 UTC after adsb.lol publishes the prior UTC day archive
     - cron: '15 6 * * *'
@@ -41,7 +47,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          DAYS="${{ github.event.inputs.days || '1' }}"
+          if [ -n "${{ github.event.inputs.days }}" ]; then
+            DAYS="${{ github.event.inputs.days }}"
+          elif [ ! -f .route-cache/corridors_state.json ]; then
+            DAYS="3"
+          else
+            DAYS="1"
+          fi
+          echo "Building flight routes & global corridors for last $DAYS day(s)..."
           python3 scripts/build_flight_routes.py \
             --airports public/data/airports-runways.json \
             --state-dir .route-cache \
