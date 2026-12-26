@@ -413,6 +413,54 @@
   animation: ws-snow-fall-card var(--snow-dur, 5.5s) linear var(--snow-delay, 0s) infinite;
 }
 
+@keyframes ws-float-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ws-float-gentle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+.ws-float-a {
+  will-change: transform, opacity;
+  animation:
+    ws-float-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both,
+    ws-float-gentle 5.4s ease-in-out 1s infinite;
+}
+
+.ws-float-b {
+  will-change: transform, opacity;
+  animation:
+    ws-float-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.38s both,
+    ws-float-gentle 6.2s ease-in-out 1.45s infinite;
+}
+
+.ws-float-c {
+  will-change: transform, opacity;
+  animation:
+    ws-float-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.58s both,
+    ws-float-gentle 5.8s ease-in-out 1.3s infinite;
+}
+
+.ws-float-d {
+  will-change: transform, opacity;
+  animation:
+    ws-float-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.78s both,
+    ws-float-gentle 6.5s ease-in-out 1.85s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ios-spring-dock,
   .ios-spring-ctrl {
@@ -421,6 +469,10 @@
 
   .ws-snowflake,
   .ws-snowflake-card,
+  .ws-float-a,
+  .ws-float-b,
+  .ws-float-c,
+  .ws-float-d,
   .ws-rating-flash,
   .ws-peak-pop,
   .ws-peak-ring,
