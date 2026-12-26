@@ -711,7 +711,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <form
               onSubmit={handleHeroRouteSubmit}
-              className="w-full max-w-md rounded-2xl bg-[#0A0B0E] border border-white/[0.1] p-2.5 space-y-2 shadow-2xl"
+              className="w-full max-w-md rounded-[24px] bg-[#0B0D13] border border-white/[0.08] p-3 space-y-2.5 shadow-[0_24px_64px_rgba(0,0,0,0.85)]"
             >
               {/* Primary: Flight Number Field First */}
               <div>
@@ -725,16 +725,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   placeholder="Flight # (e.g. AS 1067, DL 650)"
                   aria-label="Flight number"
                   autoComplete="off"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#14161B] border border-white/[0.12] text-[16px] sm:text-[14px] font-mono-tabular text-white placeholder:font-sans placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/70"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#11141C] border border-white/[0.08] text-[16px] sm:text-[14px] font-mono-tabular text-white placeholder:font-sans placeholder:text-white/40 focus:outline-none focus:border-[#38BDF8]/65"
                 />
               </div>
 
               <div className="flex items-center gap-2 px-1">
-                <div className="flex-1 h-px bg-white/[0.08]" />
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-white/35">
+                <div className="flex-1 h-px bg-white/[0.07]" />
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/35">
                   Or airports
                 </span>
-                <div className="flex-1 h-px bg-white/[0.08]" />
+                <div className="flex-1 h-px bg-white/[0.07]" />
               </div>
 
               <div className="relative grid grid-cols-2 gap-2">
@@ -759,7 +759,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     placeholder="↗ From (JFK)"
                     aria-label="Departure airport or city"
                     autoComplete="off"
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[16px] sm:text-[13.5px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#11141C] border border-white/[0.07] text-[16px] sm:text-[13.5px] text-white placeholder:text-white/40 focus:outline-none focus:border-[#38BDF8]/60"
                   />
                 </div>
 
@@ -784,7 +784,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     placeholder="↘ To (SEA)"
                     aria-label="Destination airport or city"
                     autoComplete="off"
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#14161B] border border-white/[0.08] text-[16px] sm:text-[13.5px] text-white placeholder:text-white/45 focus:outline-none focus:border-[#38BDF8]/60"
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#11141C] border border-white/[0.07] text-[16px] sm:text-[13.5px] text-white placeholder:text-white/40 focus:outline-none focus:border-[#38BDF8]/60"
                   />
                 </div>
 
@@ -847,7 +847,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] px-4 rounded-full bg-[#14161B] hover:bg-[#38BDF8]/[0.12] active:bg-[#38BDF8]/[0.18] active:scale-[0.98] border border-white/[0.14] hover:border-[#38BDF8] active:border-[#38BDF8] focus-visible:border-[#38BDF8] text-white hover:text-[#38BDF8] active:text-[#38BDF8] focus-visible:text-[#38BDF8] text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="w-full min-h-[44px] px-4 rounded-full bg-[#11141C] hover:bg-[#38BDF8]/[0.12] active:bg-[#38BDF8]/[0.18] active:scale-[0.98] border border-white/[0.12] hover:border-[#38BDF8] active:border-[#38BDF8] focus-visible:border-[#38BDF8] text-white hover:text-[#38BDF8] active:text-[#38BDF8] focus-visible:text-[#38BDF8] text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <span>{heroFlightNo.trim() && (!heroFrom.trim() || !heroTo.trim()) ? `Look Up ${heroFlightNo.trim()}` : 'Check Side'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -860,34 +860,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
 
-        {/* Flighty-Style Center Device Frame (Sample Flight: JFK -> YVR) + Floating Scenic Notification Pills */}
-        <div className="max-w-5xl mx-auto mt-10 relative flex items-center justify-center">
-          {/* Left Floating Alerts (Desktop) */}
-          <div className="hidden lg:flex flex-col gap-3.5 absolute left-0 top-10 w-[265px] z-10">
-            <div className="rounded-2xl bg-[#0D0E12]/92 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md">
-              <div className="flex items-center gap-2 text-[11px] font-bold text-[#FF9F0A]">
-                <Eye className="w-3.5 h-3.5" />
-                <span>Right Window → · In 4m</span>
-              </div>
-              <div className="text-[13px] font-bold text-white mt-1">Empire State &amp; Midtown</div>
-              <div className="text-[11px] text-[#9CA3AF] mt-0.5">
-                Look across on climb-out · Clear skyline view
-              </div>
-            </div>
-
-            <div className="rounded-2xl bg-[#0D0E12]/88 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md translate-x-4">
-              <div className="flex items-center gap-2 text-[11px] font-bold text-[#FBBF24]">
-                <Sun className="w-3.5 h-3.5" />
-                <span>Shade &amp; Sleep Pick</span>
-              </div>
-              <div className="text-[13px] font-bold text-white mt-1">Right Window · 92% Shaded</div>
-              <div className="text-[11px] text-[#9CA3AF] mt-0.5">
-                Avoids direct cabin glare heading northwest
-              </div>
-            </div>
-          </div>
-
-          {/* Center Phone Mockup — Sample Flight JFK -> SEA with Scroll-to-Sunset-Mountain-Logo Morph */}
+        {/* Clean Precision Hero Showcase: Centerpiece Live Scenic Engine Card + 4 Flanking Cards (Desktop) / 2x2 Grid Below (Mobile) */}
+        <div className="max-w-[420px] lg:max-w-[980px] mx-auto mt-10 sm:mt-12 grid grid-cols-2 lg:grid-cols-[264px_minmax(360px,392px)_264px] lg:grid-rows-2 gap-3 lg:gap-x-8 lg:gap-y-5 items-stretch lg:items-center justify-center">
+          {/* Centerpiece Live Scenic Engine Card (Row 1 Full-Width on Mobile, Center Column Spanning Both Rows on Desktop) */}
           <div
             onClick={() => onSelectRoute('JFK', 'SEA')}
             role="button"
@@ -898,249 +873,302 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onSelectRoute('JFK', 'SEA');
               }
             }}
-            className="w-[310px] sm:w-[340px] rounded-[42px] bg-[#050608] border-[6px] border-[#1A1C22] shadow-[0_32px_90px_rgba(0,0,0,0.92)] overflow-hidden cursor-pointer group transition hover:scale-[1.01]"
+            className="col-span-2 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:row-span-2 w-full rounded-[28px] bg-[#0B0D13] border border-white/[0.09] p-5 sm:p-6 shadow-[0_28px_84px_rgba(0,0,0,0.9)] cursor-pointer group transition hover:border-white/[0.16] flex flex-col gap-5 text-left"
           >
-            {/* Simulated 3D Map Header Inside Phone */}
-            <div className="relative h-[195px] bg-gradient-to-b from-[#070B12] via-[#0B1220] to-[#050608] p-4 flex flex-col justify-between overflow-hidden">
-              <div className="flex items-center justify-between text-[10px] font-mono-tabular text-white/75">
-                <span className="px-2.5 py-1 rounded-full bg-black/85 border border-white/[0.12] font-bold">
-                  294° NW · 👁 CHASE · 36,000 ft
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-[#34D399]/20 text-[#34D399] font-bold">
-                  3D
-                </span>
+            {/* Card Header Telemetry Row */}
+            <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-tabular font-semibold tracking-[0.14em] uppercase">
+              <span className="text-[#848B9A]">Live Scenic Engine</span>
+              <span className="text-[#34D399] tracking-[0.08em]">9.4 BEST</span>
+            </div>
+
+            {/* Illuminated Centerpiece Corridor Visual Card */}
+            <div className="relative mx-auto w-full max-w-[262px] aspect-[1.58/1] rounded-[18px] bg-gradient-to-br from-[#162D56] via-[#0E1E3B] to-[#091224] border border-white/[0.12] shadow-[0_18px_42px_rgba(0,0,0,0.7)] p-4 flex flex-col justify-between overflow-hidden">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-[#38BDF8]/20 blur-2xl"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-10 -left-8 w-32 h-32 rounded-full bg-[#34D399]/18 blur-2xl"
+              />
+
+              <div className="relative z-10 flex items-start justify-between">
+                <div>
+                  <div className="text-[9px] font-mono-tabular uppercase tracking-[0.18em] text-white/55">
+                    Window Seat 3D
+                  </div>
+                  <div className="text-[13px] font-bold text-white tracking-tight mt-0.5">
+                    JFK → SEA Corridor
+                  </div>
+                </div>
+                <WindowSeatLogo className="w-6 h-6 shrink-0" />
               </div>
 
-              {/* Stylized Route Arc Inside Phone */}
-              <svg viewBox="0 0 300 95" className="w-full h-24 my-auto" aria-hidden="true">
+              {/* Glowing Emerald-to-Sky Scenic Route Arc + Luminous Beacon Node */}
+              <svg
+                viewBox="0 0 240 68"
+                className="relative z-10 w-full h-[56px] overflow-visible my-auto"
+                aria-hidden="true"
+              >
                 <defs>
-                  <linearGradient id="lpArc" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <linearGradient id="lpCardArc" x1="0%" y1="100%" x2="100%" y2="0%">
                     <stop offset="0%" stopColor="#34D399" />
-                    <stop offset="50%" stopColor="#38BDF8" />
-                    <stop offset="100%" stopColor="#FBBF24" />
+                    <stop offset="55%" stopColor="#4ADE80" />
+                    <stop offset="100%" stopColor="#38BDF8" />
                   </linearGradient>
+                  <radialGradient id="lpBeaconGlow" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
+                    <stop offset="35%" stopColor="#34D399" stopOpacity="0.9" />
+                    <stop offset="100%" stopColor="#34D399" stopOpacity="0" />
+                  </radialGradient>
                 </defs>
+                {/* Soft Luminous Glow Under Arc */}
                 <path
-                  d="M 24 72 Q 150 6 276 68"
+                  d="M 10 56 Q 82 14 148 36 T 206 20"
                   fill="none"
-                  stroke="url(#lpArc)"
-                  strokeWidth="3.5"
-                  strokeDasharray="4 6"
-                  opacity="0.9"
+                  stroke="#34D399"
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  opacity="0.22"
                 />
-                <circle cx="24" cy="72" r="4" fill="#FFFFFF" />
-                <circle cx="99.6" cy="43.9" r="4.5" fill="#FF9F0A" />
-                <circle cx="190.3" cy="40.6" r="5" fill="#38BDF8" />
-                <circle cx="276" cy="68" r="4" fill="#FFFFFF" />
+                {/* Crisp Gradient Scenic Path */}
+                <path
+                  d="M 10 56 Q 82 14 148 36 T 206 20"
+                  fill="none"
+                  stroke="url(#lpCardArc)"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                />
+                {/* Glowing Beacon Node */}
+                <circle cx="206" cy="20" r="18" fill="url(#lpBeaconGlow)" />
+                <circle cx="206" cy="20" r="6.5" fill="#FFFFFF" />
               </svg>
 
-              <div className="flex items-center justify-between text-[10px] text-white/60">
-                <span className="px-2 py-0.5 rounded-full bg-white text-black font-bold">JFK</span>
-                <span className="text-[10.5px] font-medium text-white/75">Tap to fly JFK → SEA in 3D</span>
-                <span className="px-2 py-0.5 rounded-full bg-white text-black font-bold">SEA</span>
+              <div className="relative z-10 flex items-center justify-between text-[10px] font-mono-tabular tracking-[0.12em] text-white/75">
+                <span>294° NW · 36K FT</span>
+                <span className="font-bold text-white">10 SIGHTS</span>
               </div>
             </div>
 
-            {/* Simulated Sheet Card Inside Phone: Left vs. Right Morphs on Scroll Into Yellow Mountain Sunset Window Logo */}
-            <div className="p-4 bg-[#0A0B0E] border-t border-white/[0.08] space-y-3 text-left">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-[15px] font-bold text-white leading-tight">JFK → SEA</div>
-                  <div className="text-[11px] text-[#9CA3AF]">New York to Seattle · 5h 48m</div>
-                </div>
-                <div className="flex items-center gap-3 text-right">
-                  <div>
-                    <div className="text-[15px] font-bold text-[#34D399] leading-none">R</div>
-                    <div className="text-[10px] text-[#9CA3AF] mt-0.5">Best</div>
-                  </div>
-                  <div>
-                    <div className="text-[15px] font-bold text-white leading-none">10</div>
-                    <div className="text-[10px] text-[#9CA3AF] mt-0.5">Sights</div>
-                  </div>
-                </div>
+            {/* Centered Hero Route Headline + Subtitle */}
+            <div className="text-center space-y-1">
+              <div className="font-display text-[20px] sm:text-[22px] font-bold text-white tracking-tight leading-tight">
+                JFK → SEA Ready
               </div>
+              <div className="text-[12.5px] text-[#7D8594]">
+                New York to Seattle · 5h 48m · Right Window
+              </div>
+            </div>
 
-              {/* Scroll-Driven Morph Stage: Cleanly staged so Left vs. Right exits before Window Seat sunset logo draws */}
-              {(() => {
-                const cardsOpacity = Math.max(0, 1 - scrollMorphT / 0.36);
-                const cardsShift = Math.min(1, scrollMorphT / 0.4) * 28;
-                const logoOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.34) / 0.24));
-                const frameDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.36) / 0.34));
-                const peakDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.56) / 0.36));
-                const sunsetOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.52) / 0.38));
-                return (
-                  <div className="relative min-h-[86px]">
-                    {/* Layer A: Left vs Right Cards (Converge Inward on Scroll) */}
+            {/* Scroll-Driven Morph Stage: 2 Clean Stat Boxes Morph on Scroll Into Yellow Mountain Sunset Window Logo */}
+            {(() => {
+              const cardsOpacity = Math.max(0, 1 - scrollMorphT / 0.36);
+              const cardsShift = Math.min(1, scrollMorphT / 0.4) * 24;
+              const logoOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.34) / 0.24));
+              const frameDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.36) / 0.34));
+              const peakDraw = Math.min(1, Math.max(0, (scrollMorphT - 0.56) / 0.36));
+              const sunsetOpacity = Math.min(1, Math.max(0, (scrollMorphT - 0.52) / 0.38));
+              return (
+                <div className="relative min-h-[90px]">
+                  {/* Layer A: Left vs Right Clean Stat Cards */}
+                  <div
+                    style={{ opacity: cardsOpacity }}
+                    className="grid grid-cols-2 gap-2.5 transition-opacity duration-75"
+                  >
                     <div
-                      style={{ opacity: cardsOpacity }}
-                      className="grid grid-cols-2 gap-2 transition-opacity duration-75"
+                      style={{ transform: `translate3d(${cardsShift.toFixed(1)}px, 0, 0) scale(${(1 - scrollMorphT * 0.06).toFixed(3)})` }}
+                      className="rounded-2xl bg-[#11141C] border border-white/[0.07] p-3.5 text-left"
                     >
-                      <div
-                        style={{ transform: `translate3d(${cardsShift.toFixed(1)}px, 0, 0) scale(${(1 - scrollMorphT * 0.08).toFixed(3)})` }}
-                        className="rounded-2xl bg-[#13151B] border border-white/[0.08] p-2.5"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-white">← Left</span>
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#FBBF24] text-black text-[10px] font-bold">
-                            8.4
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-[#9CA3AF] mt-1 leading-snug">
-                          Mount Rainier, Cascades &amp; Puget Sound
-                        </div>
+                      <div className="text-[11px] font-medium text-[#7D8594]">← Left (A)</div>
+                      <div className="text-[13.5px] font-bold text-white mt-0.5 leading-snug">
+                        Mount Rainier
                       </div>
-
-                      <div
-                        style={{ transform: `translate3d(${(-cardsShift).toFixed(1)}px, 0, 0) scale(${(1 - scrollMorphT * 0.08).toFixed(3)})` }}
-                        className="rounded-2xl bg-[#13151B] border border-[#34D399]/35 p-2.5"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-white">Right →</span>
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#34D399] text-black text-[10px] font-bold">
-                            9.4
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-[#9CA3AF] mt-1 leading-snug">
-                          Manhattan Skyline, Great Lakes &amp; shaded cruise
-                        </div>
+                      <div className="text-[12px] font-semibold font-mono-tabular text-[#38BDF8] mt-0.5">
+                        8.4 · Cascades
                       </div>
                     </div>
 
-                    {/* Layer B: Window Seat Logo — Airplane Window + Golden Sunset Glow + Drawing Yellow Mountain Peak */}
                     <div
-                      aria-hidden={logoOpacity < 0.05}
-                      style={{
-                        opacity: logoOpacity,
-                        transform: `scale(${(0.84 + 0.16 * logoOpacity).toFixed(3)})`,
-                      }}
-                      className="pointer-events-none absolute inset-0 rounded-2xl bg-black border border-white/[0.1] flex items-center justify-center gap-3.5 px-4 overflow-hidden"
+                      style={{ transform: `translate3d(${(-cardsShift).toFixed(1)}px, 0, 0) scale(${(1 - scrollMorphT * 0.06).toFixed(3)})` }}
+                      className="rounded-2xl bg-[#11141C] border border-white/[0.07] p-3.5 text-left"
                     >
-                      <div
-                        style={{ opacity: sunsetOpacity * 0.55 }}
-                        className="absolute inset-0 bg-[radial-gradient(circle_at_34%_58%,rgba(250,204,21,0.34),rgba(251,146,60,0.16)_42%,transparent_72%)]"
-                      />
-                      <svg viewBox="0 0 512 512" fill="none" className="w-16 h-16 shrink-0 relative z-10" aria-hidden="true">
-                        <defs>
-                          <clipPath id="lpSunsetWindowClip">
-                            <rect x="148" y="88" width="216" height="336" rx="108" />
-                          </clipPath>
-                          <radialGradient id="lpSunsetSky" cx="50%" cy="62%" r="58%">
-                            <stop offset="0%" stopColor="#FACC15" stopOpacity="0.92" />
-                            <stop offset="42%" stopColor="#FB923C" stopOpacity="0.58" />
-                            <stop offset="78%" stopColor="#7C2D12" stopOpacity="0.28" />
-                            <stop offset="100%" stopColor="#000000" stopOpacity="0" />
-                          </radialGradient>
-                        </defs>
-                        <rect width="512" height="512" rx="112" fill="#000000" />
-                        <g clipPath="url(#lpSunsetWindowClip)">
-                          <rect
-                            x="148"
-                            y="88"
-                            width="216"
-                            height="336"
-                            fill="url(#lpSunsetSky)"
-                            opacity={sunsetOpacity}
-                          />
-                          <circle
-                            cx="256"
-                            cy={262 - sunsetOpacity * 16}
-                            r="36"
-                            fill="#FDE047"
-                            opacity={sunsetOpacity * 0.88}
-                          />
-                          <polyline
-                            points="132,324 256,244 380,324"
-                            fill="none"
-                            stroke="#FACC15"
-                            strokeWidth="26"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeDasharray="320"
-                            strokeDashoffset={(1 - peakDraw) * 320}
-                          />
-                          {peakDraw >= 0.92 && (
-                            <g>
-                              <circle
-                                cx="256"
-                                cy="244"
-                                r="56"
-                                fill="#FACC15"
-                                className="ws-sun-burst"
-                              />
-                              <circle
-                                cx="256"
-                                cy="244"
-                                r="26"
-                                fill="none"
-                                stroke="#FDE047"
-                                strokeWidth="6"
-                                className="ws-peak-ring"
-                              />
-                              <g className="ws-peak-pop">
-                                <circle cx="256" cy="244" r="30" fill="#FACC15" opacity="0.42" />
-                                <circle cx="256" cy="244" r="16" fill="#FEF08A" opacity="0.98" />
-                                <circle cx="256" cy="244" r="7.5" fill="#FFFFFF" opacity="0.96" />
-                              </g>
-                            </g>
-                          )}
-                        </g>
+                      <div className="text-[11px] font-medium text-[#7D8594]">Right (F) →</div>
+                      <div className="text-[13.5px] font-bold text-white mt-0.5 leading-snug">
+                        Manhattan
+                      </div>
+                      <div className="text-[12px] font-semibold font-mono-tabular text-[#34D399] mt-0.5">
+                        9.4 · Best Side
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Layer B: Window Seat Logo — Airplane Window + Golden Sunset Glow + Drawing Yellow Mountain Peak */}
+                  <div
+                    aria-hidden={logoOpacity < 0.05}
+                    style={{
+                      opacity: logoOpacity,
+                      transform: `scale(${(0.86 + 0.14 * logoOpacity).toFixed(3)})`,
+                    }}
+                    className="pointer-events-none absolute inset-0 rounded-2xl bg-black border border-white/[0.1] flex items-center justify-center gap-3.5 px-4 overflow-hidden"
+                  >
+                    <div
+                      style={{ opacity: sunsetOpacity * 0.55 }}
+                      className="absolute inset-0 bg-[radial-gradient(circle_at_34%_58%,rgba(250,204,21,0.34),rgba(251,146,60,0.16)_42%,transparent_72%)]"
+                    />
+                    <svg viewBox="0 0 512 512" fill="none" className="w-16 h-16 shrink-0 relative z-10" aria-hidden="true">
+                      <defs>
+                        <clipPath id="lpSunsetWindowClip">
+                          <rect x="148" y="88" width="216" height="336" rx="108" />
+                        </clipPath>
+                        <radialGradient id="lpSunsetSky" cx="50%" cy="62%" r="58%">
+                          <stop offset="0%" stopColor="#FACC15" stopOpacity="0.92" />
+                          <stop offset="42%" stopColor="#FB923C" stopOpacity="0.58" />
+                          <stop offset="78%" stopColor="#7C2D12" stopOpacity="0.28" />
+                          <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+                        </radialGradient>
+                      </defs>
+                      <rect width="512" height="512" rx="112" fill="#000000" />
+                      <g clipPath="url(#lpSunsetWindowClip)">
                         <rect
                           x="148"
                           y="88"
                           width="216"
                           height="336"
-                          rx="108"
-                          stroke="#38BDF8"
-                          strokeWidth="28"
-                          strokeDasharray="960"
-                          strokeDashoffset={(1 - frameDraw) * 960}
+                          fill="url(#lpSunsetSky)"
+                          opacity={sunsetOpacity}
                         />
-                      </svg>
-                      <div className="relative z-10 text-left min-w-0">
-                        <div className="text-[12.5px] font-bold text-white tracking-tight">
-                          Window Seat
-                        </div>
-                        <div className="text-[10.5px] text-[#FDE047] font-semibold mt-0.5">
-                          Golden Hour &amp; Peaks Timed
-                        </div>
-                        <div className="text-[10px] text-white/55 mt-0.5">
-                          Left vs. Right unified in 3D
-                        </div>
+                        <circle
+                          cx="256"
+                          cy={262 - sunsetOpacity * 16}
+                          r="36"
+                          fill="#FDE047"
+                          opacity={sunsetOpacity * 0.88}
+                        />
+                        <polyline
+                          points="132,324 256,244 380,324"
+                          fill="none"
+                          stroke="#FACC15"
+                          strokeWidth="26"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeDasharray="320"
+                          strokeDashoffset={(1 - peakDraw) * 320}
+                        />
+                        {peakDraw >= 0.92 && (
+                          <g>
+                            <circle
+                              cx="256"
+                              cy="244"
+                              r="56"
+                              fill="#FACC15"
+                              className="ws-sun-burst"
+                            />
+                            <circle
+                              cx="256"
+                              cy="244"
+                              r="26"
+                              fill="none"
+                              stroke="#FDE047"
+                              strokeWidth="6"
+                              className="ws-peak-ring"
+                            />
+                            <g className="ws-peak-pop">
+                              <circle cx="256" cy="244" r="30" fill="#FACC15" opacity="0.42" />
+                              <circle cx="256" cy="244" r="16" fill="#FEF08A" opacity="0.98" />
+                              <circle cx="256" cy="244" r="7.5" fill="#FFFFFF" opacity="0.96" />
+                            </g>
+                          </g>
+                        )}
+                      </g>
+                      <rect
+                        x="148"
+                        y="88"
+                        width="216"
+                        height="336"
+                        rx="108"
+                        stroke="#38BDF8"
+                        strokeWidth="28"
+                        strokeDasharray="960"
+                        strokeDashoffset={(1 - frameDraw) * 960}
+                      />
+                    </svg>
+                    <div className="relative z-10 text-left min-w-0">
+                      <div className="text-[12.5px] font-bold text-white tracking-tight">
+                        Window Seat
+                      </div>
+                      <div className="text-[10.5px] text-[#FDE047] font-semibold mt-0.5">
+                        Golden Hour &amp; Peaks Timed
+                      </div>
+                      <div className="text-[10px] text-white/55 mt-0.5">
+                        Left vs. Right unified in 3D
                       </div>
                     </div>
                   </div>
-                );
-              })()}
+                </div>
+              );
+            })()}
 
-              <div className="w-full py-2.5 rounded-full bg-white text-black text-center text-[12px] font-bold group-hover:bg-white/90 transition">
-                Launch 3D Flight Preview →
-              </div>
+            {/* Crisp Full-Width Pure White Pill CTA */}
+            <div className="w-full h-12 rounded-full bg-white group-hover:bg-white/92 text-black text-[13.5px] font-bold inline-flex items-center justify-center gap-1.5 transition shadow-[0_8px_24px_rgba(255,255,255,0.1)]">
+              <span>Launch 3D Preview</span>
+              <ArrowRight className="w-4 h-4" />
             </div>
           </div>
 
-          {/* Right Floating Alerts (Desktop) */}
-          <div className="hidden lg:flex flex-col gap-3.5 absolute right-0 top-14 w-[265px] z-10">
-            <div className="rounded-2xl bg-[#0D0E12]/92 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md">
-              <div className="flex items-center gap-2 text-[11px] font-bold text-[#38BDF8]">
-                <Plane className="w-3.5 h-3.5" />
-                <span>← Left Window · Now</span>
-              </div>
-              <div className="text-[13px] font-bold text-white mt-1">Mount Rainier Summit</div>
-              <div className="text-[11px] text-[#9CA3AF] mt-0.5">
-                Glacier-draped 14,411 ft cone on descent
-              </div>
+          {/* Flanking Feature Card 1 (Top-Left on Desktop · Row 2 Col 1 on Mobile) */}
+          <div className="lg:col-start-1 lg:row-start-1 lg:self-end lg:mb-2 lg:-translate-x-2 rounded-2xl bg-[#0B0D13] border border-white/[0.08] p-4 sm:p-4.5 text-left">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#34D399]">
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span>Left vs. Right</span>
             </div>
+            <div className="text-[14px] sm:text-[15px] font-bold text-white mt-1.5 leading-snug">
+              Best Side in 1 Tap
+            </div>
+            <p className="text-[11.5px] sm:text-[12px] text-[#7D8594] mt-1 leading-relaxed">
+              Ranked by landmarks, sun glare &amp; approach.
+            </p>
+          </div>
 
-            <div className="rounded-2xl bg-[#0D0E12]/88 border border-white/[0.1] p-3.5 shadow-xl backdrop-blur-md -translate-x-4">
-              <div className="flex items-center gap-2 text-[11px] font-bold text-[#34D399]">
-                <WifiOff className="w-3.5 h-3.5" />
-                <span>Airplane-Mode Ready</span>
-              </div>
-              <div className="text-[13px] font-bold text-white mt-1">Offline Corridor Cached</div>
-              <div className="text-[11px] text-[#9CA3AF] mt-0.5">
-                Works at 35,000 ft with zero cabin Wi-Fi
-              </div>
+          {/* Flanking Feature Card 2 (Bottom-Left on Desktop · Row 2 Col 2 on Mobile) */}
+          <div className="lg:col-start-1 lg:row-start-2 lg:self-start lg:mt-2 lg:translate-x-3 rounded-2xl bg-[#0B0D13] border border-white/[0.08] p-4 sm:p-4.5 text-left">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#FBBF24]">
+              <Sun className="w-3.5 h-3.5 shrink-0" />
+              <span>Shade &amp; Sleep</span>
             </div>
+            <div className="text-[14px] sm:text-[15px] font-bold text-white mt-1.5 leading-snug">
+              92% Shaded Cabin
+            </div>
+            <p className="text-[11.5px] sm:text-[12px] text-[#7D8594] mt-1 leading-relaxed">
+              Avoid direct glare &amp; catch golden hour.
+            </p>
+          </div>
+
+          {/* Flanking Feature Card 3 (Top-Right on Desktop · Row 3 Col 1 on Mobile) */}
+          <div className="lg:col-start-3 lg:row-start-1 lg:self-end lg:mb-2 lg:translate-x-2 rounded-2xl bg-[#0B0D13] border border-white/[0.08] p-4 sm:p-4.5 text-left">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#38BDF8]">
+              <Plane className="w-3.5 h-3.5 shrink-0" />
+              <span>Live 3D View</span>
+            </div>
+            <div className="text-[14px] sm:text-[15px] font-bold text-white mt-1.5 leading-snug">
+              Window + Terrain
+            </div>
+            <p className="text-[11.5px] sm:text-[12px] text-[#7D8594] mt-1 leading-relaxed">
+              Empire State, Rainier &amp; peaks in real 3D.
+            </p>
+          </div>
+
+          {/* Flanking Feature Card 4 (Bottom-Right on Desktop · Row 3 Col 2 on Mobile) */}
+          <div className="lg:col-start-3 lg:row-start-2 lg:self-start lg:mt-2 lg:-translate-x-3 rounded-2xl bg-[#0B0D13] border border-white/[0.08] p-4 sm:p-4.5 text-left">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#34D399]">
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              <span>Airplane Mode</span>
+            </div>
+            <div className="text-[14px] sm:text-[15px] font-bold text-white mt-1.5 leading-snug">
+              Works at 35,000 ft
+            </div>
+            <p className="text-[11.5px] sm:text-[12px] text-[#7D8594] mt-1 leading-relaxed">
+              Offline routes, GPS lock &amp; zero cabin Wi-Fi.
+            </p>
           </div>
         </div>
 
@@ -1153,7 +1181,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* Install Window Seat PWA + Flighty-Style Fast Import & Share Strip (Right Under Glacier 3D Module) */}
       <section id="download" className="py-14 px-4 sm:px-6 border-t border-white/[0.08]">
         <div className="max-w-5xl mx-auto space-y-4">
-          <div className="rounded-[28px] bg-[#0A0B0E] border border-white/[0.1] p-6 sm:p-8 space-y-5">
+          <div className="rounded-[28px] bg-[#0B0D13] border border-white/[0.08] p-6 sm:p-8 space-y-5">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
                 <Smartphone className="w-3.5 h-3.5" />
@@ -1216,45 +1244,43 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             )}
           </div>
 
-          {/* 3 Equal Flighty-Style Value Props */}
+          {/* 3 Equal Precision Value Props */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-[24px] bg-[#0A0B0E] border border-white/[0.09] p-5 sm:p-6 space-y-2.5">
-              <div className="w-10 h-10 rounded-xl bg-white/[0.07] text-[#38BDF8] flex items-center justify-center">
-                <Mail className="w-4 h-4" />
+            <div className="rounded-[24px] bg-[#0B0D13] border border-white/[0.08] p-5 sm:p-6 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#38BDF8]">
+                <Mail className="w-3.5 h-3.5 shrink-0" />
+                <span>Instant Sync</span>
               </div>
               <h3 className="font-display text-[16px] font-bold text-white tracking-tight">
                 Import flights in seconds
               </h3>
-              <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
+              <p className="text-[12.5px] text-[#7D8594] leading-relaxed">
                 Pull upcoming trips from Gmail, scan a boarding pass screenshot, or drop in a Flighty CSV or Calendar (.ics) file.
               </p>
             </div>
 
-            <div className="rounded-[24px] bg-[#0A0B0E] border border-white/[0.09] p-5 sm:p-6 space-y-2.5">
-              <div className="w-10 h-10 rounded-xl bg-white/[0.07] text-[#34D399] flex items-center justify-center">
-                <Share2 className="w-4 h-4" />
+            <div className="rounded-[24px] bg-[#0B0D13] border border-white/[0.08] p-5 sm:p-6 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#34D399]">
+                <Share2 className="w-3.5 h-3.5 shrink-0" />
+                <span>1-Tap Card</span>
               </div>
               <h3 className="font-display text-[16px] font-bold text-white tracking-tight">
                 Share your flight path
               </h3>
-              <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
-                Send one link to friends and travel companions so they can preview your route, best window side, and timed sights.
+              <p className="text-[12.5px] text-[#7D8594] leading-relaxed">
+                Send one link or 3D landmark card to friends so they can preview your route, best window side, and timed sights.
               </p>
             </div>
 
-            <div className="rounded-[24px] bg-[#0A0B0E] border border-white/[0.09] p-5 sm:p-6 space-y-2.5">
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 rounded-xl bg-white/[0.07] text-white/85 flex items-center justify-center">
-                  <Globe className="w-4 h-4" />
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-white/[0.07] text-white/85 flex items-center justify-center">
-                  <ExternalLink className="w-4 h-4" />
-                </div>
+            <div className="rounded-[24px] bg-[#0B0D13] border border-white/[0.08] p-5 sm:p-6 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#FBBF24]">
+                <Globe className="w-3.5 h-3.5 shrink-0" />
+                <span>Deep Context</span>
               </div>
               <h3 className="font-display text-[16px] font-bold text-white tracking-tight">
                 Jump to Google Earth and Search
               </h3>
-              <p className="text-[12.5px] text-[#9CA3AF] leading-relaxed">
+              <p className="text-[12.5px] text-[#7D8594] leading-relaxed">
                 Tap the globe icon on any landmark to fly into 3D Google Earth, or tap the link icon for instant Google Search context.
               </p>
             </div>
@@ -1290,7 +1316,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 key={`${r.origin}-${r.dest}`}
                 type="button"
                 onClick={() => onSelectRoute(r.origin, r.dest)}
-                className="text-left rounded-2xl bg-[#0A0B0E] hover:bg-[#12141A] border border-white/[0.09] hover:border-white/[0.24] p-4 space-y-3 transition active:scale-[0.99] cursor-pointer group"
+                className="text-left rounded-2xl bg-[#0B0D13] hover:bg-[#11141C] border border-white/[0.08] hover:border-white/[0.2] p-4 space-y-3 transition active:scale-[0.99] cursor-pointer group"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -1454,21 +1480,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Core Value Prop Pills Directly Above Comparison Table */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
-            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
+            <div className="rounded-2xl bg-[#0B0D13] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
               <Lock className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
               <span>Private · Zero accounts</span>
             </div>
-            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
+            <div className="rounded-2xl bg-[#0B0D13] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
               <Sparkles className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
               <span>100% Free · Open data</span>
             </div>
-            <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
+            <div className="rounded-2xl bg-[#0B0D13] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-center gap-2 text-[12px] font-medium text-[#D1D5DB]">
               <WifiOff className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
               <span>Works in Airplane Mode</span>
             </div>
           </div>
 
-          <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.1] overflow-hidden">
+          <div className="rounded-2xl bg-[#0B0D13] border border-white/[0.08] overflow-hidden">
             <div className="grid grid-cols-[minmax(0,2.2fr)_repeat(3,minmax(0,0.65fr))] items-center gap-1 px-3 sm:px-4 py-3 bg-[#111317] border-b border-white/[0.08] text-center">
               <div className="text-left text-[10px] font-bold uppercase tracking-[0.08em] text-white/45">
                 Feature
@@ -1508,7 +1534,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Agents Section */}
       <section id="agents" className="py-16 px-4 sm:px-6 border-t border-white/[0.08]">
-        <div className="max-w-3xl mx-auto rounded-[28px] bg-[#0A0B0E] border border-white/[0.1] p-6 sm:p-8 space-y-5">
+        <div className="max-w-3xl mx-auto rounded-[28px] bg-[#0B0D13] border border-white/[0.08] p-6 sm:p-8 space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#38BDF8]">
@@ -1564,7 +1590,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </h2>
           </div>
 
-          <div className="rounded-2xl bg-[#0A0B0E] border border-white/[0.1] divide-y divide-white/[0.06] overflow-hidden">
+          <div className="rounded-2xl bg-[#0B0D13] border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
             {FAQ_ITEMS.map((item, idx) => {
               const isOpen = openFaqIdx === idx;
               return (
