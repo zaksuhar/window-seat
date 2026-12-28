@@ -1778,7 +1778,7 @@ export default function App() {
       setLiveTrackByFlight((prev) => ({ ...prev, [liveFlight.id]: seededTrack }));
       setActivePreviewFlight(liveFlight);
       setViewedPastFlight(null);
-      setPlaybackProgressImmediate(progressPct, 'live', liveFlight.id);
+      setPlaybackProgressImmediate(progressPct, 'snap', liveFlight.id);
       setActiveTab('detail');
       setDockDetent('half');
       setFollowPlane(true);
