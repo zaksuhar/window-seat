@@ -156,25 +156,26 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
                 R
               </text>
 
-              {/* Sun arc dots across full flight */}
-              {samples.map((s, idx) => {
-                const rad = ((s.relAngleDeg - 90) * Math.PI) / 180;
-                const cx = 50 + Math.cos(rad) * 33;
-                const cy = 50 + Math.sin(rad) * 33;
-                const isDay = s.phase === 'day';
-                const isTwilight = s.phase === 'twilight';
-                return (
-                  <circle
-                    key={idx}
-                    cx={cx}
-                    cy={cy}
-                    r={isDay ? 2.1 : isTwilight ? 1.9 : 1.4}
-                    fill={isDay ? 'rgba(250,204,21,0.52)' : isTwilight ? 'rgba(255,159,10,0.58)' : 'none'}
-                    stroke={isDay ? 'rgba(253,224,71,0.62)' : isTwilight ? 'rgba(255,159,10,0.58)' : 'rgba(255,255,255,0.2)'}
-                    strokeWidth="0.8"
-                  />
-                );
-              })}
+              {/* Sun arc dots across daylight/twilight portions ONLY (hidden on full-night flights!) */}
+              {!sunGlare.isFullNight &&
+                samples.map((s, idx) => {
+                  if (s.phase === 'night') return null;
+                  const rad = ((s.relAngleDeg - 90) * Math.PI) / 180;
+                  const cx = 50 + Math.cos(rad) * 33;
+                  const cy = 50 + Math.sin(rad) * 33;
+                  const isDay = s.phase === 'day';
+                  return (
+                    <circle
+                      key={idx}
+                      cx={cx}
+                      cy={cy}
+                      r={isDay ? 2.1 : 1.9}
+                      fill={isDay ? 'rgba(250,204,21,0.52)' : 'rgba(255,159,10,0.58)'}
+                      stroke={isDay ? 'rgba(253,224,71,0.62)' : 'rgba(255,159,10,0.58)'}
+                      strokeWidth="0.8"
+                    />
+                  );
+                })}
 
               {/* Live Moving Moon Crescent Marker (when above horizon) */}
               {currentMoon && currentMoon.elev > -2 && currentMoon.illuminationPct >= 8 && (
@@ -196,20 +197,20 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
                 </g>
               )}
 
-              {/* Live Moving Current Sun Position Marker (larger & crisper) */}
-              {currentSun && (
-                <g opacity={currentSun.elev > -6 ? 1 : 0.42}>
+              {/* Live Moving Current Sun Position Marker (ONLY rendered when sun is above/near horizon — never on night flights!) */}
+              {!sunGlare.isFullNight && currentSun && currentSun.elev > -2 && (
+                <g>
                   <circle
                     cx={currentSun.cx}
                     cy={currentSun.cy}
                     r="8.2"
-                    fill={currentSun.elev > -6 ? 'rgba(250,204,21,0.28)' : 'rgba(165,180,252,0.16)'}
+                    fill="rgba(250,204,21,0.28)"
                   />
                   <circle
                     cx={currentSun.cx}
                     cy={currentSun.cy}
                     r="4.8"
-                    fill={currentSun.elev > 6 ? '#FACC15' : currentSun.elev >= -6 ? '#FF9F0A' : '#94A3B8'}
+                    fill={currentSun.elev > 4 ? '#FACC15' : '#FF9F0A'}
                     stroke="#FFFFFF"
                     strokeWidth="1.15"
                   />
@@ -226,7 +227,7 @@ export const CabinSunDial: React.FC<CabinSunDialProps> = ({
 
           <div className="min-w-0 flex-1 space-y-1">
             <div className="text-[10.5px] font-bold uppercase tracking-wider text-white/55">
-              Cabin Sun &amp; Moon Path
+              {sunGlare.isFullNight ? 'Night Sky & Moon Compass' : 'Cabin Sun & Moon Path'}
             </div>
             <div className="text-[12.5px] font-semibold text-white whitespace-nowrap">
               {singleLineSunHeadline}

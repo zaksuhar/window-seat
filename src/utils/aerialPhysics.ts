@@ -16,6 +16,7 @@ export interface WindApproachPrediction {
   approachNote: string;
   didFlipFromDefault: boolean;
   confidence?: 'High' | 'Medium' | 'Estimate';
+  landingHeadingDeg?: number;
 }
 
 export interface ContinuousTerrainRelief {
@@ -148,7 +149,13 @@ export async function predictWindDrivenApproachGlobal(
     windSpeedKt
   );
   if (curated) {
-    return { ...curated, confidence: curated.confidence ?? 'High' };
+    const rwyMatch = curated.runwayLabel.match(/Runway\s+(\d{1,2})/i);
+    const inferredHdg = rwyMatch ? (Number(rwyMatch[1]) * 10) % 360 : undefined;
+    return {
+      ...curated,
+      confidence: curated.confidence ?? 'High',
+      landingHeadingDeg: curated.landingHeadingDeg ?? inferredHdg,
+    };
   }
 
   const coords = buildFlightTrackCoords(flight);
@@ -182,6 +189,7 @@ export async function predictWindDrivenApproachGlobal(
     approachNote: globalPred.summary,
     didFlipFromDefault: false,
     confidence: globalPred.confidence,
+    landingHeadingDeg: globalPred.runwayHeadingDeg,
   };
 }
 
@@ -257,7 +265,7 @@ export async function computeContinuousTerrainRelief(
   }
 
   const ctrl = new AbortController();
-  const timer = window.setTimeout(() => ctrl.abort(), 4500);
+  const timer = setTimeout(() => ctrl.abort(), 4500);
   try {
     const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats.join(',')}&longitude=${lons.join(',')}`;
     const res = await fetch(url, { signal: ctrl.signal });
@@ -316,7 +324,7 @@ export async function computeContinuousTerrainRelief(
   } catch {
     return null;
   } finally {
-    window.clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
@@ -333,7 +341,11 @@ export async function findTerrainOccludedPoiIds(
   const empty = new Set<string>();
   if (isOffline || pois.length === 0) return empty;
 
-  const cacheKey = `${flight.origin.iata}-${flight.destination.iata}-${pois.map((p) => p.id).join(',')}`;
+  const coords = buildFlightTrackCoords(flight);
+  if (coords.length < 2) return empty;
+
+  const mid = getPlanePosition(coords, 50).pos;
+  const cacheKey = `${flight.origin.iata}-${flight.destination.iata}-${mid[1].toFixed(1)},${mid[0].toFixed(1)}-${pois.map((p) => p.id).join(',')}`;
   const mem = memoryOccludedCache.get(cacheKey);
   if (mem) return mem;
 
@@ -351,12 +363,10 @@ export async function findTerrainOccludedPoiIds(
     // ignore storage errors
   }
 
-  const coords = buildFlightTrackCoords(flight);
-  if (coords.length < 2) return empty;
-
   // Only raycast low-relief coastal/waterway/monument POIs (tall volcanoes & mountain ranges rise above ridges)
   const candidates = pois.filter(
     (p) =>
+      !p.id.startsWith('ocean-crossing-') &&
       (p.category === 'Coastline' ||
         p.category === 'Waterway' ||
         p.category === 'Monument' ||
@@ -366,53 +376,64 @@ export async function findTerrainOccludedPoiIds(
   );
   if (candidates.length === 0) return empty;
 
-  // Build 1 single batched Open-Meteo Elevation query (3 samples per POI: 35% ray, 68% ray, and target POI)
+  // Build 1 single batched Open-Meteo Elevation query (5 samples per POI: 25%, 50%, 75%, 90% ray, and 100% target POI)
+  const SAMPLE_FRACS = [0.25, 0.5, 0.75, 0.9, 1.0] as const;
+  const SAMPLES_PER_POI = SAMPLE_FRACS.length;
+  const R_EFF_METERS = 7_430_000; // 4/3 Earth radius accounting for standard atmospheric refraction
   const lats: number[] = [];
   const lons: number[] = [];
-  const meta: Array<{ poi: ScenicPOI; aircraftAltM: number }> = [];
+  const meta: Array<{ poi: ScenicPOI; aircraftAltM: number; totalDistM: number }> = [];
 
   for (const poi of candidates) {
     const { pos } = getPlanePosition(coords, poi.progressPct);
     const aircraftAltM = estimateFlightAltitude(flight, poi.progressPct).altitudeFt * 0.3048;
     const pLon = pos[0];
     const pLat = pos[1];
+    const totalDistM = Math.max(1000, haversineMiles(pLat, pLon, poi.lat, poi.lon) * 1609.344);
 
-    // Sample at 35%, 68%, and 100% (POI ground elevation)
-    lats.push(
-      Number((pLat + (poi.lat - pLat) * 0.35).toFixed(4)),
-      Number((pLat + (poi.lat - pLat) * 0.68).toFixed(4)),
-      Number(poi.lat.toFixed(4))
-    );
-    lons.push(
-      Number((pLon + (poi.lon - pLon) * 0.35).toFixed(4)),
-      Number((pLon + (poi.lon - pLon) * 0.68).toFixed(4)),
-      Number(poi.lon.toFixed(4))
-    );
-    meta.push({ poi, aircraftAltM });
+    for (const f of SAMPLE_FRACS) {
+      lats.push(Number((pLat + (poi.lat - pLat) * f).toFixed(4)));
+      lons.push(Number((pLon + (poi.lon - pLon) * f).toFixed(4)));
+    }
+    meta.push({ poi, aircraftAltM, totalDistM });
   }
 
   const ctrl = new AbortController();
-  const timer = window.setTimeout(() => ctrl.abort(), 4000);
+  const timer = setTimeout(() => ctrl.abort(), 4000);
   try {
     const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats.join(',')}&longitude=${lons.join(',')}`;
     const res = await fetch(url, { signal: ctrl.signal });
     if (!res.ok) return empty;
     const data = (await res.json()) as { elevation?: number[] };
     const elevs = data.elevation;
-    if (!Array.isArray(elevs) || elevs.length < meta.length * 3) return empty;
+    if (!Array.isArray(elevs) || elevs.length < meta.length * SAMPLES_PER_POI) return empty;
 
     const occluded = new Set<string>();
     for (let i = 0; i < meta.length; i++) {
-      const { poi, aircraftAltM } = meta[i];
-      const e35 = elevs[i * 3] ?? 0;
-      const e68 = elevs[i * 3 + 1] ?? 0;
-      const eTarget = elevs[i * 3 + 2] ?? 0;
+      const { poi, aircraftAltM, totalDistM } = meta[i];
+      const base = i * SAMPLES_PER_POI;
+      const eTarget = Math.max(0, elevs[base + 4] ?? 0);
+      const isWaterOrCoast = poi.category === 'Coastline' || poi.category === 'Waterway';
+      // Shorelines, bays & reefs span open water seaward of backing sea cliffs (e.g. Hawaii Pali/Nā Pali cliffs);
+      // never falsely occlude a bay because a coarse 90m DEM cell at 90% clips the adjacent cliff!
+      const clearanceMarginM = isWaterOrCoast ? 280 : 145;
 
-      const ray35 = aircraftAltM + (eTarget - aircraftAltM) * 0.35;
-      const ray68 = aircraftAltM + (eTarget - aircraftAltM) * 0.68;
-
-      // If an intervening ridge rises > 140m above the geometric sightline ray, POI is hidden behind terrain
-      if (e35 > ray35 + 140 || e68 > ray68 + 140) {
+      let blocked = false;
+      for (let s = 0; s < 4; s++) {
+        const frac = SAMPLE_FRACS[s];
+        // Skip the 90% near-shore sample for Coastline/Waterway bays when aircraft is looking from seaward/low range
+        if (isWaterOrCoast && frac >= 0.88 && totalDistM < 28_000) continue;
+        const eSample = elevs[base + s] ?? 0;
+        const dM = totalDistM * frac;
+        // Earth curvature drop reduces apparent straight-line chord height at midpoint
+        const curvatureBulgeM = (dM * (totalDistM - dM)) / (2 * R_EFF_METERS);
+        const rayHeightM = aircraftAltM + (eTarget - aircraftAltM) * frac - curvatureBulgeM;
+        if (eSample > rayHeightM + clearanceMarginM) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) {
         occluded.add(poi.id);
       }
     }
@@ -430,7 +451,7 @@ export async function findTerrainOccludedPoiIds(
   } catch {
     return empty;
   } finally {
-    window.clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 

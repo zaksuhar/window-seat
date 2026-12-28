@@ -32,6 +32,7 @@ export interface PathTrustBadge {
   isStale?: boolean;
 }
 
+const REMOTE_PAGES_CORRIDOR_BASE = 'https://zaksuhar.github.io/window-seat/';
 const corridorCache = new Map<string, RouteCorridorData | null>();
 
 export function clearRouteCorridorCache(): void {
@@ -68,26 +69,48 @@ export async function fetchRouteCorridor(
       ? import.meta.env.BASE_URL
       : '/');
   const cleanBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-  const url = `${cleanBase}data/flight-routes/corridors/${encodeURIComponent(key)}.json`;
+  const relPath = `data/flight-routes/corridors/${encodeURIComponent(key)}.json`;
+  const url = `${cleanBase}${relPath}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
-  try {
-    const res = await fetchImpl(url, { signal: controller.signal });
-    if (res.status === 404) {
-      corridorCache.set(key, null);
+  const tryFetchCorridorUrl = async (targetUrl: string): Promise<RouteCorridorData | 'not-found' | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    try {
+      const res = await fetchImpl(targetUrl, { signal: controller.signal });
+      if (res.status === 404) return 'not-found';
+      if (!res.ok) return null;
+      const ct = res.headers?.get?.('content-type') || '';
+      if (ct.includes('text/html')) return 'not-found';
+      const data = (await res.json()) as RouteCorridorData;
+      if (!data || typeof data.sampleCount !== 'number') return null;
+      return data;
+    } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
-    if (!res.ok) return null;
-    const data = (await res.json()) as RouteCorridorData;
-    if (!data || typeof data.sampleCount !== 'number') return null;
-    corridorCache.set(key, data);
-    return data;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+  };
+
+  let found = await tryFetchCorridorUrl(url);
+  if (
+    found === 'not-found' &&
+    options.fetchImpl === undefined &&
+    typeof window !== 'undefined' &&
+    (window.location?.hostname === 'localhost' || window.location?.hostname === '127.0.0.1') &&
+    !url.startsWith(REMOTE_PAGES_CORRIDOR_BASE)
+  ) {
+    found = await tryFetchCorridorUrl(`${REMOTE_PAGES_CORRIDOR_BASE}${relPath}`);
   }
+
+  if (found === 'not-found') {
+    corridorCache.set(key, null);
+    return null;
+  }
+  if (found) {
+    corridorCache.set(key, found);
+    return found;
+  }
+  return null;
 }
 
 /**
@@ -232,13 +255,15 @@ export function resolvePathTrustBadge(params: {
  */
 export function buildCorridorWaypoints(
   flight: Pick<FlightRecord, 'origin' | 'destination' | 'waypoints'>,
-  corridor: RouteCorridorData | null
+  corridor: RouteCorridorData | null,
+  options: { allowOverrideStaticWaypoints?: boolean } = {}
 ): Array<{ lat: number; lon: number }> | null {
   if (!corridor || corridor.sampleCount < 5 || corridor.centerline.length < 6) {
     return null;
   }
-  // Keep user/live custom waypoints if already supplied
-  if (flight.waypoints && flight.waypoints.length > 2) {
+  // Observed adsb.lol corridors (>= 5 real flights) override static preset waypoints by default
+  const allowOverride = options.allowOverrideStaticWaypoints ?? true;
+  if (!allowOverride && flight.waypoints && flight.waypoints.length > 2) {
     return null;
   }
   const interior = corridor.centerline

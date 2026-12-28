@@ -127,6 +127,24 @@ export function getAirlineByCode(code: string): AirlineMetadata | undefined {
   return AIRLINE_REGISTRY[clean] ?? ICAO_TO_AIRLINE[clean];
 }
 
+const REGIONAL_OPERATOR_METADATA: Record<string, AirlineMetadata> = {
+  RPA: { iata: 'DL', icao: 'RPA', name: 'Republic Airways', color: '#C8102E' },
+  EDV: { iata: 'DL', icao: 'EDV', name: 'Endeavor Air', color: '#C8102E' },
+  SKW: { iata: 'UA', icao: 'SKW', name: 'SkyWest Airlines', color: '#005DAA' },
+  ENY: { iata: 'AA', icao: 'ENY', name: 'Envoy Air', color: '#0078D2' },
+  JIA: { iata: 'AA', icao: 'JIA', name: 'PSA Airlines', color: '#0078D2' },
+  PDT: { iata: 'AA', icao: 'PDT', name: 'Piedmont Airlines', color: '#0078D2' },
+  GJS: { iata: 'UA', icao: 'GJS', name: 'GoJet Airlines', color: '#005DAA' },
+  ASH: { iata: 'UA', icao: 'ASH', name: 'Mesa Airlines', color: '#005DAA' },
+  UCA: { iata: 'UA', icao: 'UCA', name: 'CommuteAir', color: '#005DAA' },
+  QXE: { iata: 'AS', icao: 'QXE', name: 'Horizon Air', color: '#0065A4' },
+};
+
+export function getAirlineByIcao(icao: string): AirlineMetadata | undefined {
+  const clean = (icao || '').trim().toUpperCase();
+  return ICAO_TO_AIRLINE[clean] ?? REGIONAL_OPERATOR_METADATA[clean];
+}
+
 /**
  * Parses a ticket flight number (e.g. "AS 1067", "DL5780", "ASA1067") into normalized
  * IATA/ICAO callsigns plus eligible US regional partner callsigns for 4-digit US flights.
@@ -155,19 +173,22 @@ export function parseFlightCode(raw: string): ParsedFlightCode | null {
     };
   }
 
-  // 3-letter ICAO callsign (ASA1067, DAL650, EDV5780)
+  // 3-letter ICAO callsign (ASA1067, DAL650, RPA5780, EDV5780, SKW5780)
   const icaoMatch = clean.match(/^([A-Z]{3})\s*0*(\d{1,4})$/);
   if (icaoMatch) {
     const icao = icaoMatch[1];
     const num = icaoMatch[2];
-    const meta = ICAO_TO_AIRLINE[icao];
+    const mainlineMeta = ICAO_TO_AIRLINE[icao];
+    const regionalMeta = REGIONAL_OPERATOR_METADATA[icao];
+    const meta = mainlineMeta ?? regionalMeta;
     const iata = meta?.iata ?? icao;
-    const partners = meta && num.length === 4 ? US_REGIONAL_PARTNERS[meta.iata] ?? [] : [];
+    const partners =
+      mainlineMeta && num.length >= 3 ? US_REGIONAL_PARTNERS[mainlineMeta.iata] ?? [] : [];
     return {
       iata,
       icao,
       number: num,
-      display: meta ? `${meta.iata} ${num}` : `${icao}${num}`,
+      display: mainlineMeta ? `${mainlineMeta.iata} ${num}` : `${icao} ${num}`,
       primaryCallsign: `${icao}${num}`,
       regionalCallsigns: partners.map((p) => `${p}${num}`),
       airlineName: meta?.name ?? icao,

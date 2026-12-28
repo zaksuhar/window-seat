@@ -2,6 +2,7 @@ import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
 import { PRESET_FLIGHTS } from '../data/presetFlights';
 import { findAirport } from '../data/airports';
 import { getAirlineByCode } from '../data/airlines';
+import { classifySeatForAircraft } from '../data/aircraftFamilies';
 import { estimateFlightAltitude } from './altitude';
 import {
   buildFlightTrackCoords,
@@ -39,19 +40,25 @@ export function initialBearingDeg(lat1: number, lon1: number, lat2: number, lon2
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
-export function parseSeatCode(raw: string): FlightRecord['seat'] {
+export function parseSeatCode(
+  raw: string,
+  aircraftCode?: string,
+  aircraftType?: string
+): FlightRecord['seat'] {
   const clean = raw.trim().toUpperCase();
   if (!clean) return null;
   const match = clean.match(/^(\d{1,2})([A-K])$/);
   if (!match) return null;
   const row = Number(match[1]);
   const letter = match[2];
-  const side: 'LEFT' | 'RIGHT' = ['A', 'B', 'C'].includes(letter) ? 'LEFT' : 'RIGHT';
+  const meta = classifySeatForAircraft(row, letter, aircraftCode, aircraftType);
   return {
     code: `${row}${letter}`,
-    side,
+    side: meta.side,
     row,
     letter,
+    seatPosition: meta.position,
+    seatPositionLabel: meta.label,
     confirmedBeforeTakeoff: true,
   };
 }
@@ -1119,6 +1126,9 @@ export interface BuildRouteGuideParams {
   aircraftCode?: string;
   airlineName?: string;
   routeSourceLabel?: string;
+  howWeKnow?: string;
+  isRoutePreview?: boolean;
+  initialStatus?: FlightRecord['status'];
 }
 
 export type RouteGuideBuildResult =
@@ -1190,19 +1200,31 @@ export function buildRouteGuideFlight(params: BuildRouteGuideParams): FlightReco
   const depMs =
     parseFlightIsoTimestamp(`${dateToUse}T${timeToUse}:00`, { ...o, timezone: originTz }) ??
     Date.now();
-  const userSeat = parseSeatCode(params.seatCode || '');
   const userBookingCode = params.bookingCode?.trim() || undefined;
   const airlineCode = hasRealNo ? trimmedFlightNo.slice(0, 2).toUpperCase() : 'WS';
   const matchedAirline = hasRealNo ? getAirlineByCode(airlineCode) : undefined;
 
-  // Check if user's search matches a curated preset corridor for richer POIs/waypoints,
-  // while ALWAYS honoring the user's own date, time, seat, booking code, and flight number.
-  const matchingPreset = PRESET_FLIGHTS.find(
-    (p) =>
-      p.origin.iata === o.iata &&
-      p.destination.iata === d.iata &&
-      (!hasRealNo || p.flightNumber.replace(/\s+/g, '').toUpperCase() === trimmedFlightNo.replace(/\s+/g, ''))
+  // Reuse curated corridor waypoints & POIs for matching (origin, destination) pairs (e.g. any KOA->HNL or LGA->MKE flight),
+  // while ALWAYS honoring the user's own flight number, airline, date, time, seat, booking code, and aircraft!
+  const matchingPreset =
+    PRESET_FLIGHTS.find(
+      (p) =>
+        p.origin.iata === o.iata &&
+        p.destination.iata === d.iata &&
+        (!hasRealNo || p.flightNumber.replace(/\s+/g, '').toUpperCase() === trimmedFlightNo.replace(/\s+/g, ''))
+    ) ??
+    PRESET_FLIGHTS.find((p) => p.origin.iata === o.iata && p.destination.iata === d.iata);
+  const exactPresetFlightMatch = Boolean(
+    matchingPreset &&
+      hasRealNo &&
+      matchingPreset.flightNumber.replace(/\s+/g, '').toUpperCase() ===
+        trimmedFlightNo.replace(/\s+/g, '')
   );
+  const resolvedAcCode =
+    params.aircraftCode || (exactPresetFlightMatch ? matchingPreset?.aircraftCode : undefined);
+  const resolvedAcType =
+    params.aircraftType || (exactPresetFlightMatch ? matchingPreset?.aircraftType : undefined);
+  const userSeat = parseSeatCode(params.seatCode || '', resolvedAcCode, resolvedAcType);
 
   if (matchingPreset) {
     const presetArrMs = depMs + matchingPreset.durationMinutes * 60_000;
@@ -1221,11 +1243,16 @@ export function buildRouteGuideFlight(params: BuildRouteGuideParams): FlightReco
         ...matchingPreset,
         id: `route-${Date.now()}`,
         flightNumber: trimmedFlightNo,
-        airlineName: params.airlineName || matchedAirline?.name || matchingPreset.airlineName,
+        airlineName:
+          params.airlineName ||
+          matchedAirline?.name ||
+          (exactPresetFlightMatch ? matchingPreset.airlineName : `${o.iata} → ${d.iata}`),
         airlineCode,
-        brandColor: matchedAirline?.color ?? matchingPreset.brandColor,
-        aircraftType: params.aircraftType || '',
-        aircraftCode: params.aircraftCode || '',
+        brandColor: matchedAirline?.color ?? (exactPresetFlightMatch ? matchingPreset.brandColor : '#38BDF8'),
+        aircraftType:
+          params.aircraftType || (exactPresetFlightMatch ? matchingPreset.aircraftType : '') || '',
+        aircraftCode:
+          params.aircraftCode || (exactPresetFlightMatch ? matchingPreset.aircraftCode : '') || '',
         registration: undefined,
         origin: o,
         destination: d,
@@ -1236,9 +1263,11 @@ export function buildRouteGuideFlight(params: BuildRouteGuideParams): FlightReco
         dateLabel: params.departureDate?.trim() || formatLocalDateISO(),
         daysUntil,
         bookingCode: userBookingCode,
+        status: params.initialStatus ?? 'Scheduled',
+        howWeKnow: params.howWeKnow,
         delayIndex: undefined,
         seat: userSeat,
-        isRoutePreview: false,
+        isRoutePreview: params.isRoutePreview ?? false,
       };
     }
     return {
@@ -1574,7 +1603,8 @@ export function buildRouteGuideFlight(params: BuildRouteGuideParams): FlightReco
   }
   recommendedSide = leftRating >= rightRating ? 'LEFT' : 'RIGHT';
 
-  const shorten = (p: ScenicPOI) => p.name.split(/\s*[&–—,]\s*/)[0].trim();
+  const shorten = (p: ScenicPOI) =>
+    p.name.replace(/\s*\([^)]*\)/g, '').split(/\s*(?:&|,)\s*|\s+[–—-]\s+/)[0].trim();
   const joinNice = (arr: string[]) =>
     arr.length <= 1
       ? arr[0] || ''
@@ -1660,7 +1690,7 @@ export function buildRouteGuideFlight(params: BuildRouteGuideParams): FlightReco
     brandColor: hasRealNo ? matchedAirline?.color ?? '#0A84FF' : '#FACC15',
     aircraftType: params.aircraftType || '',
     aircraftCode: params.aircraftCode || '',
-    isRoutePreview: !hasRealNo,
+    isRoutePreview: params.isRoutePreview ?? !hasRealNo,
     origin: o,
     destination: d,
     departureTimeISO,
@@ -1678,7 +1708,8 @@ export function buildRouteGuideFlight(params: BuildRouteGuideParams): FlightReco
     cruiseAltitudeFt: cruiseAlt,
     cruiseSpeedMph: 515,
     bookingCode: userBookingCode,
-    status: 'Scheduled',
+    status: params.initialStatus ?? 'Scheduled',
+    howWeKnow: params.howWeKnow,
     airwaySummary: `${o.iata} → ${d.iata} · ${miles.toLocaleString()} mi`,
     trustedSources,
     seat: userSeat,

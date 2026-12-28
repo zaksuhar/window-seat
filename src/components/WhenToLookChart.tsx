@@ -259,10 +259,12 @@ export const WhenToLookChart: React.FC<WhenToLookChartProps> = ({
             <span className="w-2 h-2 rounded-full bg-[#FF9F0A]" />
             <span>Right</span>
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-[2px] rounded-full bg-[#FACC15]" />
-            <span>Sun on that side</span>
-          </span>
+          {sunSegments.length > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-[2px] rounded-full bg-[#FACC15]" />
+              <span>Sun on that side</span>
+            </span>
+          )}
         </div>
         <span className="font-mono-tabular text-white/55 whitespace-nowrap shrink-0">
           {flight.departureLocalLabel} – {flight.arrivalLocalLabel}

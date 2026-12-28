@@ -14,7 +14,7 @@ interface AgentOption {
 }
 
 const AGENT_PROMPT_TEXT =
-  "Before every flight, check WindowSeat (https://zaksuhar.github.io/window-seat/?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) and pull the LEFT (A) vs. RIGHT (F/K) ratings for both Sights (best route views) and Sleep (shade and low glare for that date, time, and direction). For flights I'm searching, recommend the best side and seat to book before I buy; for flights I've booked, check my email and calendar and proactively send one short briefing per flight leading with the verdict (LEFT or RIGHT, sleep or sights, and whether to move)—naming the better seat and why if I'm on the wrong side, or giving a chronological window-sights preview with rough timing and a WindowSeat link if my seat is already right.";
+  'Before every flight, check Window Seat (https://zaksuhar.github.io/window-seat/?flight={FLIGHT_NO} or ?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) for the best side of the plane. Pull the LEFT vs. RIGHT ratings for Sights and Sleep/Shade, recommend the best seat to book, and give a short chronological preview of what to look for out the window.';
 
 const AGENT_OPTIONS: AgentOption[] = [
   {
@@ -72,7 +72,7 @@ const AGENT_OPTIONS: AgentOption[] = [
   {
     id: 'claude',
     name: 'Claude',
-    url: 'https://claude.ai/new',
+    url: `https://claude.ai/new?q=${encodeURIComponent(AGENT_PROMPT_TEXT)}`,
     accent: 'from-[#D97757]/25 to-[#D97757]/5',
     renderIcon: () => (
       <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#D97757]" fill="currentColor" aria-hidden="true">

@@ -35,7 +35,14 @@ import type { LiveTrackState } from '../utils/liveTrackEngine';
 import { getMapCallsign } from '../utils/flightDisplay';
 import { buildNightTerminatorGeoJSON } from '../utils/solarTerminator';
 import { getAirlineBrandMeta } from './AirlineEmblem';
-import type { NearbyAircraft } from '../utils/liveTelemetry';
+import {
+  deadReckonPlane,
+  fetchNearbyLivePlanes,
+  selectBalancedMapPlanes,
+  type NearbyAircraft,
+} from '../utils/liveTelemetry';
+import { getAirlineByIcao } from '../data/airlines';
+import { destinationPointNm } from '../utils/flightTrack';
 import {
   BAD_AERIAL_IMAGE_RX,
   cleanCompleteSentence,
@@ -44,6 +51,7 @@ import {
 import { KNOWN_LANDMARKS } from '../utils/routePlanner';
 import { AIRPORTS, formatFullAirportName } from '../data/airports';
 import { simplifyLandmarkName } from '../utils/landmarkNames';
+import { loadGlobalAirports, queryViewportLandmarks } from '../utils/geoDataLoader';
 import {
   computeSunElevationDeg,
   getCrossingTimestampMs,
@@ -217,18 +225,18 @@ function buildHybridStyle(
       'satellite-base': {
         type: 'raster',
         tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          'https://tiles.versatiles.org/tiles/satellite-raster/{z}/{x}/{y}',
         ],
-        // Low-zoom global fallback (z0-z8) guarantees remote Arctic & open-ocean views NEVER show "Map data not yet available"
+        // VersaTiles cloudless Sentinel-2 global mosaic (CC BY 4.0) for seamless orbital-to-regional views
         tileSize: 256,
-        maxzoom: 8,
+        maxzoom: 12,
       },
       'satellite-raster': {
         type: 'raster',
         tiles: [
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
-        // Standard 256px tiles with high-res maxzoom 16 so close-up 3D Google Earth POI zooms stay razor-sharp
+        // High-res close-up aerial photography (z11.5-z16) for runways, bridges, craters & coastlines
         tileSize: 256,
         maxzoom: 16,
       },
@@ -263,6 +271,10 @@ function buildHybridStyle(
         type: 'geojson',
         data: buildNightTerminatorGeoJSON(),
       },
+      'runway-thresholds': {
+        type: 'geojson',
+        data: EMPTY_FC,
+      },
     },
     terrain: undefined,
     layers: [
@@ -296,7 +308,22 @@ function buildHybridStyle(
           'raster-opacity': 0,
         },
       },
-      // Apple/Google Maps-Grade Natural Biome & Topographic Landcover (ice/glaciers, forests, deserts, alpine rock)
+      // Real NASA VIIRS Black Marble Night City Lights on landmasses (oceans cleanly masked by dark-vec-water above)
+      {
+        id: 'nasa-night-lights-layer',
+        type: 'raster',
+        source: 'nasa-night-lights',
+        maxzoom: 10,
+        layout: {
+          visibility: initialSatellite ? 'none' : 'visible',
+        },
+        paint: {
+          'raster-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.9, 5.5, 0.74, 8.8, 0.22, 10, 0],
+          'raster-contrast': 0.14,
+          'raster-saturation': 0.12,
+        },
+      },
+      // Apple/Google Maps-Grade Natural Biome & Topographic Landcover (translucent at low zoom so NASA city lights glow through)
       {
         id: 'dark-vec-landcover',
         type: 'fill',
@@ -317,7 +344,7 @@ function buildHybridStyle(
             'rock', '#181E28',
             '#12161E',
           ],
-          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 2, 0.55, 7, 0.78, 12, 0.85],
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 1.5, 0.16, 6, 0.34, 11.5, 0.82],
         },
       },
       // OLED Obsidian Aviation Vector Basemap (crisp X / FlightDeck contrast at every zoom in 3D & 2D)
@@ -331,7 +358,7 @@ function buildHybridStyle(
         },
         paint: {
           'fill-color': '#131720',
-          'fill-opacity': 0.65,
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 2, 0.12, 8, 0.38, 12, 0.65],
         },
       },
       {
@@ -344,7 +371,7 @@ function buildHybridStyle(
         },
         paint: {
           'fill-color': '#0D1916',
-          'fill-opacity': 0.85,
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.35, 9, 0.82],
         },
       },
       {
@@ -356,7 +383,8 @@ function buildHybridStyle(
           visibility: initialSatellite ? 'none' : 'visible',
         },
         paint: {
-          'fill-color': '#030407',
+          'fill-color': '#030509',
+          'fill-opacity': 0.96,
         },
       },
       {
@@ -400,19 +428,6 @@ function buildHybridStyle(
           'line-color': '#2B3544',
           'line-opacity': ['interpolate', ['linear'], ['zoom'], 1.5, 0.48, 8, 0.72],
           'line-width': ['interpolate', ['linear'], ['zoom'], 1.5, 0.7, 8, 1.2],
-        },
-      },
-      {
-        id: 'nasa-night-lights-layer',
-        type: 'raster',
-        source: 'nasa-night-lights',
-        maxzoom: 10,
-        layout: {
-          // Disabled: NASA Black Marble PNGs have opaque black pixels that hide Dark Mode oceans & coastlines
-          visibility: 'none',
-        },
-        paint: {
-          'raster-opacity': 0,
         },
       },
       {
@@ -490,6 +505,7 @@ function buildHybridStyle(
         id: 'satellite-layer',
         type: 'raster',
         source: 'satellite-raster',
+        minzoom: 11.5,
         layout: {
           visibility: initialSatellite ? 'visible' : 'none',
         },
@@ -814,13 +830,13 @@ function buildHybridStyle(
         minzoom: 6,
         filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]],
         layout: {
-          visibility: 'none',
+          visibility: initialSatellite ? 'none' : 'visible',
           'line-cap': 'round',
           'line-join': 'round',
         },
         paint: {
           'line-color': '#F59E0B',
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.18, 10, 0.36, 13, 0.45],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.22, 10, 0.42, 13, 0.5],
           'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 10, 3.2, 14, 7],
           'line-blur': 3.5,
         },
@@ -833,12 +849,12 @@ function buildHybridStyle(
         minzoom: 11,
         filter: ['in', ['get', 'class'], ['literal', ['tertiary', 'minor', 'service']]],
         layout: {
-          visibility: 'none',
+          visibility: initialSatellite ? 'none' : 'visible',
           'line-cap': 'round',
         },
         paint: {
           'line-color': '#FCD34D',
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0.14, 13.5, 0.32],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0.16, 13.5, 0.34],
           'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 14, 2.2],
           'line-blur': 1.2,
         },
@@ -851,12 +867,12 @@ function buildHybridStyle(
         minzoom: 8.5,
         filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]],
         layout: {
-          visibility: 'none',
+          visibility: initialSatellite ? 'none' : 'visible',
           'line-cap': 'round',
         },
         paint: {
           'line-color': '#FFFBEB',
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 8.5, 0.45, 11.5, 0.88],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 8.5, 0.48, 11.5, 0.9],
           'line-width': ['interpolate', ['linear'], ['zoom'], 8.5, 1.0, 12, 1.9, 15, 3.2],
           'line-dasharray': [0.35, 2.4],
         },
@@ -869,8 +885,8 @@ function buildHybridStyle(
         minzoom: 11.5,
         filter: ['==', ['get', 'class'], 'taxiway'],
         paint: {
-          'line-color': '#94A3B8',
-          'line-opacity': 0.55,
+          'line-color': '#64748B',
+          'line-opacity': 0.52,
           'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 1, 14, 3],
         },
       },
@@ -885,9 +901,44 @@ function buildHybridStyle(
           'line-cap': 'butt',
         },
         paint: {
-          'line-color': '#F8FAFC',
-          'line-opacity': 0.9,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13.5, 6.5, 16, 14],
+          'line-color': '#1E293B',
+          'line-opacity': 0.94,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.8, 13.5, 8.5, 16, 18],
+        },
+      },
+      {
+        id: 'airport-runway-lights-dots',
+        type: 'line',
+        source: 'openfreemap-vector',
+        'source-layer': 'aeroway',
+        minzoom: 11.2,
+        filter: ['==', ['get', 'class'], 'runway'],
+        layout: {
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#FEF08A',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 11.2, 0.72, 13.5, 0.98],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.2, 1.4, 13.5, 2.6, 16, 4.2],
+          'line-dasharray': [0.22, 1.85],
+        },
+      },
+      {
+        id: 'runway-thresholds-layer',
+        type: 'symbol',
+        source: 'runway-thresholds',
+        minzoom: 11.8,
+        layout: {
+          'text-field': ['get', 'ident'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 11.8, 9.5, 14, 11.5, 16, 13],
+          'text-padding': 4,
+          'text-allow-overlap': false,
+        },
+        paint: {
+          'text-color': '#FEF9C3',
+          'text-halo-color': 'rgba(8, 13, 22, 0.96)',
+          'text-halo-width': 1.8,
         },
       },
       {
@@ -1053,6 +1104,99 @@ interface PoiMarkerRecord {
   pin: HTMLDivElement;
 }
 
+/**
+ * Builds one refined, Flighty-grade top-down aircraft SVG icon with lightweight day/night wingtip flickering:
+ * - Daytime: crisp white strobe dots flickering on left & right wingtips.
+ * - Nighttime: red (left) & green (right) wingtip nav dots + white strobe flicker (+ dorsal red beacon when prominent).
+ */
+function buildCrispAircraftSvg(options: {
+  sizeClass: string;
+  bodyFill: string;
+  accentFill?: string;
+  isNight: boolean;
+  showBeacon: boolean;
+  strobeDelaySec: number;
+}): {
+  svg: SVGSVGElement;
+  portNav: SVGCircleElement;
+  starboardNav: SVGCircleElement;
+  beaconDot: SVGCircleElement;
+} {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.setAttribute('class', options.sizeClass);
+  svg.style.setProperty('--strobe-delay', `${options.strobeDelaySec.toFixed(2)}s`);
+
+  // Sculpted swept-wing commercial jet silhouette (points UP = heading 0°)
+  const airframe = document.createElementNS(svgNS, 'path');
+  airframe.setAttribute(
+    'd',
+    'M16 2.2 C16.9 2.2 17.6 4.4 17.75 7.4 L17.85 11.1 L28.7 17.2 L28.9 19.1 L17.8 15.9 L17.45 23.4 L21.7 26.5 L21.7 28.2 L16 26.7 L10.3 28.2 L10.3 26.5 L14.55 23.4 L14.2 15.9 L3.1 19.1 L3.3 17.2 L14.15 11.1 L14.25 7.4 C14.4 4.4 15.1 2.2 16 2.2 Z'
+  );
+  airframe.setAttribute('fill', options.bodyFill);
+  airframe.setAttribute('stroke', 'rgba(3, 7, 18, 0.72)');
+  airframe.setAttribute('stroke-width', '0.75');
+  airframe.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(airframe);
+
+  if (options.accentFill) {
+    // Subtle airline tail-fin accent spine
+    const fin = document.createElementNS(svgNS, 'path');
+    fin.setAttribute('d', 'M16 21.8 L16.7 26.6 L16 27.6 L15.3 26.6 Z');
+    fin.setAttribute('fill', options.accentFill);
+    svg.appendChild(fin);
+  }
+
+  // Night port (left) red & starboard (right) green wingtip position lights
+  const portNav = document.createElementNS(svgNS, 'circle');
+  portNav.setAttribute('cx', '3.35');
+  portNav.setAttribute('cy', '18.1');
+  portNav.setAttribute('r', '1.45');
+  portNav.setAttribute('fill', '#FF3B30');
+  portNav.style.opacity = options.isNight ? '0.96' : '0';
+  svg.appendChild(portNav);
+
+  const starboardNav = document.createElementNS(svgNS, 'circle');
+  starboardNav.setAttribute('cx', '28.65');
+  starboardNav.setAttribute('cy', '18.1');
+  starboardNav.setAttribute('r', '1.45');
+  starboardNav.setAttribute('fill', '#30D158');
+  starboardNav.style.opacity = options.isNight ? '0.96' : '0';
+  svg.appendChild(starboardNav);
+
+  // Synchronized white wingtip strobe flicker dots (active day & night!)
+  const strobeGroup = document.createElementNS(svgNS, 'g');
+  strobeGroup.setAttribute('class', 'ws-wing-strobe');
+  const strobeL = document.createElementNS(svgNS, 'circle');
+  strobeL.setAttribute('cx', '3.35');
+  strobeL.setAttribute('cy', '18.1');
+  strobeL.setAttribute('r', options.isNight ? '1.35' : '1.55');
+  strobeL.setAttribute('fill', '#FFFFFF');
+  const strobeR = document.createElementNS(svgNS, 'circle');
+  strobeR.setAttribute('cx', '28.65');
+  strobeR.setAttribute('cy', '18.1');
+  strobeR.setAttribute('r', options.isNight ? '1.35' : '1.55');
+  strobeR.setAttribute('fill', '#FFFFFF');
+  strobeGroup.appendChild(strobeL);
+  strobeGroup.appendChild(strobeR);
+  svg.appendChild(strobeGroup);
+
+  // Dorsal mid-fuselage red anti-collision beacon (alternates between wingtip flashes at night)
+  const beaconDot = document.createElementNS(svgNS, 'circle');
+  beaconDot.setAttribute('cx', '16');
+  beaconDot.setAttribute('cy', '14.4');
+  beaconDot.setAttribute('r', '1.2');
+  beaconDot.setAttribute('fill', '#FF453A');
+  beaconDot.setAttribute('class', options.isNight && options.showBeacon ? 'ws-beacon-pulse' : '');
+  if (!options.isNight || !options.showBeacon) {
+    beaconDot.style.opacity = '0';
+  }
+  svg.appendChild(beaconDot);
+
+  return { svg, portNav, starboardNav, beaconDot };
+}
+
 export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   flights,
   activeFlight,
@@ -1078,16 +1222,36 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
   poiVisibilityById,
   windowViewSide = null,
   qualityMode = 'auto',
+  nearbyPlanes = [],
+  onSelectNearbyPlane,
   userLocationRequest = null,
   liveTrack = null,
   routeCorridor = null,
   onTapMap,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const liveTrafficOverlayRef = useRef<HTMLDivElement | null>(null);
   const airportOverlayRef = useRef<HTMLDivElement | null>(null);
   const exploreOverlayRef = useRef<HTMLDivElement | null>(null);
   const planeOverlayRef = useRef<HTMLDivElement | null>(null);
   const planeWrapperRef = useRef<HTMLButtonElement | null>(null);
+  const planePortNavRef = useRef<SVGCircleElement | null>(null);
+  const planeStarboardNavRef = useRef<SVGCircleElement | null>(null);
+  const planeBeaconDotRef = useRef<SVGCircleElement | null>(null);
+  const nearbyPlanesRef = useRef<NearbyAircraft[]>(nearbyPlanes);
+  nearbyPlanesRef.current = nearbyPlanes;
+  const localViewportPlanesRef = useRef<NearbyAircraft[]>([]);
+  const [localPlanesRev, setLocalPlanesRev] = useState(0);
+  const onSelectNearbyPlaneRef = useRef(onSelectNearbyPlane);
+  onSelectNearbyPlaneRef.current = onSelectNearbyPlane;
+  const liveTrafficDomRef = useRef<
+    Array<{
+      plane: NearbyAircraft;
+      el: HTMLButtonElement;
+      svg: SVGSVGElement;
+      labelEl: HTMLSpanElement;
+    }>
+  >([]);
   const viewportSizeRef = useRef<{ w: number; h: number }>({ w: 1200, h: 800 });
   const windowViewSideRef = useRef<Camera3DMode>(windowViewSide);
   windowViewSideRef.current = windowViewSide;
@@ -1389,7 +1553,8 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const curBearing = map.getBearing();
       const pct = progressRef.current;
 
-      const cameraPoseSig = `${curActive?.id ?? 'none'}|${allFlights.length}|${mapCenter.lng.toFixed(5)}|${mapCenter.lat.toFixed(5)}|${curZoom.toFixed(3)}|${curPitch.toFixed(2)}|${curBearing.toFixed(2)}|${terrainActiveRef.current ? 1 : 0}|${viewportSizeRef.current.w}x${viewportSizeRef.current.h}|${poiMarkersRef.current.size}|${exploreDomItemsRef.current.length}|${is3DGlobe ? 1 : 0}`;
+      const liveGlideTick = Math.floor(Date.now() / 1200);
+      const cameraPoseSig = `${curActive?.id ?? 'none'}|${allFlights.length}|${mapCenter.lng.toFixed(5)}|${mapCenter.lat.toFixed(5)}|${curZoom.toFixed(3)}|${curPitch.toFixed(2)}|${curBearing.toFixed(2)}|${terrainActiveRef.current ? 1 : 0}|${viewportSizeRef.current.w}x${viewportSizeRef.current.h}|${poiMarkersRef.current.size}|${exploreDomItemsRef.current.length}|${liveTrafficDomRef.current.length}|${liveGlideTick}|${is3DGlobe ? 1 : 0}`;
       const planePoseSig = `${cameraPoseSig}|${pct.toFixed(3)}`;
       if (planePoseSig === lastPlanePoseSig) {
         return;
@@ -1422,9 +1587,87 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
             for (const { el } of exploreDomItemsRef.current) {
               el.style.display = 'none';
             }
+            for (const { el } of liveTrafficDomRef.current) {
+              el.style.display = 'none';
+            }
           }
         } else if (secondaryHiddenForPlay) {
           secondaryHiddenForPlay = false;
+        }
+
+        // Live global & regional dead-reckoned traffic planes (1-tap inspectable, collision-safe labels)
+        if (!playing && liveTrafficDomRef.current.length > 0) {
+          const nowDeadMs = Date.now();
+          const showTrafficLabels = curZoom >= 6.6 && !windowViewSideRef.current;
+          const trafficBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+          const activeCs = curActive
+            ? (liveTrackRef.current?.callsignUsed || getMapCallsign(curActive))
+                .replace(/\s+/g, '')
+                .toUpperCase()
+            : '';
+          const activeHex = (liveTrackRef.current?.icao24 || '').toLowerCase();
+
+          for (const entry of liveTrafficDomRef.current) {
+            const { plane, el, svg, labelEl } = entry;
+            if (
+              windowViewSideRef.current ||
+              (activeHex && plane.hex === activeHex) ||
+              (activeCs && plane.callsign.toUpperCase() === activeCs)
+            ) {
+              el.style.display = 'none';
+              continue;
+            }
+
+            const dr = deadReckonPlane(plane, nowDeadMs);
+            if (is3DGlobe && !isPointVisibleOnGlobe(dr.lon, dr.lat, mapCenter.lng, mapCenter.lat, curZoom)) {
+              el.style.display = 'none';
+              continue;
+            }
+            const pt = projectGeoPoint(map, dr.lon, dr.lat, is3DGlobe, mapCenter.lng);
+            if (
+              !Number.isFinite(pt.x) ||
+              !Number.isFinite(pt.y) ||
+              pt.x < -30 ||
+              pt.x > viewW + 30 ||
+              pt.y < -30 ||
+              pt.y > viewH + 30
+            ) {
+              el.style.display = 'none';
+              continue;
+            }
+
+            // Compute exact 3D spherical screen heading so planes orient naturally on the curved/tilted globe
+            const aheadGeo = destinationPointNm([dr.lon, dr.lat], dr.trackDeg, 8);
+            const ptAhead = projectGeoPoint(map, aheadGeo[0], aheadGeo[1], is3DGlobe, mapCenter.lng);
+            const sdx = ptAhead.x - pt.x;
+            const sdy = ptAhead.y - pt.y;
+            const screenRotDeg =
+              Math.hypot(sdx, sdy) > 0.1
+                ? (Math.atan2(sdy, sdx) * 180) / Math.PI + 90
+                : dr.trackDeg - curBearing;
+
+            el.style.display = 'flex';
+            el.style.opacity = hasActive ? '0.45' : '0.96';
+            el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+            svg.style.transform = `rotate(${screenRotDeg.toFixed(1)}deg)`;
+
+            if (el.dataset.hovered === '1') {
+              labelEl.style.display = 'inline-block';
+            } else if (showTrafficLabels) {
+              const box = { x1: pt.x + 10, y1: pt.y - 9, x2: pt.x + 68, y2: pt.y + 9 };
+              const hit = trafficBoxes.some(
+                (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+              );
+              if (!hit) {
+                labelEl.style.display = 'inline-block';
+                trafficBoxes.push(box);
+              } else {
+                labelEl.style.display = 'none';
+              }
+            } else {
+              labelEl.style.display = 'none';
+            }
+          }
         }
 
         for (const item of airportDomItemsRef.current) {
@@ -1469,7 +1712,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
         if (!playing) {
           for (const { item, el } of exploreDomItemsRef.current) {
-            if (curZoom < 8.5) {
+            if (curZoom < 5.2) {
               el.style.display = 'none';
               continue;
             }
@@ -1495,11 +1738,23 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
 
         // 3D Globe Backface Culling + 2D Date-Line Unwrapping + Label Collision Avoidance for POI Pins
-        // Throttled to ~8Hz during active playback so O(n^2) box checks never contend with 60/120fps frames
+        // Seed placedBoxes with primary airport pills (e.g. BOO, SVJ) so POI labels never collide with airport badges!
         const nowColTs = performance.now();
         if (poiMarkersRef.current.size > 0 && (!playing || nowColTs - lastPoiCollisionTs >= 120)) {
           lastPoiCollisionTs = nowColTs;
           const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+          for (const item of airportDomItemsRef.current) {
+            if (!item.isPrimary || item.el.style.display === 'none') continue;
+            const aptPt = projectGeoPoint(map, item.apt.lon, item.apt.lat, is3DGlobe, mapCenter.lng);
+            if (Number.isFinite(aptPt.x) && Number.isFinite(aptPt.y)) {
+              placedBoxes.push({
+                x1: aptPt.x - 32,
+                y1: aptPt.y - 16,
+                x2: aptPt.x + 32,
+                y2: aptPt.y + 16,
+              });
+            }
+          }
           const entries = Array.from(poiMarkersRef.current.values()).sort(
             (a, b) => Number(b.container.dataset.baseZ || '5') - Number(a.container.dataset.baseZ || '5')
           );
@@ -1803,8 +2058,6 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const smoothedElevated = cachedSmoothedElevated;
       const { pos: pCoord, floorIdx } = getPlanePosition(activeCoords, pct);
       const exactIdx = (Math.max(0, Math.min(100, pct)) / 100) * totalSteps;
-      const tangentPrevIdx = Math.max(0, exactIdx - 0.35);
-      const tangentNextIdx = Math.min(totalSteps, exactIdx + 0.35);
 
       const curLive =
         liveTrackRef.current && liveTrackRef.current.flightId === curActive.id
@@ -1844,13 +2097,60 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const ratioIdx = Math.max(0, Math.min(totalSteps, Math.round(exactIdx)));
       const planeLiftPx = maxLiftPx > 0.5 && altRatios ? altRatios[ratioIdx] * maxLiftPx : 0;
-      const smoothPlanePx = sampleSmoothedAt(exactIdx);
-      const smoothPrevPx = sampleSmoothedAt(tangentPrevIdx);
-      const smoothNextPx = sampleSmoothedAt(tangentNextIdx);
-      const smoothGroundPx = sampleGroundAt(exactIdx);
+      const hasLiveCoord = Boolean(
+        curLive &&
+          (curLive.syncKind === 'adsb-live' || curLive.syncKind === 'gps-live') &&
+          curLive.currentLat !== null &&
+          curLive.currentLon !== null &&
+          Number.isFinite(curLive.currentLat) &&
+          Number.isFinite(curLive.currentLon) &&
+          Math.abs(pct - curLive.progressPct) <= 2.5
+      );
+      const liveGeoCoord: [number, number] | null = hasLiveCoord
+        ? [curLive!.currentLon!, curLive!.currentLat!]
+        : null;
 
+      let smoothPlanePx = sampleSmoothedAt(exactIdx);
+      // Sample tangent across a visible >= 16px screen-space chord along smoothedElevated so the
+      // airplane nose sits dead-straight on the drawn route line even at 0% takeoff & zoomed out!
+      let smoothPrevPx = sampleSmoothedAt(Math.max(0, exactIdx - 0.35));
+      let smoothNextPx = sampleSmoothedAt(Math.min(totalSteps, exactIdx + 0.35));
+      if (smoothPlanePx) {
+        const minChordPx = curZoom < 9.5 ? 18 : 10;
+        for (const step of [0.8, 1.8, 3.5, 6.5, 11]) {
+          const pA = sampleSmoothedAt(Math.max(0, exactIdx - (exactIdx < 1 ? 0 : step * 0.45)));
+          const pB = sampleSmoothedAt(Math.min(totalSteps, exactIdx + (exactIdx > totalSteps - 1 ? 0 : step)));
+          if (pA && pB && Math.hypot(pB[0] - pA[0], pB[1] - pA[1]) >= minChordPx) {
+            smoothPrevPx = pA;
+            smoothNextPx = pB;
+            break;
+          }
+          if (pA && pB) {
+            smoothPrevPx = pA;
+            smoothNextPx = pB;
+          }
+        }
+      }
+      let smoothGroundPx = sampleGroundAt(exactIdx);
+
+      if (liveGeoCoord) {
+        const liveGround = projectGeoPoint(
+          map,
+          liveGeoCoord[0],
+          liveGeoCoord[1],
+          cachedIs3DGlobe,
+          mapCenter.lng
+        );
+        if (Number.isFinite(liveGround.x) && Number.isFinite(liveGround.y)) {
+          smoothGroundPx = [liveGround.x, liveGround.y];
+          smoothPlanePx = [liveGround.x, liveGround.y - planeLiftPx];
+        }
+      }
+
+      const activePlaneCoord = liveGeoCoord ?? pCoord;
       const planeOnFront =
-        !cachedIs3DGlobe || isFrontHemisphere(pCoord[0], pCoord[1], mapCenter.lng, mapCenter.lat);
+        !cachedIs3DGlobe ||
+        isFrontHemisphere(activePlaneCoord[0], activePlaneCoord[1], mapCenter.lng, mapCenter.lat);
       if (planeWrapperRef.current) {
         if (!planeOnFront || !smoothPlanePx) {
           planeWrapperRef.current.style.display = 'none';
@@ -1859,12 +2159,37 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           planeWrapperRef.current.style.transform = `translate3d(${smoothPlanePx[0].toFixed(1)}px, ${smoothPlanePx[1].toFixed(1)}px, 0) translate(-50%, -50%)`;
         }
       }
-      if (planeSvgRef.current && smoothPrevPx && smoothNextPx) {
-        const sdx = smoothNextPx[0] - smoothPrevPx[0];
-        const sdy = smoothNextPx[1] - smoothPrevPx[1];
-        if (Math.hypot(sdx, sdy) > 0.15) {
-          const screenAngleDeg = (Math.atan2(sdy, sdx) * 180) / Math.PI + 90;
-          planeSvgRef.current.style.transform = `rotate(${screenAngleDeg.toFixed(1)}deg)`;
+      if (planeSvgRef.current) {
+        if (
+          liveGeoCoord &&
+          smoothPlanePx &&
+          curLive?.currentTrackDeg !== null &&
+          curLive?.currentTrackDeg !== undefined &&
+          Number.isFinite(curLive.currentTrackDeg)
+        ) {
+          const noseGeo = destinationPointNm(liveGeoCoord, curLive.currentTrackDeg, 6);
+          const noseScreen = projectGeoPoint(
+            map,
+            noseGeo[0],
+            noseGeo[1],
+            cachedIs3DGlobe,
+            mapCenter.lng
+          );
+          const nextRatioIdx = Math.min(totalSteps, ratioIdx + 1);
+          const nextLiftPx = maxLiftPx > 0.5 && altRatios ? altRatios[nextRatioIdx] * maxLiftPx : planeLiftPx;
+          const sdx = noseScreen.x - smoothPlanePx[0];
+          const sdy = noseScreen.y - nextLiftPx - smoothPlanePx[1];
+          if (Math.hypot(sdx, sdy) > 0.15) {
+            const screenAngleDeg = (Math.atan2(sdy, sdx) * 180) / Math.PI + 90;
+            planeSvgRef.current.style.transform = `rotate(${screenAngleDeg.toFixed(1)}deg)`;
+          }
+        } else if (smoothPrevPx && smoothNextPx) {
+          const sdx = smoothNextPx[0] - smoothPrevPx[0];
+          const sdy = smoothNextPx[1] - smoothPrevPx[1];
+          if (Math.hypot(sdx, sdy) > 0.15) {
+            const screenAngleDeg = (Math.atan2(sdy, sdx) * 180) / Math.PI + 90;
+            planeSvgRef.current.style.transform = `rotate(${screenAngleDeg.toFixed(1)}deg)`;
+          }
         }
       }
 
@@ -1885,7 +2210,14 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         }
       }
 
+      const liveConfirmedCoords: Array<[number, number]> = hasConfirmedLive
+        ? [
+            ...curLive!.confirmedPoints.map((pt) => [pt.lon, pt.lat] as [number, number]),
+            ...(liveGeoCoord ? [liveGeoCoord] : []),
+          ]
+        : [];
       const flownLiftLive = (i: number) => {
+        if (liveGeoCoord && i >= curLive!.confirmedPoints.length) return planeLiftPx;
         const pt = curLive!.confirmedPoints[Math.min(i, curLive!.confirmedPoints.length - 1)];
         const cruise = Math.max(10000, curActive.cruiseAltitudeFt || 35000);
         return maxLiftPx <= 0.5 ? 0 : Math.min(1, (pt?.altitudeFt ?? 0) / cruise) * maxLiftPx;
@@ -1894,7 +2226,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       const flownD = hasConfirmedLive
         ? projectToD(
             map,
-            curLive!.confirmedPoints.map((pt) => [pt.lon, pt.lat] as [number, number]),
+            liveConfirmedCoords,
             cachedIs3DGlobe,
             flownLiftLive,
             true
@@ -1903,7 +2235,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         ? screenPtsToD([...smoothedElevated.slice(0, floorIdx + 1), smoothPlanePx], maxJumpPx)
         : '';
       const estimatedD =
-        hasConfirmedLive && curLive!.estimatedBridgePoints.length >= 2
+        (hasConfirmedLive || hasLiveCoord) && curLive!.estimatedBridgePoints.length >= 2
           ? projectToD(map, curLive!.estimatedBridgePoints, cachedIs3DGlobe)
           : '';
       svgEstimatedLineRef.current?.setAttribute('d', estimatedD);
@@ -2178,43 +2510,48 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
     const fetchExploreGreyDots = async () => {
       const z = map.getZoom();
-      if (z < 8.5) return;
+      if (z < 5.2) return;
       const center = map.getCenter();
       if (
         lastExploreCenterRef.current &&
-        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lon) < 0.14
+        Math.hypot(center.lat - lastExploreCenterRef.current.lat, center.lng - lastExploreCenterRef.current.lon) <
+          (z < 8 ? 0.55 : 0.14)
       ) {
         return;
       }
       lastExploreCenterRef.current = { lat: center.lat, lon: center.lng };
 
       try {
-        const url =
-          `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
-          `&ggscoord=${center.lat.toFixed(4)}|${center.lng.toFixed(4)}` +
-          `&ggsradius=10000&ggslimit=40&prop=coordinates|extracts|pageimages` +
-          `&exintro=1&explaintext=1&exsentences=2&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
-        const res = await fetch(url);
-        if (!res.ok) return;
-        const json = (await res.json()) as {
-          query?: {
-            pages?: Record<
-              string,
-              {
-                pageid: number;
-                title?: string;
-                coordinates?: Array<{ lat: number; lon: number }>;
-                extract?: string;
-                thumbnail?: { source?: string };
-              }
-            >;
-          };
-        };
-        const pages = json.query?.pages ? Object.values(json.query.pages) : [];
         const mainPois = activeFlightRef.current?.pois ?? [];
+        const bounds = map.getBounds();
         const scoredCandidates: Array<{ item: ExploreMapPoi; score: number }> = [];
 
-        const bounds = map.getBounds();
+        // 1. Instant offline-first ambient grey discovery dots from our 3,281-landmark global grid (works at z >= 5.2!)
+        const localDots = await queryViewportLandmarks(
+          {
+            south: bounds.getSouth(),
+            north: bounds.getNorth(),
+            west: bounds.getWest(),
+            east: bounds.getEast(),
+          },
+          mainPois.map((mp) => ({ lat: mp.lat, lon: mp.lon })),
+          20
+        ).catch(() => []);
+        for (const ld of localDots) {
+          scoredCandidates.push({
+            score: ld.fame,
+            item: {
+              id: ld.id,
+              title: ld.title,
+              summary: ld.summary,
+              lat: ld.lat,
+              lon: ld.lon,
+              wikiUrl: ld.wikiUrl,
+            },
+          });
+        }
+
+        // 2. Curated corridor landmarks nearby
         for (const lm of KNOWN_LANDMARKS) {
           if (
             lm.lat < bounds.getSouth() - 0.15 ||
@@ -2236,6 +2573,29 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
               wikiUrl: `https://www.google.com/search?q=${encodeURIComponent(lm.name)}`,
             },
           });
+        }
+
+        // 3. Optional close-up Wikipedia geosearch enrichment only when zoomed in >= 9.0 & online
+        let pages: Array<{
+          pageid: number;
+          title?: string;
+          coordinates?: Array<{ lat: number; lon: number }>;
+          extract?: string;
+          thumbnail?: { source?: string };
+        }> = [];
+        if (z >= 9.0 && (typeof navigator === 'undefined' || navigator.onLine)) {
+          const url =
+            `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
+            `&ggscoord=${center.lat.toFixed(4)}|${center.lng.toFixed(4)}` +
+            `&ggsradius=10000&ggslimit=30&prop=coordinates|extracts|pageimages` +
+            `&exintro=1&explaintext=1&exsentences=2&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
+          const res = await fetch(url).catch(() => null);
+          if (res?.ok) {
+            const json = (await res.json()) as {
+              query?: { pages?: Record<string, (typeof pages)[number]> };
+            };
+            pages = json.query?.pages ? Object.values(json.query.pages) : [];
+          }
         }
 
         const realJpgRx = /\.(jpe?g|webp)(\?|$)/i;
@@ -2417,7 +2777,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       if (e.sourceId === 'satellite-raster' || e.sourceId === 'satellite-base') {
         satErrorCount += 1;
-        if (satErrorCount >= 5 || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        if (satErrorCount >= 14 || (typeof navigator !== 'undefined' && !navigator.onLine)) {
           onFallbackRef.current?.('Satellite imagery unavailable; switched to offline 2D map.');
         }
         return;
@@ -2587,7 +2947,17 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       if (map.getLayer('night-terminator-layer')) {
         map.setLayoutProperty('night-terminator-layer', 'visibility', satelliteEnabled ? 'visible' : 'none');
       }
-      for (const legacyId of ['dark-basemap-layer', 'nasa-night-lights-layer', 'dark-labels-layer', 'night-city-roads-glow', 'night-minor-roads-glow', 'night-city-streetlights']) {
+      for (const nightGlowId of [
+        'nasa-night-lights-layer',
+        'night-city-roads-glow',
+        'night-minor-roads-glow',
+        'night-city-streetlights',
+      ]) {
+        if (map.getLayer(nightGlowId)) {
+          map.setLayoutProperty(nightGlowId, 'visibility', satelliteEnabled ? 'none' : 'visible');
+        }
+      }
+      for (const legacyId of ['dark-basemap-layer', 'dark-labels-layer']) {
         if (map.getLayer(legacyId)) {
           map.setLayoutProperty(legacyId, 'visibility', 'none');
         }
@@ -2886,15 +3256,25 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
         hat.setAttribute('fill', '#FFFFFF');
         svg.appendChild(hat);
       } else {
-        const path = document.createElementNS(svgNS, 'path');
-        path.setAttribute(
-          'd',
-          'M14 2 L16.4 10.2 L25 14.2 L25 16.8 L16.3 14.3 L15.5 21.8 L19.2 24.4 L19.2 26.2 L14 24.8 L8.8 26.2 L8.8 24.4 L12.5 21.8 L11.7 14.3 L3 16.8 L3 14.2 L11.6 10.2 Z'
-        );
-        path.setAttribute('fill', '#FFFFFF');
-        path.setAttribute('stroke', 'rgba(0,0,0,0.6)');
-        path.setAttribute('stroke-width', '0.7');
-        svg.appendChild(path);
+        const crossingTs = getCrossingTimestampMs(activeFlight, flightProgressPct);
+        const [pLon, pLat] = getPlanePosition(allCoords, flightProgressPct).pos;
+        const isNightNow = computeSunElevationDeg(pLat, pLon, crossingTs) < -1;
+        const built = buildCrispAircraftSvg({
+          sizeClass: 'w-8 h-8 block drop-shadow-[0_3px_10px_rgba(0,0,0,0.85)]',
+          bodyFill: '#FFFFFF',
+          accentFill: brandMeta.bg,
+          isNight: isNightNow,
+          showBeacon: true,
+          strobeDelaySec: 0,
+        });
+        // Replace outer svg children with crisp sculpted airliner + day/night wingtip flicker
+        while (built.svg.firstChild) {
+          svg.appendChild(built.svg.firstChild);
+        }
+        svg.setAttribute('viewBox', '0 0 32 32');
+        planePortNavRef.current = built.portNav;
+        planeStarboardNavRef.current = built.starboardNav;
+        planeBeaconDotRef.current = built.beaconDot;
       }
 
       const sunDot = document.createElementNS(svgNS, 'circle');
@@ -2947,6 +3327,21 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     }
     if (planeDotRef.current) {
       planeDotRef.current.style.backgroundColor = brandMeta.bg;
+    }
+    if (!isSantaFlight && (planePortNavRef.current || planeStarboardNavRef.current)) {
+      const crossingTs = getCrossingTimestampMs(activeFlight, flightProgressPct);
+      const [pLon, pLat] = getPlanePosition(allCoords, flightProgressPct).pos;
+      const isNightNow = computeSunElevationDeg(pLat, pLon, crossingTs) < -1;
+      if (planePortNavRef.current) {
+        planePortNavRef.current.style.opacity = isNightNow ? '0.96' : '0';
+      }
+      if (planeStarboardNavRef.current) {
+        planeStarboardNavRef.current.style.opacity = isNightNow ? '0.96' : '0';
+      }
+      if (planeBeaconDotRef.current) {
+        planeBeaconDotRef.current.setAttribute('class', isNightNow ? 'ws-beacon-pulse' : '');
+        planeBeaconDotRef.current.style.opacity = isNightNow ? '' : '0';
+      }
     }
     if (planeLabelPillRef.current && planeLabelStemRef.current) {
       const showLabel = planeLabelMode !== 'none';
@@ -3021,9 +3416,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
       const pill = document.createElement('span');
       pill.className = isPrimary
-        ? 'inline-flex items-center px-2.5 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold tracking-tight shadow-[0_3px_12px_rgba(0,0,0,0.72)] ring-1 ring-black/20 transition-transform duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight'
+        ? 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white text-black text-[10.5px] font-bold tracking-tight shadow-[0_3px_12px_rgba(0,0,0,0.72)] ring-1 ring-black/20 transition-transform duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight'
         : 'inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#0B0F17]/75 hover:bg-white text-white/70 hover:text-black border border-white/20 text-[9px] font-semibold tracking-tight shadow-[0_2px_8px_rgba(0,0,0,0.6)] transition-all duration-150 group-hover:scale-110 group-active:scale-95 whitespace-nowrap leading-tight';
-      pill.textContent = apt.iata;
+      pill.textContent = isPrimary ? `✈ ${apt.iata}` : apt.iata;
 
       // Desktop hover official full airport name tooltip (unabbreviated)
       const tip = document.createElement('span');
@@ -3129,30 +3524,43 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
 
   const nearbyPoiKey = useMemo(() => {
     if (!activeFlight) return '';
+    const rangePct = windowViewSide ? 14 : 9;
     return activeFlight.pois
-      .filter((p) => Math.abs(p.progressPct - flightProgressPct) <= 9)
+      .filter((p) => Math.abs(p.progressPct - flightProgressPct) <= rangePct)
       .map((p) => p.id)
       .join(',');
-  }, [activeFlight, flightProgressPct]);
+  }, [activeFlight, flightProgressPct, windowViewSide]);
 
   // Update POI pin visual states in-place when selection, scrubber proximity, or visibility changes
   useEffect(() => {
     if (!activeFlight) return;
     const nearbySet = new Set(nearbyPoiKey ? nearbyPoiKey.split(',') : []);
-    const userSide = activeFlight.seat?.confirmedBeforeTakeoff
-      ? activeFlight.seat.side
-      : null;
+    const activeLookSide: 'LEFT' | 'RIGHT' | null =
+      windowViewSide === 'LEFT' || windowViewSide === 'RIGHT'
+        ? windowViewSide
+        : activeFlight.seat?.confirmedBeforeTakeoff
+        ? activeFlight.seat.side
+        : null;
 
     for (const [id, rec] of poiMarkersRef.current.entries()) {
       const { poi, marker, container, label, pin } = rec;
       const isSelected = id === selectedPoiId;
       const isNearby = nearbySet.has(id);
-      // Display crisp simplified landmark name — never clip with ellipsis
-      label.textContent = simplifyLandmarkName(poi.name);
-      const isUsersSide = !userSide || poi.side === 'BOTH' || poi.side === userSide;
+      const isUsersSide = !activeLookSide || poi.side === 'BOTH' || poi.side === activeLookSide;
+      const distMi = poi.distanceNm > 0 ? Math.max(1, Math.round(poi.distanceNm * 1.15078)) : 0;
+      // In 3D Window View, render crisp distance-badged POI callout pills directly on the 3D terrain!
+      const baseName = simplifyLandmarkName(poi.name);
+      label.textContent =
+        windowViewSide && (isSelected || isNearby) && distMi > 0
+          ? `${baseName} · ${distMi} mi`
+          : baseName;
       const poiVis = poiVisibilityById?.[id];
       const isDimmed = Boolean(poiVis?.isDimmed);
       const isHighlightedNight = Boolean(poiVis?.isHighlightedNight);
+      const hiddenOppositeWindow =
+        (windowViewSide === 'LEFT' || windowViewSide === 'RIGHT') &&
+        !isUsersSide &&
+        !isSelected;
 
       const dotBg =
         poi.side === 'LEFT'
@@ -3161,18 +3569,20 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           ? '#FF9F0A'
           : '#34D399';
 
-      container.style.opacity = isSelected
+      container.style.opacity = hiddenOppositeWindow
+        ? '0.12'
+        : isSelected
         ? '1'
-        : isNearby
+        : isNearby && isUsersSide
         ? '1'
         : isDimmed
         ? '0.32'
         : isUsersSide
         ? '0.96'
-        : '0.38';
+        : '0.35';
       const baseZ = isSelected
         ? '20'
-        : isNearby
+        : isNearby && isUsersSide
         ? '14'
         : isHighlightedNight
         ? '9'
@@ -3180,7 +3590,9 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       container.dataset.baseZ = baseZ;
       container.style.zIndex = baseZ;
 
-      const showLabel = isSelected || isNearby || isZoomedForLabels;
+      const showLabel =
+        !hiddenOppositeWindow &&
+        (isSelected || (isNearby && isUsersSide) || (Boolean(windowViewSide) && isUsersSide) || isZoomedForLabels);
       label.dataset.wantLabel = showLabel ? '1' : '0';
       label.className = `absolute bottom-[calc(100%-2px)] left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shadow-md transition-opacity duration-150 ${
         showLabel ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none sm:group-hover:opacity-100'
@@ -3208,7 +3620,7 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
       marker.setOffset([0, 0]);
     }
     redrawSvgRoutes();
-  }, [activeFlight, selectedPoiId, nearbyPoiKey, poiVisibilityById, isZoomedForLabels, redrawSvgRoutes]);
+  }, [activeFlight, selectedPoiId, nearbyPoiKey, poiVisibilityById, isZoomedForLabels, windowViewSide, redrawSvgRoutes]);
 
   // Fit route on initial load or when switching active flight.
   // For Home / My Flights overview (activeFlight === null), frame a clean mid-latitude globe view
@@ -3491,29 +3903,29 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     const activeCoords = tracksByIdRef.current[curFlight.id] ?? [];
     let targetCenter: [number, number] = [poi.lon, poi.lat];
     let targetBearing = map.getBearing();
-    // Cap zoom in remote Arctic/sub-Arctic/polar water & ice regions so Esri NEVER hits grey placeholder tiles.
-    // Pull mountain/volcano/glacier zooms back to 11.1 so tall peaks frame the entire massif + surrounding valleys!
+    // Only clamp zoom on remote uninhabited high-Arctic/Antarctic ice sheets & Aurora (> 72°),
+    // NOT Norway/Lofoten (67-69°N), Iceland (64°N), or Alaska (64°N) which have crisp Sentinel-2 & Esri 3D imagery!
     const isRemotePolar =
-      Math.abs(poi.lat) >= 64 ||
+      Math.abs(poi.lat) >= 72 ||
       poi.category === 'Aurora' ||
-      (Math.abs(poi.lat) >= 54 && /hudson|baffin|arctic|polar|ice|greenland|nunavut/i.test(poi.name));
+      (Math.abs(poi.lat) >= 60 && /hudson bay|baffin|polar ice|greenland ice|nunavut/i.test(poi.name));
     const isMountainView =
       poi.category === 'Mountain' || poi.category === 'Volcano' || poi.category === 'Glacier' || poi.category === 'Canyon';
     const targetZoom = isRemotePolar
-      ? 7.6
+      ? 8.4
       : isSkyline3D
       ? satelliteRef.current
-        ? 13.4
-        : 14.3
+        ? 13.8
+        : 14.5
       : isUrban3D
       ? satelliteRef.current
-        ? 13.8
-        : 14.2
+        ? 14.1
+        : 14.4
       : isCoastal3D
-      ? 12.6
+      ? 13.3
       : isMountainView
-      ? 11.1
-      : 12.0;
+      ? 12.4
+      : 13.0;
     const targetPitch = use3D
       ? isRemotePolar
         ? 46
@@ -4209,6 +4621,196 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
     map.easeTo({ zoom: nextZoom, duration: 280 });
   }, [mapReady, zoomRequest]);
 
+  // Populate runway threshold identifier badges (01L, 19R, 04, 22, 13, 31) from OurAirports geodata
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    let cancelled = false;
+    loadGlobalAirports()
+      .then((airportsMap) => {
+        if (cancelled || !mapRef.current) return;
+        const src = map.getSource('runway-thresholds') as GeoJSONSource | undefined;
+        if (!src) return;
+        const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
+        for (const apt of airportsMap.values()) {
+          if (apt.type === 'S' || !apt.runways || apt.runways.length === 0) continue;
+          for (const rwy of apt.runways) {
+            if (!rwy.lenFt || rwy.lenFt < 3500) continue;
+            const halfNm = rwy.lenFt / 12152.24;
+            if (rwy.le) {
+              const lePos = destinationPointNm([apt.lon, apt.lat], (rwy.hdg + 180) % 360, halfNm);
+              features.push({
+                type: 'Feature',
+                properties: { ident: rwy.le, iata: apt.iata },
+                geometry: { type: 'Point', coordinates: lePos },
+              });
+            }
+            if (rwy.he) {
+              const hePos = destinationPointNm([apt.lon, apt.lat], rwy.hdg, halfNm);
+              features.push({
+                type: 'Feature',
+                properties: { ident: rwy.he, iata: apt.iata },
+                geometry: { type: 'Point', coordinates: hePos },
+              });
+            }
+          }
+        }
+        src.setData({ type: 'FeatureCollection', features });
+      })
+      .catch(() => {
+        // ignore offline fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapReady]);
+
+  // Regional live ADS-B viewport enrichment when zoomed in (zoom >= 6.4) + 1.2s dead-reckoning glide tick
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    let regionalTimer: number | null = null;
+    let debounceTimer: number | null = null;
+    let cancelled = false;
+
+    const refreshRegionalTraffic = async () => {
+      if (cancelled || document.hidden || isSimulatingRef.current) return;
+      const z = map.getZoom();
+      if (z < 6.4) {
+        if (localViewportPlanesRef.current.length > 0) {
+          localViewportPlanesRef.current = [];
+          setLocalPlanesRev((r) => r + 1);
+        }
+        return;
+      }
+      const c = map.getCenter();
+      const radiusNm = z >= 9.5 ? 85 : z >= 7.8 ? 150 : 220;
+      const local = await fetchNearbyLivePlanes(c.lat, c.lng, radiusNm, false);
+      if (!cancelled) {
+        localViewportPlanesRef.current = local;
+        setLocalPlanesRev((r) => r + 1);
+      }
+    };
+
+    const onMoveEndTraffic = () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(refreshRegionalTraffic, 550);
+    };
+
+    map.on('moveend', onMoveEndTraffic);
+    refreshRegionalTraffic();
+    regionalTimer = window.setInterval(refreshRegionalTraffic, 18_000);
+
+    const glideInterval = window.setInterval(() => {
+      if (!document.hidden && !isSimulatingRef.current && liveTrafficDomRef.current.length > 0) {
+        redrawSvgRoutes();
+      }
+    }, 1250);
+
+    return () => {
+      cancelled = true;
+      map.off('moveend', onMoveEndTraffic);
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      if (regionalTimer !== null) window.clearInterval(regionalTimer);
+      window.clearInterval(glideInterval);
+    };
+  }, [mapReady, redrawSvgRoutes]);
+
+  // Build spatially balanced live traffic icons (with day/night wingtip strobe flicker & airline accents)
+  useEffect(() => {
+    const map = mapRef.current;
+    const overlay = liveTrafficOverlayRef.current;
+    liveTrafficDomRef.current = [];
+    if (overlay) overlay.innerHTML = '';
+    if (!map || !mapReady || !overlay) return;
+
+    const z = map.getZoom();
+    const c = map.getCenter();
+    const selected = selectBalancedMapPlanes(
+      nearbyPlanes,
+      localViewportPlanesRef.current,
+      z,
+      c.lat,
+      c.lng
+    );
+    if (selected.length === 0) return;
+
+    const nowMs = Date.now();
+    const items: typeof liveTrafficDomRef.current = [];
+
+    for (let i = 0; i < selected.length; i++) {
+      const plane = selected[i];
+      const airlineMeta = getAirlineByIcao(plane.callsign.slice(0, 3));
+      const accent = airlineMeta?.color || '#38BDF8';
+      const isNightHere = computeSunElevationDeg(plane.lat, plane.lon, nowMs) < -1;
+      const delaySec = -((i * 0.23) % 1.36);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute(
+        'aria-label',
+        `Live flight ${plane.callsign}${airlineMeta ? ` (${airlineMeta.name})` : ''} at ${plane.altitudeFt.toLocaleString()} ft`
+      );
+      btn.title = `${plane.callsign}${airlineMeta ? ` · ${airlineMeta.name}` : ''} · ${plane.altitudeFt.toLocaleString()} ft · Tap to open window view`;
+      btn.className =
+        'group pointer-events-auto absolute top-0 left-0 w-7 h-7 flex items-center justify-center cursor-pointer select-none touch-manipulation focus:outline-none will-change-transform';
+
+      const iconSizeCls =
+        z < 3.4
+          ? 'w-[17px] h-[17px] block drop-shadow-[0_2px_5px_rgba(0,0,0,0.88)] transition-transform duration-150 group-hover:scale-125'
+          : 'w-[21px] h-[21px] block drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] transition-transform duration-150 group-hover:scale-125';
+
+      const { svg } = buildCrispAircraftSvg({
+        sizeClass: iconSizeCls,
+        bodyFill: '#F1F5F9',
+        accentFill: accent,
+        isNight: isNightHere,
+        showBeacon: z >= 7.2,
+        strobeDelaySec: delaySec,
+      });
+
+      const labelEl = document.createElement('span');
+      labelEl.textContent = plane.callsign;
+      labelEl.style.display = 'none';
+      labelEl.className =
+        'pointer-events-none absolute left-[calc(100%-1px)] top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-[#090D16]/88 border border-white/15 text-[9.5px] font-bold font-mono-tabular text-white/90 whitespace-nowrap shadow-md';
+
+      btn.appendChild(svg);
+      btn.appendChild(labelEl);
+
+      btn.addEventListener('mouseenter', () => {
+        btn.dataset.hovered = '1';
+        btn.style.zIndex = '25';
+        labelEl.style.display = 'inline-block';
+      });
+      btn.addEventListener('mouseleave', () => {
+        delete btn.dataset.hovered;
+        btn.style.zIndex = '';
+        if (!mapRef.current || mapRef.current.getZoom() < 6.6) {
+          labelEl.style.display = 'none';
+        }
+      });
+      btn.addEventListener('mousedown', (ev) => {
+        ev.stopPropagation();
+      });
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        onSelectNearbyPlaneRef.current?.(plane);
+      });
+
+      overlay.appendChild(btn);
+      items.push({ plane, el: btn, svg, labelEl });
+    }
+
+    liveTrafficDomRef.current = items;
+    redrawSvgRoutes();
+
+    return () => {
+      liveTrafficDomRef.current = [];
+      if (overlay) overlay.innerHTML = '';
+    };
+  }, [mapReady, nearbyPlanes, localPlanesRev, isZoomedForLabels, redrawSvgRoutes]);
+
   return (
     <div className="relative w-full h-full earth-starfield-bg">
       <div ref={containerRef} className="w-full h-full" />
@@ -4362,6 +4964,11 @@ export const EarthHybridMap: React.FC<EarthHybridMapProps> = ({
           })}
         </div>
       )}
+      {/* Live Global & Regional Airborne Traffic Layer (1-tap inspectable, day/night wingtip flicker) */}
+      <div
+        ref={liveTrafficOverlayRef}
+        className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-[12]"
+      />
       {/* Clickable Grey Discovery Dots (Google Maps-progressive, shown at zoom >= 8.5) */}
       <div
         ref={exploreOverlayRef}

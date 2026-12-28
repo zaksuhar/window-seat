@@ -1,97 +1,103 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { X, Armchair, Sparkles, Check, Compass, ExternalLink } from 'lucide-react';
+import { X, Armchair, Sparkles, Check, Compass, ExternalLink, Calendar, Plane } from 'lucide-react';
 import type { CabinSeatPosition, FlightRecord, SeatAssignment } from '../types/flight';
-import { getAirlineSeatMapUrls, hasKnownAircraft } from '../utils/flightDisplay';
+import { getAirlineSeatMapUrls, hasKnownAircraft, hasRealFlightNumber } from '../utils/flightDisplay';
+import {
+  resolveFlightsForAirportPair,
+  type RoutePairFlightOption,
+} from '../utils/flightNumberResolver';
+import { formatLocalDateISO } from '../utils/flightTime';
 import {
   CABIN_FAMILIES,
   CABIN_FAMILY_BY_ID,
+  classifySeatInSections,
   inferCabinFamilyId,
   type CabinFamilyId,
   type CabinFamilySpec,
 } from '../data/aircraftFamilies';
 
+export interface SeatSyncUpdate {
+  date: string;
+  time?: string;
+  flightNumber?: string;
+  airlineCode?: string;
+  airlineName?: string;
+  aircraftType?: string;
+  aircraftCode?: string;
+}
+
 interface SeatPickerModalProps {
   flight: FlightRecord;
-  onConfirmSeat: (seat: SeatAssignment) => void;
+  initialFocusSync?: boolean;
+  onConfirmSeat: (seat: SeatAssignment, syncUpdate?: SeatSyncUpdate) => void;
   onClose: () => void;
 }
 
-interface SeatMeta {
-  side: 'LEFT' | 'RIGHT';
-  position: CabinSeatPosition;
-  label: string;
-  isWindow: boolean;
-}
-
-/**
- * Classifies any seat letter into one of all 9 true aircraft cabin positions:
- * Left Window, Left Middle, Left Aisle, Center Left Aisle, Center Middle,
- * Center Right Aisle, Right Aisle, Right Middle, Right Window.
- */
-function resolveSeatMeta(letter: string, sections: string[][]): SeatMeta {
-  const L = letter.toUpperCase();
-  const isWidebody = sections.length === 3;
-
-  if (!isWidebody) {
-    const leftSec = sections[0] ?? ['A', 'B', 'C'];
-    const rightSec = sections[1] ?? ['D', 'E', 'F'];
-    const lIdx = leftSec.indexOf(L);
-    if (lIdx !== -1) {
-      if (lIdx === 0) return { side: 'LEFT', position: 'left-window', label: 'Left Window', isWindow: true };
-      if (lIdx === leftSec.length - 1) return { side: 'LEFT', position: 'left-aisle', label: 'Left Aisle', isWindow: false };
-      return { side: 'LEFT', position: 'left-middle', label: 'Left Middle', isWindow: false };
-    }
-    const rIdx = rightSec.indexOf(L);
-    if (rIdx !== -1) {
-      if (rIdx === rightSec.length - 1) return { side: 'RIGHT', position: 'right-window', label: 'Right Window', isWindow: true };
-      if (rIdx === 0) return { side: 'RIGHT', position: 'right-aisle', label: 'Right Aisle', isWindow: false };
-      return { side: 'RIGHT', position: 'right-middle', label: 'Right Middle', isWindow: false };
-    }
-    return { side: 'LEFT', position: 'left-window', label: 'Left Window', isWindow: true };
-  }
-
-  // Twin-aisle Widebody (3 sections: Left | Center | Right)
-  const [leftSec, centerSec, rightSec] = sections;
-  const lIdx = leftSec.indexOf(L);
-  if (lIdx !== -1) {
-    if (lIdx === 0) return { side: 'LEFT', position: 'left-window', label: 'Left Window', isWindow: true };
-    if (lIdx === leftSec.length - 1) return { side: 'LEFT', position: 'left-aisle', label: 'Left Aisle', isWindow: false };
-    return { side: 'LEFT', position: 'left-middle', label: 'Left Middle', isWindow: false };
-  }
-
-  const cIdx = centerSec.indexOf(L);
-  if (cIdx !== -1) {
-    const midPoint = (centerSec.length - 1) / 2;
-    const nearerSide: 'LEFT' | 'RIGHT' = cIdx <= midPoint ? 'LEFT' : 'RIGHT';
-    if (cIdx === 0) {
-      return { side: 'LEFT', position: 'center-left-aisle', label: 'Middle Left Aisle', isWindow: false };
-    }
-    if (cIdx === centerSec.length - 1) {
-      return { side: 'RIGHT', position: 'center-right-aisle', label: 'Middle Right Aisle', isWindow: false };
-    }
-    return { side: nearerSide, position: 'center-middle', label: 'Middle Center', isWindow: false };
-  }
-
-  const rIdx = rightSec.indexOf(L);
-  if (rIdx !== -1) {
-    if (rIdx === rightSec.length - 1) return { side: 'RIGHT', position: 'right-window', label: 'Right Window', isWindow: true };
-    if (rIdx === 0) return { side: 'RIGHT', position: 'right-aisle', label: 'Right Aisle', isWindow: false };
-    return { side: 'RIGHT', position: 'right-middle', label: 'Right Middle', isWindow: false };
-  }
-
-  return { side: 'RIGHT', position: 'right-window', label: 'Right Window', isWindow: true };
-}
+const resolveSeatMeta = classifySeatInSections;
 
 export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
   flight,
+  initialFocusSync = false,
   onConfirmSeat,
   onClose,
 }) => {
-  const aircraftKnown = hasKnownAircraft(flight);
+  const syncSectionRef = useRef<HTMLDivElement | null>(null);
+  const todayIso = useMemo(() => formatLocalDateISO(new Date()), []);
+  const tomorrowIso = useMemo(
+    () => formatLocalDateISO(new Date(Date.now() + 86_400_000)),
+    []
+  );
+  const initialDateIso = useMemo(() => {
+    const m = (flight.departureTimeISO || '').match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : todayIso;
+  }, [flight.departureTimeISO, todayIso]);
+  const initialTimeHm = useMemo(() => {
+    const m = (flight.departureTimeISO || '').match(/T(\d{2}:\d{2})/);
+    return m ? m[1] : '09:00';
+  }, [flight.departureTimeISO]);
+
+  const [syncDate, setSyncDate] = useState<string>(initialDateIso);
+  const [syncTime, setSyncTime] = useState<string>(initialTimeHm);
+  const [syncFlightNumber, setSyncFlightNumber] = useState<string>(
+    hasRealFlightNumber(flight) ? flight.flightNumber || '' : ''
+  );
+  const [pickedOptionMeta, setPickedOptionMeta] = useState<{
+    airlineCode?: string;
+    airlineName?: string;
+    aircraftType?: string;
+    aircraftCode?: string;
+  }>({});
+  const [pairFlights, setPairFlights] = useState<RoutePairFlightOption[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    resolveFlightsForAirportPair(flight.origin.iata, flight.destination.iata)
+      .then((opts) => {
+        if (!cancelled) setPairFlights(opts.slice(0, 6));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [flight.origin.iata, flight.destination.iata]);
+
+  useEffect(() => {
+    if (initialFocusSync && syncSectionRef.current) {
+      window.setTimeout(() => {
+        syncSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+    }
+  }, [initialFocusSync]);
+
+  const aircraftKnown = hasKnownAircraft(flight) || Boolean(pickedOptionMeta.aircraftCode || pickedOptionMeta.aircraftType);
   const detectedFamilyId = useMemo<CabinFamilyId>(
-    () => inferCabinFamilyId(flight.aircraftCode, flight.aircraftType) ?? 'narrowbody-3-3',
-    [flight.aircraftCode, flight.aircraftType]
+    () =>
+      inferCabinFamilyId(
+        pickedOptionMeta.aircraftCode || flight.aircraftCode,
+        pickedOptionMeta.aircraftType || flight.aircraftType
+      ) ?? 'narrowbody-3-3',
+    [flight.aircraftCode, flight.aircraftType, pickedOptionMeta.aircraftCode, pickedOptionMeta.aircraftType]
   );
   const [selectedFamilyId, setSelectedFamilyId] = useState<CabinFamilyId>(detectedFamilyId);
   const layout: CabinFamilySpec = CABIN_FAMILY_BY_ID[selectedFamilyId];
@@ -150,16 +156,45 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
     }
   };
 
-  const handleSave = () => {
-    onConfirmSeat({
-      code: seatCode,
-      side: selectedSide,
-      row: selectedRow,
-      letter: selectedLetter,
-      seatPosition: seatMeta.position,
-      seatPositionLabel: seatMeta.label,
-      confirmedBeforeTakeoff: true,
+  const handlePickPairFlight = (opt: RoutePairFlightOption) => {
+    setSyncFlightNumber(opt.flightNumber);
+    if (opt.usualDepLocal) {
+      setSyncTime(opt.usualDepLocal);
+    }
+    setPickedOptionMeta({
+      airlineCode: opt.airlineCode,
+      airlineName: opt.airlineName,
+      aircraftType: opt.aircraftType,
+      aircraftCode: opt.aircraftCode,
     });
+    const nextFam = inferCabinFamilyId(opt.aircraftCode, opt.aircraftType);
+    if (nextFam) {
+      handleSelectFamily(nextFam);
+    }
+  };
+
+  const handleSave = () => {
+    const cleanFn = syncFlightNumber.trim().toUpperCase();
+    onConfirmSeat(
+      {
+        code: seatCode,
+        side: selectedSide,
+        row: selectedRow,
+        letter: selectedLetter,
+        seatPosition: seatMeta.position,
+        seatPositionLabel: seatMeta.label,
+        confirmedBeforeTakeoff: true,
+      },
+      {
+        date: syncDate || todayIso,
+        time: syncTime || undefined,
+        flightNumber: cleanFn || undefined,
+        airlineCode: pickedOptionMeta.airlineCode,
+        airlineName: pickedOptionMeta.airlineName,
+        aircraftType: pickedOptionMeta.aircraftType,
+        aircraftCode: pickedOptionMeta.aircraftCode,
+      }
+    );
   };
 
   return (
@@ -456,6 +491,117 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
               })}
             </div>
           </div>
+
+          {/* Post-Seat Flight Date & Real Flight Sync Card (Answers: "After Picking Seat Be Able To Add Date Again So it Syncs The Flight") */}
+          <div
+            ref={syncSectionRef}
+            className="rounded-2xl bg-[#090A0D] border border-white/[0.1] p-3.5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <Calendar className="w-3.5 h-3.5 text-[#30D158] shrink-0" />
+                <span>Flight Date &amp; Live Sync</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setSyncDate(todayIso)}
+                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition cursor-pointer ${
+                    syncDate === todayIso
+                      ? 'bg-white text-black'
+                      : 'bg-white/[0.07] text-white/70 hover:text-white'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyncDate(tomorrowIso)}
+                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition cursor-pointer ${
+                    syncDate === tomorrowIso
+                      ? 'bg-white text-black'
+                      : 'bg-white/[0.07] text-white/70 hover:text-white'
+                  }`}
+                >
+                  Tomorrow
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label className="block space-y-1">
+                <span className="text-[10px] font-medium text-white/45">Date</span>
+                <input
+                  type="date"
+                  value={syncDate}
+                  onChange={(e) => setSyncDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-white/[0.06] border border-white/12 text-[13px] font-mono-tabular text-white focus:outline-none focus:border-[#38BDF8]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[10px] font-medium text-white/45">Departs (Local)</span>
+                <input
+                  type="time"
+                  value={syncTime}
+                  onChange={(e) => setSyncTime(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-white/[0.06] border border-white/12 text-[13px] font-mono-tabular text-white focus:outline-none focus:border-[#38BDF8]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[10px] font-medium text-white/45">Flight # (optional)</span>
+                <input
+                  type="text"
+                  value={syncFlightNumber}
+                  onChange={(e) => setSyncFlightNumber(e.target.value.toUpperCase())}
+                  placeholder="e.g. DL 5780"
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-white/[0.06] border border-white/12 text-[13px] font-mono-tabular text-white placeholder:text-white/35 focus:outline-none focus:border-[#38BDF8]"
+                />
+              </label>
+            </div>
+
+            {pairFlights.length > 0 && (
+              <div className="space-y-1.5 pt-0.5">
+                <div className="text-[10px] font-medium text-white/50 flex items-center gap-1">
+                  <Plane className="w-3 h-3 text-[#38BDF8]" />
+                  <span>
+                    Tap a real {flight.origin.iata} → {flight.destination.iata} flight to sync radar &amp; times:
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                  {pairFlights.map((opt) => {
+                    const isPicked =
+                      syncFlightNumber.replace(/\s+/g, '') === opt.flightNumber.replace(/\s+/g, '');
+                    return (
+                      <button
+                        key={opt.flightNumber}
+                        type="button"
+                        onClick={() => handlePickPairFlight(opt)}
+                        className={`min-h-[30px] px-2.5 rounded-full border text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+                          isPicked
+                            ? 'bg-[#30D158]/20 border-[#30D158]/60 text-[#86EFAC]'
+                            : 'bg-white/[0.05] border-white/10 text-white/80 hover:bg-white/[0.12]'
+                        }`}
+                      >
+                        <span className="font-mono-tabular font-bold">{opt.flightNumber}</span>
+                        {opt.isLiveNow ? (
+                          <span className="text-[9.5px] text-[#30D158] font-bold">● Live</span>
+                        ) : opt.usualDepLocal ? (
+                          <span className="text-[10px] text-white/55 font-mono-tabular">
+                            {(() => {
+                              const hm = opt.usualDepLocal.match(/^(\d{1,2}):(\d{2})$/);
+                              if (!hm) return opt.usualDepLocal;
+                              const h24 = Number(hm[1]) % 24;
+                              return `${h24 % 12 === 0 ? 12 : h24 % 12}:${hm[2]} ${h24 >= 12 ? 'PM' : 'AM'}`;
+                            })()}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Sticky Confirm CTA + Airline-Specific Exact Window Alignment Links (aeroLOPA & SeatMaps) */}
@@ -490,11 +636,13 @@ export const SeatPickerModal: React.FC<SeatPickerModalProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="w-full min-h-[46px] rounded-full bg-white hover:bg-white/90 active:scale-[0.99] text-black font-bold text-sm flex items-center justify-center gap-2 transition"
+            className="w-full min-h-[46px] rounded-full bg-white hover:bg-white/90 active:scale-[0.99] text-black font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
           >
             <Check className="w-4 h-4 stroke-[2.5]" />
             <span>
-              Confirm Seat {seatCode} · {seatMeta.label}
+              {syncFlightNumber.trim()
+                ? `Save Seat ${seatCode} & Sync ${syncFlightNumber.trim()}`
+                : `Save Seat ${seatCode} · ${seatMeta.label}`}
             </span>
           </button>
         </div>

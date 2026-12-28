@@ -5,6 +5,7 @@ import {
   buildFlightTrackCoords,
   classifySideOverPass,
   computeBearingDeg,
+  destinationPointNm,
   getPlanePosition,
 } from './flightTrack';
 import {
@@ -14,21 +15,26 @@ import {
   type ContinuousTerrainRelief,
   type WindApproachPrediction,
 } from './aerialPhysics';
-import { queryCorridorGeodata, type CorridorGeodataResult } from './geoDataLoader';
+import {
+  predictGlobalRunwayView,
+  queryCorridorGeodata,
+  type CorridorGeodataResult,
+  type GlobalRunwayPrediction,
+} from './geoDataLoader';
 import { computeMaxVisibleDistanceMiles, haversineMiles } from './routePlanner';
 import {
+  buildOfflineFallbackWeather,
   computeRouteSunGlare,
   computeSunElevationDeg,
   evaluatePoiVisibility,
-  fetchRouteWeather,
   getCrossingTimestampMs,
   type RouteWeatherReport,
 } from './visibility';
-import { fetchAirportMetar, type AuroraForecast } from './liveTelemetry';
+import { fetchOriginDestMetars, type AuroraForecast } from './liveTelemetry';
 import { BAD_AERIAL_IMAGE_RX, cleanAerialDisplayTitle } from './aerialCuration';
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php';
-const LIVE_CACHE_PREFIX = 'ws_live_intel_v7_';
+const LIVE_CACHE_PREFIX = 'ws_live_intel_v8_';
 const memoryIntelCache = new Map<string, ScenicPOI[]>();
 
 export const MIN_WIKI_PAGEVIEWS_14D = 300;
@@ -71,9 +77,10 @@ const BLOCKLIST_PATTERNS = [
   /\b(interstate \d+|u\.s\. route|state route|highway \d+|freeway|turnpike|exit \d+)\b/i,
   /\b(historic district|house|mansion|farm|ranch|barn|mill|factory|plant|warehouse)\b/i,
   // Reject street-level statues, war memorials, numbered/local bridges, canal locks, tiny creeks & town parks
+  // (NOTE: never block "state park" — iconic scenic parks like Nā Pali Coast & Waimea Canyon are State Parks!)
   /\b(war memorial|soldiers monument|flag monument|veterans memorial|confederate|memorial park|memorial statue|cenotaph|obelisk|plaque|bust of|statue of)\b/i,
-  /\b(bridge \d+|bridge no\.|covered bridge|footbridge|pedestrian bridge|railroad bridge|railway bridge|swing bridge|lift bridge|bascule|trestle|viaduct|overpass|underpass|canal lock|lock \d+)\b/i,
-  /\b(creek|brook|branch|run|ditch|drain|pond|swamp|marsh|bog|slough|tributary|county park|city park|state park|academy park|main street)\b/i,
+  /\b(bridge \d+|bridge no\.|covered bridge|footbridge|pedestrian bridge|railroad bridge|railway bridge|swing bridge|lift bridge|bascule|trestle|overpass|underpass|canal lock|lock \d+)\b/i,
+  /\b(creek|brook|branch|run|ditch|drain|pond|swamp|marsh|bog|slough|tributary|county park|city park|neighborhood park|skate park|dog park|trailer park|industrial park|office park|academy park|main street)\b/i,
 ];
 
 const EXTRACT_REJECT_PATTERNS = [
@@ -100,9 +107,21 @@ interface ScenicClassification {
   tip: string;
 }
 
-function classifyScenicArticle(title: string, extract: string): ScenicClassification | null {
-  // Reject "Town, State" titles (e.g. "Volcano, California", "Mountain View, California")
-  if (/,\s*[A-Z][a-z]+/.test(title)) return null;
+export function classifyScenicArticle(title: string, extract: string): ScenicClassification | null {
+  // Reject "Town, US-State" titles (e.g. "Volcano, California", "Mountain View, California") while keeping
+  // true landmarks/bays that carry a comma suffix (e.g. "Marina Bay, Singapore", "Diamond Head, Hawaii")!
+  const hasExplicitLandmarkNoun =
+    /\b(bridge|lighthouse|bay|harbor|harbour|canyon|volcano|crater|park|island|dam|falls|waterfall|mountain|peak|reef|strait|peninsula|lagoon|skyline|causeway)\b/i.test(
+      title
+    );
+  if (
+    !hasExplicitLandmarkNoun &&
+    /,\s*(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming)\b/i.test(
+      title
+    )
+  ) {
+    return null;
+  }
   // Reject numbered/parenthetical minor infrastructure or disambiguated local creeks (e.g. "Sydenham River (Lake St. Clair)")
   if (/\bbridge\s+\d+\b|\block\s+\d+\b|\bunit\s+\d+\b/i.test(title)) return null;
 
@@ -110,17 +129,37 @@ function classifyScenicArticle(title: string, extract: string): ScenicClassifica
     if (rx.test(title)) return null;
   }
 
-  const intro = extract.slice(0, 320);
+  const intro = extract.slice(0, 360);
   for (const rx of EXTRACT_REJECT_PATTERNS) {
     if (rx.test(intro)) return null;
   }
 
   // Require the intro extract to confirm a real aerial-scale geographic feature or iconic landmark
   const confirmsFeature =
-    /\b(volcano|caldera|crater|glacier|fjord|waterfall|canyon|gorge|mesa|butte|mountain|peak|summit|ridge|range|national park|national monument|stadium|ballpark|arena|coliseum|speedway|lighthouse|suspension bridge|cable-stayed bridge|skyline|bay|harbor|harbour|cape|peninsula|cliff|headland|coastline|reef|strait|sound|island|atoll|archipelago|lake|reservoir|dam|delta|lagoon|estuary|falls)\b/i.test(
-      intro
+    /\b(volcano|caldera|crater|glacier|fjord|waterfall|canyon|gorge|mesa|butte|mountain|peak|summit|ridge|range|national park|state park|wilderness park|national monument|stadium|ballpark|arena|coliseum|speedway|lighthouse|suspension bridge|cable-stayed bridge|arch bridge|cantilever bridge|causeway|bridge[-–]tunnel|viaduct|skyline|bay|harbor|harbour|cape|peninsula|cliff|headland|coastline|reef|strait|sound|island|atoll|archipelago|lake|reservoir|dam|delta|lagoon|estuary|falls)\b/i.test(
+      `${title} ${intro}`
     );
   if (!confirmsFeature) return null;
+
+  // Major suspension, cable-stayed, arch & water-crossing bridges + iconic coastal lighthouses
+  if (
+    /\b(suspension bridge|cable-stayed bridge|arch bridge|cantilever bridge|bridge[-–]tunnel|causeway|viaduct)\b/i.test(
+      `${title} ${intro}`
+    ) ||
+    (/\bbridge\b/i.test(title) &&
+      /\b(spans|crosses|connects|carrying)\b[\s\S]{0,90}\b(river|east river|strait|bay|sound|narrows|harbor|harbour|channel|estuary|lagoon|firth)\b/i.test(
+        intro
+      )) ||
+    (/\b(lighthouse|light)\b/i.test(title) && /\blighthouse\b/i.test(intro))
+  ) {
+    return {
+      category: 'Monument',
+      score: 9.25,
+      litAtNight: true,
+      macroScale: false,
+      tip: 'Major illuminated water spans and coastal beacons stand out sharply against dark water during climb-out and approach.',
+    };
+  }
 
   if (/\b(volcano|caldera|crater|cinder cone|lava|geyser)\b/i.test(intro)) {
     return {
@@ -266,14 +305,37 @@ function computeWindowSideForPoint(
   coords: Array<[number, number]>,
   _fallbackPct: number,
   targetLat: number,
-  targetLon: number
-): { side: WindowSide; distMiles: number; abeamPct: number } {
-  const res = classifySideOverPass(coords, targetLat, targetLon);
+  targetLon: number,
+  flight?: FlightRecord
+): { side: WindowSide; distMiles: number; abeamPct: number; inCone: boolean } {
+  const initial = classifySideOverPass(coords, targetLat, targetLon);
+  const altFt = flight ? estimateFlightAltitude(flight, initial.progressPct).altitudeFt : undefined;
+  const res = altFt !== undefined ? classifySideOverPass(coords, targetLat, targetLon, altFt) : initial;
   return {
     side: res.side,
     distMiles: res.distMiles,
     abeamPct: Math.round(res.progressPct),
+    inCone: res.inCone,
   };
+}
+
+function computeTrackSignature(coords: Array<[number, number]>): string {
+  if (coords.length < 2) return 'empty';
+  const q1 = getPlanePosition(coords, 25).pos;
+  const mid = getPlanePosition(coords, 50).pos;
+  const q3 = getPlanePosition(coords, 75).pos;
+  return `${q1[1].toFixed(1)},${q1[0].toFixed(1)}_${mid[1].toFixed(1)},${mid[0].toFixed(1)}_${q3[1].toFixed(1)},${q3[0].toFixed(1)}`;
+}
+
+function computeFlightSolarRegime(flight: FlightRecord): 'day' | 'twilight' | 'night' {
+  const coords = buildFlightTrackCoords(flight);
+  const mid = coords.length >= 2 ? getPlanePosition(coords, 50).pos : [flight.origin.lon, flight.origin.lat];
+  const eOrig = computeSunElevationDeg(flight.origin.lat, flight.origin.lon, getCrossingTimestampMs(flight, 5));
+  const eMid = computeSunElevationDeg(mid[1], mid[0], getCrossingTimestampMs(flight, 50));
+  const eDest = computeSunElevationDeg(flight.destination.lat, flight.destination.lon, getCrossingTimestampMs(flight, 95));
+  if (eOrig < -4.5 && eMid < -4.5 && eDest < -4.5) return 'night';
+  if (eOrig > 0 && eMid > 0 && eDest > 0) return 'day';
+  return 'twilight';
 }
 
 function cleanExtract(raw: string | undefined, fallbackTitle: string): string {
@@ -319,11 +381,17 @@ async function queryWikiGeoPoint(
  */
 export async function discoverLiveCorridorPois(
   flight: FlightRecord,
-  isOffline: boolean
+  isOffline: boolean,
+  overrideCoords?: Array<[number, number]>
 ): Promise<ScenicPOI[]> {
   if (isOffline) return [];
 
-  const cacheKey = `${flight.origin.iata}-${flight.destination.iata}`;
+  const coords = overrideCoords && overrideCoords.length >= 2 ? overrideCoords : buildFlightTrackCoords(flight);
+  if (coords.length < 2) return [];
+
+  const solarRegime = computeFlightSolarRegime(flight);
+  const trackSig = computeTrackSignature(coords);
+  const cacheKey = `${flight.origin.iata}-${flight.destination.iata}-${solarRegime}-${trackSig}`;
   const mem = memoryIntelCache.get(cacheKey);
   if (mem) return mem;
 
@@ -340,30 +408,44 @@ export async function discoverLiveCorridorPois(
     // ignore storage errors
   }
 
-  const coords = buildFlightTrackCoords(flight);
-  if (coords.length < 2) return [];
-
   const miles = Math.max(40, flight.distanceMiles);
-  const climbPct = Math.max(2, Math.min(10, Math.round((10 / miles) * 100)));
-  const approachPct = Math.min(98, Math.max(90, 100 - climbPct));
+  const pctAtMi = (mi: number) => Math.max(1.5, Math.min(45, Number(((mi / miles) * 100).toFixed(1))));
+  const dep1 = pctAtMi(4.5);
+  const dep2 = pctAtMi(12);
+  const arr1 = Number((100 - dep2).toFixed(1));
+  const arr2 = Number((100 - dep1).toFixed(1));
 
-  const samplePcts =
+  // Sample dense climb-out & approach terminal fixes plus mid-route & off-wing lateral points
+  const queryPoints: Array<{ pct: number; lat: number; lon: number }> = [];
+  const basePcts =
     miles < 180
-      ? [climbPct, 28, 52, 74, approachPct]
-      : [climbPct, 14, 30, 48, 66, 84, approachPct];
+      ? [dep1, dep2, 34, 52, 70, arr1, arr2]
+      : [dep1, dep2, 22, 38, 54, 70, 84, arr1, arr2];
+
+  for (const pct of basePcts) {
+    const { pos, nextPos } = getPlanePosition(coords, pct);
+    queryPoints.push({ pct, lat: pos[1], lon: pos[0] });
+    // Add lateral off-wing search circles (±9 nm) at mid-climb & mid-approach so coastal craters/bays 8-14 mi off-wing aren't missed
+    if (queryPoints.length < 11 && (pct === dep2 || pct === arr1)) {
+      const hdg = computeBearingDeg(pos, nextPos);
+      const leftPt = destinationPointNm(pos, (hdg + 270) % 360, 8.5);
+      const rightPt = destinationPointNm(pos, (hdg + 90) % 360, 8.5);
+      queryPoints.push({ pct, lat: leftPt[1], lon: leftPt[0] });
+      queryPoints.push({ pct, lat: rightPt[1], lon: rightPt[0] });
+    }
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6500);
 
   try {
     const results = await Promise.all(
-      samplePcts.map(async (pct) => {
-        const { pos } = getPlanePosition(coords, pct);
+      queryPoints.slice(0, 11).map(async (qp) => {
         try {
-          const pages = await queryWikiGeoPoint(pos[1], pos[0], 10000, controller.signal);
-          return { pct, pages };
+          const pages = await queryWikiGeoPoint(qp.lat, qp.lon, 10000, controller.signal);
+          return { pct: qp.pct, pages };
         } catch {
-          return { pct, pages: [] as WikiGeoPage[] };
+          return { pct: qp.pct, pages: [] as WikiGeoPage[] };
         }
       })
     );
@@ -388,21 +470,29 @@ export async function discoverLiveCorridorPois(
           ? page.thumbnail?.source
           : undefined;
         const hasPhoto = Boolean(photoUrl);
-        if (!hasPhoto && cls.score < 9.2) continue;
+        if (!hasPhoto && cls.score < 9.15) continue;
 
         seenTitles.add(normTitle);
-        const { side, distMiles, abeamPct } = computeWindowSideForPoint(coords, pct, coord.lat, coord.lon);
+        const { side, distMiles, abeamPct, inCone } = computeWindowSideForPoint(
+          coords,
+          pct,
+          coord.lat,
+          coord.lon,
+          flight
+        );
+        if (!inCone) continue;
+
         // Physics-based altitude & scale filter:
-        // Micro-scale landmarks (monuments, stadiums, local bridges, small canyons) are NEVER visible at cruise (> 15,000 ft)!
+        // Micro-scale landmarks (monuments, stadiums, bridges, small canyons) are NEVER visible at high cruise (> 16,000 ft)!
         const altAtAbeam = estimateFlightAltitude(flight, abeamPct).altitudeFt;
-        const isTerminalPhase = abeamPct <= 18 || abeamPct >= 82;
-        if (!cls.macroScale && (altAtAbeam > 15000 || !isTerminalPhase)) {
+        const isTerminalPhase = abeamPct <= 18 || abeamPct >= 82 || altAtAbeam <= 16000;
+        if (!cls.macroScale && (altAtAbeam > 16000 || !isTerminalPhase)) {
           continue;
         }
         // Global night-leg filter: skip unlit dark-terrain Wikipedia discoveries during night crossings
         const crossingTs = getCrossingTimestampMs(flight, abeamPct);
         const sunElevAtCrossing = computeSunElevationDeg(coord.lat, coord.lon, crossingTs);
-        if (sunElevAtCrossing < -4 && !cls.litAtNight) {
+        if (sunElevAtCrossing < -4.5 && !cls.litAtNight) {
           continue;
         }
         const maxLateralMiles = computeMaxVisibleDistanceMiles(cls.category, altAtAbeam);
@@ -420,7 +510,7 @@ export async function discoverLiveCorridorPois(
           progressPct: abeamPct,
           etaMinutes,
           visibilityWindowMin: abeamPct <= 12 || abeamPct >= 88 ? 4 : 6,
-          distanceNm: Math.max(2, Math.round(distMiles * 0.87)),
+          distanceNm: Math.max(1, Math.round(distMiles * 0.87)),
           summary: cleanExtract(page.extract, title),
           photographyTip: cls.tip,
           thumbnailUrl: photoUrl,
@@ -433,13 +523,15 @@ export async function discoverLiveCorridorPois(
       }
     }
 
-    // Pick top 6 geographically spaced discoveries
+    // Pick top 8 geographically spaced discoveries with altitude-adaptive separation
     candidates.sort((a, b) => b.rankScore - a.rankScore);
     const picked: ScenicPOI[] = [];
     for (const c of candidates) {
-      if (picked.length >= 6) break;
+      if (picked.length >= 8) break;
+      const altFt = estimateFlightAltitude(flight, c.poi.progressPct).altitudeFt;
+      const minSepMi = altFt < 10000 ? 1.25 : altFt < 22000 ? 5 : 11;
       const tooClose = picked.some(
-        (existing) => haversineMiles(existing.lat, existing.lon, c.poi.lat, c.poi.lon) < 12
+        (existing) => haversineMiles(existing.lat, existing.lon, c.poi.lat, c.poi.lon) < minSepMi
       );
       if (!tooClose) picked.push(c.poi);
     }
@@ -457,9 +549,39 @@ export async function discoverLiveCorridorPois(
   }
 }
 
+const GENERIC_POI_TOKENS = new Set([
+  'the', 'and', 'of', 'at', 'in', 'to', 'on', 'bay', 'park', 'national', 'state',
+  'coast', 'coastline', 'beach', 'skyline', 'island', 'islands', 'mountain', 'mountains',
+  'mount', 'lake', 'river', 'harbor', 'harbour', 'bridge', 'canyon', 'crater', 'volcano',
+  'reef', 'reefs', 'cliffs', 'lights', 'city', 'point', 'peninsula', 'valley', 'range',
+  'downtown', 'midtown', 'north', 'south', 'east', 'west', 'upper', 'lower', 'new', 'san',
+  'los', 'saint', 'fort', 'port', 'approach', 'climb', 'out', 'shore', 'lakefront', 'riverfront',
+  'far', 'distance', 'illuminated',
+]);
+
+function extractDistinctPoiAnchorTokens(rawName: string): {
+  norm: string;
+  leadPair: string;
+  distinctWords: string[];
+} {
+  const norm = rawName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = norm.split(' ').filter((w) => w.length >= 3);
+  const nonThe = words.filter((w) => w !== 'the' && w !== 'lights' && w !== 'of');
+  const leadPair = nonThe.length >= 2 ? `${nonThe[0]} ${nonThe[1]}` : nonThe[0] || '';
+  const distinctWords = nonThe.filter((w) => w.length >= 4 && !GENERIC_POI_TOKENS.has(w));
+  return { norm, leadPair, distinctWords };
+}
+
 /**
- * Merges curated/existing POIs with live-discovered Wikipedia landmarks,
- * deduplicating by proximity & name similarity and preserving chronological order.
+ * Merges curated/existing POIs with live-discovered landmarks,
+ * using altitude-adaptive deduplication & shared-anchor detection so sister bridges coexist
+ * while duplicate labels ("Pearl Harbor & Ko Olina" vs "Pearl Harbor & Ford Island") merge cleanly.
  */
 export function mergeLivePois(
   existingPois: ScenicPOI[],
@@ -470,16 +592,45 @@ export function mergeLivePois(
     livePois.length > 0
       ? existingPois.filter((p) => !p.id.startsWith('poi-enroute-mid-'))
       : [...existingPois];
-  const merged: ScenicPOI[] = [...base];
+  const merged: ScenicPOI[] = [];
 
-  for (const live of livePois) {
-    if (merged.length >= 10) break;
+  for (const live of [...base, ...livePois]) {
+    if (merged.length >= 12) break;
+    const isExistingBase = base.includes(live);
+    const isDepCluster = live.progressPct <= 8;
+    const isArrCluster = live.progressPct >= 92;
+    if (!isExistingBase && isDepCluster) {
+      const depSideCount = merged.filter((m) => m.progressPct <= 8 && m.side === live.side).length;
+      if (depSideCount >= 3) continue;
+    }
+    if (!isExistingBase && isArrCluster) {
+      const arrSideCount = merged.filter((m) => m.progressPct >= 92 && m.side === live.side).length;
+      if (arrSideCount >= 3) continue;
+    }
+
+    const isTerminal = live.progressPct <= 14 || live.progressPct >= 86;
+    const minSepMi = isTerminal ? 1.25 : live.progressPct <= 22 || live.progressPct >= 78 ? 5 : 10;
+    const liveTok = extractDistinctPoiAnchorTokens(live.name);
+
     const duplicate = merged.some((ex) => {
-      const sameName =
-        ex.name.toLowerCase().includes(live.name.toLowerCase()) ||
-        live.name.toLowerCase().includes(ex.name.toLowerCase());
-      const near = haversineMiles(ex.lat, ex.lon, live.lat, live.lon) < 10;
-      return sameName || near;
+      const distMi = haversineMiles(ex.lat, ex.lon, live.lat, live.lon);
+      if (distMi < minSepMi) return true;
+      const exTok = extractDistinctPoiAnchorTokens(ex.name);
+      if (exTok.norm === liveTok.norm) return true;
+      if (
+        exTok.norm.length >= 8 &&
+        liveTok.norm.length >= 8 &&
+        (exTok.norm.includes(liveTok.norm) || liveTok.norm.includes(exTok.norm))
+      ) {
+        return true;
+      }
+      // Merge nearby same-side variants of the exact same place (e.g. "Manhattan Skyline & Central Park" vs "Midtown Manhattan", "Milwaukee Lakefront & Hoan Bridge" vs "Milwaukee Harbor & Hoan Bridge")
+      const sameOrCloseSide = ex.side === live.side || distMi < 5.5;
+      if (distMi < 18 && sameOrCloseSide) {
+        if (exTok.leadPair.length >= 8 && exTok.leadPair === liveTok.leadPair) return true;
+        if (liveTok.distinctWords.some((w) => exTok.distinctWords.includes(w))) return true;
+      }
+      return false;
     });
     if (!duplicate) {
       merged.push(live);
@@ -497,6 +648,256 @@ export function mergeLivePois(
     });
   }
   return merged;
+}
+
+/**
+ * Builds runway-aligned track coordinates when no multi-waypoint observed corridor or live ADS-B track is present,
+ * adding realistic 4.5 nm initial climb and 5.5 nm extended final-approach centerline legs.
+ */
+function buildRunwayAlignedTrackCoords(
+  flight: FlightRecord,
+  originRunway: GlobalRunwayPrediction | null,
+  windApproach: WindApproachPrediction | null
+): Array<[number, number]> {
+  const base = buildFlightTrackCoords(flight);
+  if ((flight.waypoints && flight.waypoints.length >= 5) || base.length < 2) {
+    return base;
+  }
+  const pts: Array<[number, number]> = [[flight.origin.lon, flight.origin.lat]];
+  if (originRunway && Number.isFinite(originRunway.runwayHeadingDeg) && flight.distanceMiles >= 50) {
+    pts.push(
+      destinationPointNm(
+        [flight.origin.lon, flight.origin.lat],
+        originRunway.runwayHeadingDeg,
+        4.5
+      )
+    );
+  }
+  for (let pct = 18; pct <= 82; pct += 16) {
+    pts.push(getPlanePosition(base, pct).pos);
+  }
+  if (windApproach && Number.isFinite(windApproach.landingHeadingDeg) && flight.distanceMiles >= 50) {
+    const thresholdFix = destinationPointNm(
+      [flight.destination.lon, flight.destination.lat],
+      (windApproach.landingHeadingDeg + 180) % 360,
+      5.5
+    );
+    pts.push(thresholdFix);
+  }
+  pts.push([flight.destination.lon, flight.destination.lat]);
+  return buildFlightTrackCoords({
+    ...flight,
+    waypoints: pts.map(([lon, lat]) => ({ lat, lon })),
+  });
+}
+
+/**
+ * Re-projects and validates EVERY POI (including preset POIs!) against the active flight corridor / runway track.
+ * Automatically removes off-corridor ghosts (e.g. Niagara Falls when LGA->MKE flies south via PA/OH/IN, or cities
+ * past the landing runway threshold) and updates window side, progressPct, and distanceNm to match reality.
+ */
+export function reprojectAndValidatePoisOnTrack(
+  flight: FlightRecord,
+  trackCoords: Array<[number, number]>,
+  pois: ScenicPOI[]
+): ScenicPOI[] {
+  if (trackCoords.length < 2) return pois;
+  const out: ScenicPOI[] = [];
+  for (const poi of pois) {
+    if (poi.id.startsWith('ocean-crossing-')) {
+      out.push(poi);
+      continue;
+    }
+    const rough = classifySideOverPass(trackCoords, poi.lat, poi.lon);
+    const altFt = estimateFlightAltitude(flight, rough.progressPct).altitudeFt;
+    const proj = classifySideOverPass(trackCoords, poi.lat, poi.lon, altFt);
+    if (!proj.inCone) continue;
+
+    const crossingTs = getCrossingTimestampMs(flight, proj.progressPct);
+    const sunElev = computeSunElevationDeg(poi.lat, poi.lon, crossingTs);
+    if (sunElev < -5 && poi.litAtNight === false) continue;
+
+    const nightCityCapMi =
+      sunElev < -4.5 && poi.litAtNight && poi.category === 'Skyline' && altFt >= 18000 ? 45 : 16;
+    const maxVisibleMi = computeMaxVisibleDistanceMiles(poi.category, altFt) * 1.35;
+    if (proj.distMiles > Math.max(nightCityCapMi, maxVisibleMi)) continue;
+
+    const etaMinutes = Math.max(
+      1,
+      Math.min(flight.durationMinutes, Math.round((proj.progressPct / 100) * flight.durationMinutes))
+    );
+    out.push({
+      ...poi,
+      side: proj.side,
+      progressPct: Number(Math.max(0.5, Math.min(99.5, proj.progressPct)).toFixed(1)),
+      distanceNm: Math.max(1, Math.round(proj.distNm)),
+      etaMinutes,
+    });
+  }
+  return out;
+}
+
+/**
+ * Synthesizes honest, distance-calibrated Night City-Light Callouts (e.g. Fort Wayne distant cruise light cluster,
+ * South Milwaukee / Oak Creek final-approach lights), daytime sparse-route natural geography highlights, and
+ * open-ocean crossing pacing notes.
+ */
+function buildSupplementalCorridorPois(
+  flight: FlightRecord,
+  corridorGeo: CorridorGeodataResult | null,
+  existingPois: ScenicPOI[]
+): ScenicPOI[] {
+  const extras: ScenicPOI[] = [];
+  if (!corridorGeo) return extras;
+
+  // 1. Night City-Light Callouts from GeoNames urban grid (calibrated honestly by lateral distance & altitude!)
+  for (const city of corridorGeo.topCities) {
+    if (extras.length >= 4) break;
+    // Skip origin/destination core city names if right on top of the airport (< 2.5% or > 98.5%)
+    if (city.progressPct < 2.5 || city.progressPct > 98.8) continue;
+    if (
+      city.progressPct > 92 &&
+      city.name.toLowerCase() === flight.destination.city.toLowerCase() &&
+      city.distNm < 4
+    ) {
+      continue;
+    }
+
+    const crossingTs = getCrossingTimestampMs(flight, city.progressPct);
+    const sunElev = computeSunElevationDeg(city.lat, city.lon, crossingTs);
+    if (sunElev >= -4.5) continue; // Only synthesize city-light cluster callouts on night segments
+
+    const isTerminal = city.progressPct <= 16 || city.progressPct >= 84 || city.altitudeFt < 14000;
+    const minSepMi = isTerminal ? 3.0 : 28;
+    const alreadyCovered = [...existingPois, ...extras].some(
+      (p) =>
+        haversineMiles(p.lat, p.lon, city.lat, city.lon) < minSepMi ||
+        (!isTerminal && Math.abs(p.progressPct - city.progressPct) < 13 && p.category === 'Skyline')
+    );
+    if (alreadyCovered) continue;
+
+    const distMi = Math.max(1, Math.round(city.distNm * 1.15078));
+    const etaMinutes = Math.max(2, Math.round((city.progressPct / 100) * flight.durationMinutes));
+    const sideText =
+      city.side === 'BOTH' ? 'beneath the aircraft' : `off the ${city.side.toLowerCase()} wing`;
+
+    const isDistantCluster = city.distNm >= 14 || city.altitudeFt >= 22000;
+    const displayName = isTerminal
+      ? `Lights of ${city.name}`
+      : `${city.name} City Lights`;
+    const summary = isTerminal
+      ? `Approach street grids, highway arteries, and neighborhood lights of ${city.name} (~${distMi} mi ${sideText}) rising cleanly below during ${
+          city.progressPct >= 84 ? `final descent into ${flight.destination.city}` : `climb-out from ${flight.origin.city}`
+        }.`
+      : isDistantCluster
+      ? `Distant cluster of amber and white city lights (~${distMi} mi ${sideText}) glowing across the night horizon at cruise altitude.`
+      : `Illuminated urban street grid and highway corridors of ${city.name} (~${distMi} mi ${sideText}) glowing below in the dark.`;
+
+    extras.push({
+      id: `night-city-${city.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+      name: displayName,
+      category: 'Skyline',
+      side: city.side,
+      lat: city.lat,
+      lon: city.lon,
+      progressPct: Math.round(city.progressPct),
+      etaMinutes,
+      visibilityWindowMin: isTerminal ? 3 : 6,
+      distanceNm: Math.max(1, Math.round(city.distNm)),
+      litAtNight: true,
+      summary,
+      photographyTip: isDistantCluster
+        ? 'Shield cabin reflections against the glass to spot the warm horizon light cluster.'
+        : 'Cup your phone lens flush to the window pane during lower-altitude descent for sharp street-light lines.',
+      sourceTag: 'Corridor Analysis',
+    });
+  }
+
+  // 2. Daytime Sparse-Route Natural Geography Promotion (named bays, straits, mountain ranges, glaciers, lakes)
+  if (existingPois.length + extras.length < 5) {
+    for (const nat of corridorGeo.topNaturalHighlights) {
+      if (existingPois.length + extras.length >= 6) break;
+      const crossingTs = getCrossingTimestampMs(flight, nat.progressPct);
+      if (computeSunElevationDeg(nat.lat, nat.lon, crossingTs) < -4) continue;
+      const alreadyNear = [...existingPois, ...extras].some(
+        (p) => haversineMiles(p.lat, p.lon, nat.lat, nat.lon) < 16
+      );
+      if (alreadyNear) continue;
+      const cat: ScenicPOI['category'] =
+        nat.kind === 'glacier'
+          ? 'Glacier'
+          : nat.kind === 'mountain'
+          ? 'Mountain'
+          : nat.kind === 'island'
+          ? 'Island'
+          : nat.kind === 'lake' || nat.kind === 'river'
+          ? 'Waterway'
+          : 'Coastline';
+      const etaMinutes = Math.max(2, Math.round((nat.progressPct / 100) * flight.durationMinutes));
+      extras.push({
+        id: `nat-${nat.label.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20)}`,
+        name: nat.label,
+        category: cat,
+        side: nat.side,
+        lat: nat.lat,
+        lon: nat.lon,
+        progressPct: Math.round(nat.progressPct),
+        etaMinutes,
+        visibilityWindowMin: 7,
+        distanceNm: Math.max(2, Math.round(nat.distNm)),
+        litAtNight: false,
+        summary: `Sweeping aerial perspective across ${nat.label} ${
+          nat.side === 'BOTH' ? 'along your flight path' : `off the ${nat.side.toLowerCase()} wing`
+        }.`,
+        photographyTip: 'Use 1x wide lens slightly ahead of abeam for depth across the horizon.',
+        sourceTag: 'Corridor Analysis',
+      });
+    }
+  }
+
+  // 3. Open-Ocean Crossing Pacing Note (for Mainland <-> Hawaii & transoceanic flights with >= 90m open water)
+  if (flight.distanceMiles >= 1200 && flight.durationMinutes >= 180) {
+    const allSoFar = [...existingPois, ...extras].sort((a, b) => a.progressPct - b.progressPct);
+    const hasMidOceanLand =
+      allSoFar.some((p) => p.progressPct >= 24 && p.progressPct <= 76) ||
+      corridorGeo.topCities.some((c) => c.progressPct >= 24 && c.progressPct <= 76);
+    if (!hasMidOceanLand) {
+      const lastDep = [...allSoFar].reverse().find((p) => p.progressPct < 24);
+      const firstArr = allSoFar.find((p) => p.progressPct > 76);
+      const startPct = lastDep ? lastDep.progressPct : 12;
+      const endPct = firstArr ? firstArr.progressPct : 88;
+      const oceanMin = Math.round(((endPct - startPct) / 100) * flight.durationMinutes);
+      if (oceanMin >= 90) {
+        const midPct = Math.round((startPct + endPct) / 2);
+        const coords = buildFlightTrackCoords(flight);
+        const midPos = coords.length >= 2 ? getPlanePosition(coords, midPct).pos : [flight.origin.lon, flight.origin.lat];
+        const hrs = Math.floor(oceanMin / 60);
+        const mins = oceanMin % 60;
+        const spanText = hrs > 0 ? `${hrs}h ${mins}m` : `${oceanMin}m`;
+        const landReturnEta = Math.round((endPct / 100) * flight.durationMinutes);
+        extras.push({
+          id: `ocean-crossing-${flight.origin.iata}-${flight.destination.iata}`,
+          name: 'Open Ocean Crossing',
+          category: 'Coastline',
+          side: 'BOTH',
+          lat: midPos[1],
+          lon: midPos[0],
+          progressPct: midPct,
+          etaMinutes: Math.round((midPct / 100) * flight.durationMinutes),
+          visibilityWindowMin: oceanMin,
+          distanceNm: 0,
+          litAtNight: false,
+          summary: `~${spanText} of open ocean horizon — ideal window to rest or dim the shade until ${
+            firstArr ? firstArr.name : `${flight.destination.city} coastline`
+          } appears around +${formatShortEta(landReturnEta)}.`,
+          photographyTip: 'Look out again ~30 minutes before landing as coastal reefs, volcanic ridges, and islands emerge.',
+          sourceTag: 'Corridor Analysis',
+        });
+      }
+    }
+  }
+
+  return extras;
 }
 
 export interface LiveOptimizationContext {
@@ -619,7 +1020,7 @@ export function optimizeFlightOverviewLive(
       }
       if (leftHighlights.length < 3) leftHighlights.push(poi.name);
       scoredReasons.push({
-        label: poi.name.split(/\s*[&–—,]\s*/)[0].trim(),
+        label: poi.name.replace(/\s*\([^)]*\)/g, '').split(/\s*(?:&|,)\s*|\s+[–—-]\s+/)[0].trim(),
         timeLabel: formatShortEta(poi.etaMinutes),
         side: 'LEFT',
         score: rawEffective + (isMarqueeTerminal ? 0.45 : isTerminal ? 0.15 : 0.25),
@@ -638,7 +1039,7 @@ export function optimizeFlightOverviewLive(
       }
       if (rightHighlights.length < 3) rightHighlights.push(poi.name);
       scoredReasons.push({
-        label: poi.name.split(/\s*[&–—,]\s*/)[0].trim(),
+        label: poi.name.replace(/\s*\([^)]*\)/g, '').split(/\s*(?:&|,)\s*|\s+[–—-]\s+/)[0].trim(),
         timeLabel: formatShortEta(poi.etaMinutes),
         side: 'RIGHT',
         score: rawEffective + (isMarqueeTerminal ? 0.45 : isTerminal ? 0.15 : 0.25),
@@ -693,9 +1094,12 @@ export function optimizeFlightOverviewLive(
     });
   }
 
-  // Open-ocean / empty-cruise realism penalty (W.emptyCruisePenalty & W.relativeCruiseGapPenalty are negative):
-  if (leftCruiseCount === 0) leftPoints += W.emptyCruisePenalty;
-  if (rightCruiseCount === 0) rightPoints += W.emptyCruisePenalty;
+  // Open-ocean / empty-cruise realism penalty (halved on genuine transoceanic/Mainland<->Hawaii legs so vibrant coastal takeoff/approach sights aren't unfairly crushed):
+  const isOverwaterCrossing =
+    flight.distanceMiles >= 1200 && pois.some((p) => p.id.startsWith('ocean-crossing-'));
+  const cruisePenalty = isOverwaterCrossing ? W.emptyCruisePenalty * 0.45 : W.emptyCruisePenalty;
+  if (leftCruiseCount === 0) leftPoints += cruisePenalty;
+  if (rightCruiseCount === 0) rightPoints += cruisePenalty;
   if (leftCruiseCount <= 1 && rightCruiseCount >= 3) leftPoints += W.relativeCruiseGapPenalty;
   if (rightCruiseCount <= 1 && leftCruiseCount >= 3) rightPoints += W.relativeCruiseGapPenalty;
 
@@ -782,15 +1186,8 @@ export function optimizeFlightOverviewLive(
     .slice(0, 3)
     .map(({ label, timeLabel, side }) => ({ label, timeLabel, side }));
   const winnerHighlights = recommendedSide === 'LEFT' ? leftHighlights : rightHighlights;
-  const avgCloud = Math.round(
-    (weather.origin.cloudCoverPct + weather.midpoint.cloudCoverPct + weather.destination.cloudCoverPct) / 3
-  );
-  const skySummary =
-    avgCloud <= 25
-      ? 'clear skies along the corridor'
-      : avgCloud <= 60
-      ? 'partly cloudy skies with scenic breaks'
-      : 'cloud decks favoring low-altitude climb & approach views';
+  // Cloud cover intentionally omitted for deterministic, glare-and-terrain-focused scenic verdicts
+  const skySummary = 'terrain-and-corridor-validated views';
 
   const winGlarePct = recommendedSide === 'LEFT' ? glare.leftSunPct : glare.rightSunPct;
   const glarePhrase = glare.isFullNight
@@ -821,9 +1218,44 @@ export function optimizeFlightOverviewLive(
     rightRating
   )}), ${topHighlightText}, with ${skySummary} ${glarePhrase}.`;
 
-  const shortenPoi = (p: ScenicPOI) => p.name.split(/\s*[&–—,]\s*/)[0].trim();
+  const shortenPoi = (p: ScenicPOI) =>
+    p.name.replace(/\s*\([^)]*\)/g, '').split(/\s*(?:&|,)\s*|\s+[–—-]\s+/)[0].trim();
 
   // Build phase-balanced highlights for each side: Takeoff + Mid-Flight Cruise + Touchdown!
+  const rankPoiForNarrative = (p: ScenicPOI, side: 'LEFT' | 'RIGHT'): number => {
+    let s = p.side === side ? 3.0 : 0.0;
+    if (
+      p.category === 'Skyline' ||
+      p.category === 'Coastline' ||
+      p.category === 'Volcano' ||
+      p.category === 'Glacier' ||
+      p.category === 'Canyon' ||
+      p.category === 'Mountain' ||
+      p.category === 'Island'
+    ) {
+      s += 1.6;
+    }
+    if (/\b(bridge|national park|observatory|lighthouse|falls|harbor|bay)\b/i.test(p.name)) {
+      s += 1.2;
+    }
+    if (/\b(stadium|field|coliseum|arena|sports park|raceway)\b/i.test(p.name)) {
+      s -= 1.4;
+    }
+    if (p.id.startsWith('night-city-')) {
+      s -= 1.5;
+    }
+    s -= Math.min(1.5, p.distanceNm * 0.05);
+    return s;
+  };
+
+  const pickBestPhasePoi = (
+    candidates: ScenicPOI[],
+    side: 'LEFT' | 'RIGHT'
+  ): ScenicPOI | undefined => {
+    if (candidates.length === 0) return undefined;
+    return [...candidates].sort((a, b) => rankPoiForNarrative(b, side) - rankPoiForNarrative(a, side))[0];
+  };
+
   const buildSidePhaseHighlights = (side: 'LEFT' | 'RIGHT'): {
     takeoff?: string;
     cruise?: string;
@@ -831,15 +1263,27 @@ export function optimizeFlightOverviewLive(
     all: string[];
   } => {
     const sidePois = pois
-      .filter((p) => p.side === side || p.side === 'BOTH')
+      .filter((p) => (p.side === side || p.side === 'BOTH') && !p.id.startsWith('ocean-crossing-'))
       .sort((a, b) => a.progressPct - b.progressPct);
-    const takeoffPoi = sidePois.find((p) => p.progressPct <= 22);
-    const landingPoi = [...sidePois].reverse().find((p) => p.progressPct >= 78 && p.id !== takeoffPoi?.id);
-    const cruisePoi = sidePois.find(
-      (p) => p.progressPct > 22 && p.progressPct < 78 && p.id !== takeoffPoi?.id && p.id !== landingPoi?.id
+    const takeoffPoi = pickBestPhasePoi(
+      sidePois.filter((p) => p.progressPct <= 22),
+      side
+    );
+    const landingPoi = pickBestPhasePoi(
+      sidePois.filter((p) => p.progressPct >= 78 && p.id !== takeoffPoi?.id),
+      side
+    );
+    const cruisePoi = pickBestPhasePoi(
+      sidePois.filter(
+        (p) => p.progressPct > 22 && p.progressPct < 78 && p.id !== takeoffPoi?.id && p.id !== landingPoi?.id
+      ),
+      side
     );
     const picked = [takeoffPoi, cruisePoi, landingPoi].filter(Boolean) as ScenicPOI[];
-    for (const p of sidePois) {
+    const remainingRanked = [...sidePois].sort(
+      (a, b) => rankPoiForNarrative(b, side) - rankPoiForNarrative(a, side)
+    );
+    for (const p of remainingRanked) {
       if (picked.length >= 3) break;
       if (!picked.some((ex) => ex.id === p.id)) picked.push(p);
     }
@@ -855,14 +1299,9 @@ export function optimizeFlightOverviewLive(
   const leftPhases = buildSidePhaseHighlights('LEFT');
   const rightPhases = buildSidePhaseHighlights('RIGHT');
 
-  const hasCuratedLeft =
-    !flight.isRoutePreview &&
-    flight.aiOverview.leftSideSummary.length > 48 &&
-    !flight.aiOverview.leftSideSummary.includes('·');
-  const hasCuratedRight =
-    !flight.isRoutePreview &&
-    flight.aiOverview.rightSideSummary.length > 48 &&
-    !flight.aiOverview.rightSideSummary.includes('·');
+  // Always compose live corridor-validated phase narratives whenever POIs have been re-projected or enriched
+  const hasCuratedLeft = false;
+  const hasCuratedRight = false;
 
   const leftSunPhrase = glare.isFullNight
     ? 'under crisp night skies.'
@@ -959,7 +1398,10 @@ export function getUnifiedRouteScoreKey(
 ): string {
   const timeBucket = (flight.departureTimeISO || '').slice(0, 16);
   const kpBucket = auroraForecast ? Math.round(auroraForecast.kpIndex * 2) : 0;
-  return `${flight.origin.iata}-${flight.destination.iata}-${timeBucket}-${flight.pois.length}-${kpBucket}-${isOffline ? 'off' : 'on'}`;
+  const coords = buildFlightTrackCoords(flight);
+  const trackSig = computeTrackSignature(coords);
+  const solarRegime = computeFlightSolarRegime(flight);
+  return `${flight.origin.iata}-${flight.destination.iata}-${timeBucket}-${solarRegime}-${trackSig}-${flight.pois.length}-${kpBucket}-${isOffline ? 'off' : 'on'}`;
 }
 
 /**
@@ -985,37 +1427,64 @@ export async function scoreFlightUnified(
     const shouldDiscoverWiki =
       !isOffline &&
       (flight.isRoutePreview ||
-        flight.pois.length < 6 ||
+        flight.pois.length < 8 ||
         flight.pois.some((p) => p.id.startsWith('poi-enroute-mid-')));
 
-    const [weather, liveWikiPois, destMetar, corridorGeo, terrainRelief] = await Promise.all([
-      fetchRouteWeather(flight, isOffline),
-      shouldDiscoverWiki ? discoverLiveCorridorPois(flight, isOffline) : Promise.resolve([]),
-      fetchAirportMetar(
-        flight.destination.iata,
-        flight.destination.lat,
-        flight.destination.lon,
-        30,
-        16093,
-        isOffline
-      ),
-      queryCorridorGeodata(flight).catch(() => null),
+    // 1. Fetch batched Origin + Destination METAR winds & terrain relief (skip speculative cloud cover fetches)
+    const weather = buildOfflineFallbackWeather(flight);
+    const [metars, terrainRelief] = await Promise.all([
+      fetchOriginDestMetars(flight.origin, flight.destination, isOffline),
       computeContinuousTerrainRelief(flight, isOffline).catch(() => null),
     ]);
 
-    const windApproach = await predictWindDrivenApproachGlobal(
+    const routeBearing = computeBearingDeg(
+      [flight.origin.lon, flight.origin.lat],
+      [flight.destination.lon, flight.destination.lat]
+    );
+    const [originRunway, windApproach] = await Promise.all([
+      predictGlobalRunwayView(
+        flight.origin.iata,
+        routeBearing,
+        metars.originMetar.windDirDeg,
+        metars.originMetar.windSpeedKt,
+        isOffline ? 'offline' : metars.originMetar.source
+      ).catch(() => null),
+      predictWindDrivenApproachGlobal(
+        flight,
+        metars.destMetar.windDirDeg,
+        metars.destMetar.windSpeedKt,
+        isOffline ? 'offline' : metars.destMetar.source
+      ).catch(() => null),
+    ]);
+
+    const effectiveCoords = buildRunwayAlignedTrackCoords(flight, originRunway, windApproach);
+
+    const [liveWikiPois, corridorGeo] = await Promise.all([
+      shouldDiscoverWiki
+        ? discoverLiveCorridorPois(flight, isOffline, effectiveCoords)
+        : Promise.resolve([]),
+      queryCorridorGeodata(flight, effectiveCoords).catch(() => null),
+    ]);
+
+    // 2. Validate & re-project ALL existing/preset POIs against the actual corridor/runway track (prunes off-corridor ghosts!)
+    const validatedExistingPois = reprojectAndValidatePoisOnTrack(
       flight,
-      destMetar.windDirDeg,
-      destMetar.windSpeedKt,
-      isOffline ? 'offline' : destMetar.source
-    ).catch(() => null);
+      effectiveCoords,
+      flight.pois
+    );
 
     const geodataPois = corridorGeo?.landmarks ?? [];
     let mergedPois = mergeLivePois(
-      flight.pois,
+      validatedExistingPois,
       [...geodataPois, ...liveWikiPois],
       flight.durationMinutes
     );
+
+    // 3. Add distance-calibrated Night City-Light Callouts, sparse-route Natural Geography, & Open-Ocean Crossing Notes
+    const supplementalPois = buildSupplementalCorridorPois(flight, corridorGeo, mergedPois);
+    if (supplementalPois.length > 0) {
+      mergedPois = mergeLivePois(mergedPois, supplementalPois, flight.durationMinutes);
+    }
 
     if (!isOffline) {
       const occludedIds = await findTerrainOccludedPoiIds(flight, mergedPois, isOffline).catch(
@@ -1029,32 +1498,9 @@ export async function scoreFlightUnified(
       }
     }
 
-    if (windApproach?.didFlipFromDefault) {
-      mergedPois = mergedPois.map((p) => {
-        const distToDestMi = haversineMiles(
-          p.lat,
-          p.lon,
-          flight.destination.lat,
-          flight.destination.lon
-        );
-        const isImmediateArrivalLandmark =
-          p.progressPct >= 90 &&
-          distToDestMi <= 14 &&
-          p.category !== 'Mountain' &&
-          p.category !== 'Volcano' &&
-          p.category !== 'Glacier';
-        return isImmediateArrivalLandmark
-          ? {
-              ...p,
-              side: windApproach.preferredArrivalSide,
-            }
-          : p;
-      });
-    }
-
     const limitedData =
       weather.origin.source === 'offline-fallback' ||
-      (isOffline && destMetar.source === 'open-meteo-fallback');
+      (isOffline && metars.destMetar.source === 'open-meteo-fallback');
 
     const aiOverview = optimizeFlightOverviewLive(flight, mergedPois, weather, auroraForecast, {
       geodata: corridorGeo,

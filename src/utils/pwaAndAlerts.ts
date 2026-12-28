@@ -117,20 +117,20 @@ export async function dispatchScenicPushNotification(
   lastGlobalNotifAt = now;
 
   const dirArrow = poi.side === 'LEFT' ? '←' : poi.side === 'RIGHT' ? '→' : '↔';
-  const basePoiName = poi.name.split(/\s*[&–—/(]\s*/)[0].trim();
-  const shortPoiName = basePoiName.length > 24 ? basePoiName.slice(0, 24).trim() : basePoiName;
+  const basePoiName = poi.name.replace(/\s*\([^)]*\)/g, '').split(/\s*(?:&|,)\s*|\s+[–—-]\s+/)[0].trim();
+  const shortPoiName = basePoiName || poi.name;
 
   const sidePhrase =
     poi.side === 'BOTH'
       ? 'Both windows'
       : `Look ${poi.side === 'LEFT' ? 'Left' : 'Right'}${flight.seat ? ` (${flight.seat.code})` : ''}`;
-  const timingPhrase = leadMinutes > 0 ? `in ${leadMinutes}m` : 'now';
+  const timingPhrase = leadMinutes > 0 ? `in ${leadMinutes} min` : 'now';
 
-  // Crisp 1-line title + clean 1-2 line lock-screen body
+  // Full 1-line landmark title (no 24-char mid-word chopping!) + clean 1-line body
   const title = `${dirArrow} ${shortPoiName}`;
   const firstClause = poi.photographyTip.split(/[.!?]/)[0].trim();
   const shortTip =
-    firstClause.length > 52 ? `${firstClause.slice(0, 50).replace(/\s+\S*$/, '')}.` : `${firstClause}.`;
+    firstClause.length > 64 ? `${firstClause.slice(0, 62).replace(/\s+\S*$/, '')}.` : `${firstClause}.`;
   const body = `${sidePhrase} ${timingPhrase} · ${shortTip}`;
 
   const base = import.meta.env.BASE_URL || '/';

@@ -280,7 +280,7 @@ const FAQ_ITEMS: Array<{ q: string; a: React.ReactNode }> = [
 ];
 
 const AGENT_PROMPT =
-  'Before every flight, check Window Seat (https://zaksuhar.github.io/window-seat/) for the best side of the plane. Pull the LEFT (A) vs. RIGHT (F/K) rating for Sights (views along the route) and Sleep (shade and low glare). Apply it to flights I am searching and booked flights in my email/calendar with one short verdict and timed window preview.';
+  'Before every flight, check Window Seat (https://zaksuhar.github.io/window-seat/?flight={FLIGHT_NO} or ?from={ORIGIN}&to={DEST}&date={YYYY-MM-DD}) for the best side of the plane. Pull the LEFT vs. RIGHT ratings for Sights and Sleep/Shade, recommend the best seat to book, and give a short chronological preview of what to look for out the window.';
 
 const AGENT_LINKS: Array<{ name: string; url: string; renderIcon: () => React.ReactNode }> = [
   {
@@ -668,26 +668,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         )}
       </header>
 
-      {/* Hero Section — Flighty Dark Mode Composition */}
-      <section id="overview" className="relative pt-9 sm:pt-14 pb-20 px-4 sm:px-6 overflow-x-clip">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[780px] h-[420px] rounded-full bg-[#38BDF8]/[0.08] blur-[120px]"
-        />
-
+      {/* Hero Section — Clean OLED Aviation Composition (Zero AI glow orbs or Sparkle pills) */}
+      <section id="overview" className="relative pt-10 sm:pt-14 pb-20 px-4 sm:px-6 overflow-x-clip">
         <div className="max-w-3xl mx-auto text-center space-y-4 relative z-20">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111317] border border-white/[0.1] text-[11px] font-semibold text-[#38BDF8]">
-            <Sparkles className="w-3 h-3" />
-            <span>3D Scenic Flight Path Guide</span>
-          </div>
-
-          <h1 className="mx-auto font-display text-[clamp(23px,6.3vw,56px)] font-bold tracking-[-0.03em] text-white leading-[1.06]">
+          <h1 className="mx-auto font-display text-[clamp(24px,6.3vw,56px)] font-bold tracking-[-0.03em] text-white leading-[1.06]">
             <span className="block whitespace-nowrap">Stop Missing</span>
             <span className="block whitespace-nowrap">Epic Views Out the Window</span>
           </h1>
 
-          <p className="max-w-xl mx-auto text-[15px] sm:text-[17px] text-[#9CA3AF] leading-relaxed">
-            Pick the best side so you never miss a sight in flight.
+          <p className="max-w-xl mx-auto text-[15px] sm:text-[16.5px] text-[#9CA3AF] leading-relaxed">
+            Built for travelers who love looking out the window — pick the right side, sync your flight, and see every landmark in 3D.
           </p>
 
           {/* Primary CTA -> Clean Line Break -> Side-by-Side Global Airport Picker + Check Side Pill */}
@@ -804,8 +794,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           type="button"
                           role="option"
                           aria-selected={isActive}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
+                          onPointerDown={(e) => e.preventDefault()}
+                          onClick={() => {
                             if (showHeroFromAc) {
                               setHeroFrom(`${a.iata} · ${a.city}`);
                               setShowHeroFromAc(false);

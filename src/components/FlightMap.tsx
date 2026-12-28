@@ -9,8 +9,6 @@ import {
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import {
-  Plus,
-  Minus,
   Navigation,
   Route,
   Settings,
@@ -18,8 +16,7 @@ import {
   X,
   Globe,
   Moon,
-  ChevronUp,
-  ChevronDown,
+  Layers,
 } from 'lucide-react';
 import type { LiveTrackState } from '../utils/liveTrackEngine';
 import type { AirportInfo, FlightRecord, ScenicPOI } from '../types/flight';
@@ -100,6 +97,7 @@ interface FlightMapProps {
   windowViewSide?: Camera3DMode;
   recenterNonce?: number;
   focusPlaneTrigger?: number;
+  nearbyPlanes?: NearbyAircraft[];
   onSelectNearbyPlane?: (plane: NearbyAircraft) => void;
   onToggleOfflineCache?: () => void;
   weatherCloudImpactEnabled?: boolean;
@@ -150,6 +148,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   windowViewSide = null,
   recenterNonce = 0,
   focusPlaneTrigger = 0,
+  nearbyPlanes = [],
   onSelectNearbyPlane,
   weatherCloudImpactEnabled = false,
   onToggleWeatherCloudImpact,
@@ -169,8 +168,9 @@ export const FlightMap: React.FC<FlightMapProps> = ({
   const [focusPlaneNonce, setFocusPlaneNonce] = useState<number>(0);
   const [zoomRequest, setZoomRequest] = useState<{ delta: number; nonce: number } | null>(null);
   const [showMapMenu, setShowMapMenu] = useState<boolean>(false);
+  const [showLayersPopover, setShowLayersPopover] = useState<boolean>(false);
   // Default-collapse the right map rail on mobile/tablet so the map opens clean and uncluttered
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => !isSideBySide);
+  const [, setRailCollapsed] = useState<boolean>(() => !isSideBySide);
   const [isOnUserLocation, setIsOnUserLocation] = useState<boolean>(false);
   const [userLocationRequest, setUserLocationRequest] = useState<{
     lat: number;
@@ -1263,7 +1263,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               routeCorridor={routeCorridor}
               onTapMap={onTapMap}
               qualityMode="high"
-              nearbyPlanes={[]}
+              nearbyPlanes={nearbyPlanes}
               onSelectNearbyPlane={onSelectNearbyPlane}
               userLocationRequest={userLocationRequest}
             />
@@ -1281,213 +1281,194 @@ export const FlightMap: React.FC<FlightMapProps> = ({
         />
       )}
 
-      {/* Adaptive Top-Right Floating Rail:
-          - Full screen mobile sheet open: hidden completely so ZERO buttons ever overlap the sheet top border!
-          - Half screen / Pill mobile: clean uniform 44px circular toggle matching the mobile search bar
-          - Desktop: sleek unified vertical map control rail */}
+      {/* Minimalist Flighty / HorizonBoard Map Controls:
+          Clean 2-3 button glass cluster (My Flights · Layers Popover · Location/Follow) — zero 8-button rail clutter! */}
       {(() => {
         const isMobileExpanded = !isSideBySide && (mobileDockDetent === 'full' || hideFloatingControls);
-        const isCollapsedRail = isMobileExpanded || railCollapsed;
+        const isLockedOnTarget = (followPlane && !hasOpenMapCard) || isOnUserLocation;
 
         return (
           <>
           {!isMobileExpanded && (
           <div className="absolute right-3.5 top-[calc(22px+env(safe-area-inset-top))] lg:top-4 z-40 ios-spring-ctrl flex items-start gap-2">
-            <div
-              className={`ios-glass-rail rounded-full flex flex-col items-center ${
-                isCollapsedRail ? 'p-0' : 'p-1 gap-0.5'
-              }`}
-            >
-              {isCollapsedRail ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowMapMenu(false);
-                    setRailCollapsed(false);
-                  }}
-                  aria-label="Expand map controls"
-                  title="Expand Map Controls"
-                  className="w-[42px] h-[42px] rounded-full flex items-center justify-center text-white/85 hover:bg-white/12 active:scale-95 transition"
-                >
-                  <ChevronDown className="w-[17px] h-[17px]" />
-                </button>
-              ) : (
-                <>
-                  {/* 1. Passport */}
+            {/* Compact Layers & Quick Navigation Popover */}
+            {showLayersPopover && (
+              <div className="w-[216px] p-2.5 rounded-2xl bg-[#0D131F]/95 backdrop-blur-2xl border border-white/15 shadow-2xl text-xs text-white space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/50">
+                    Map Style
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowLayersPopover(false)}
+                    aria-label="Close layers menu"
+                    className="w-5 h-5 rounded-full hover:bg-white/10 flex items-center justify-center text-white/55"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      setShowMapMenu(false);
-                      onOpenMyFlights();
+                      if (isOffline || webglFailed) return;
+                      setSatelliteEnabled(true);
                     }}
-                    aria-label="My Flights"
-                    title="My Flights"
-                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                      activeTab === 'flights'
-                        ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/75 hover:text-white hover:bg-white/10'
+                    className={`py-2 px-2 rounded-xl border text-[11px] font-semibold flex flex-col items-center gap-1 transition cursor-pointer ${
+                      showEarthHybrid
+                        ? 'bg-white text-black border-white'
+                        : 'bg-white/[0.05] text-white/75 border-white/10 hover:bg-white/[0.12]'
                     }`}
                   >
-                    <PassportIcon className="w-[16px] h-[16px]" />
+                    <Globe className="w-4 h-4" />
+                    <span>Satellite</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setSatelliteEnabled(false)}
+                    className={`py-2 px-2 rounded-xl border text-[11px] font-semibold flex flex-col items-center gap-1 transition cursor-pointer ${
+                      !showEarthHybrid
+                        ? 'bg-white text-black border-white'
+                        : 'bg-white/[0.05] text-white/75 border-white/10 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    <Moon className="w-4 h-4" />
+                    <span>Night Lights</span>
+                  </button>
+                </div>
 
-                  {/* 2. Settings (Search & Agents live cleanly in the unified top bar on both desktop & mobile!) */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMode('3d')}
+                    className={`py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                      mode === '3d'
+                        ? 'bg-white/20 text-white border-white/35'
+                        : 'bg-white/[0.04] text-white/65 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    3D Globe
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode('2d')}
+                    className={`py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                      mode === '2d'
+                        ? 'bg-white/20 text-white border-white/35'
+                        : 'bg-white/[0.04] text-white/65 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    2D Flat
+                  </button>
+                </div>
+
+                <div className="pt-1.5 border-t border-white/10 flex items-center justify-between gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      setShowMapMenu(false);
+                      setShowLayersPopover(false);
+                      onOpenMyFlights();
+                    }}
+                    className="flex-1 py-1.5 px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[11px] font-semibold text-white flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <PassportIcon className="w-3.5 h-3.5" />
+                    <span>My Flights</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLayersPopover(false);
                       onOpenSettings();
                     }}
                     aria-label="Settings"
-                    title="Settings"
-                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                      activeTab === 'settings'
-                        ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/75 hover:text-white hover:bg-white/10'
-                    }`}
+                    title="Settings & Offline"
+                    className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-white/80 hover:text-white transition cursor-pointer shrink-0"
                   >
-                    <Settings className="w-[15px] h-[15px]" />
+                    <Settings className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              </div>
+            )}
 
-                  <div className="w-5 h-px bg-white/15 my-0.5" />
-
-                  {/* 4. Location / Follow Plane <-> Flight Path (always snaps straight to plane if panned away or inspecting a POI!) */}
-                  {(() => {
-                    const isLockedOnTarget = (followPlane && !hasOpenMapCard) || isOnUserLocation;
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMapMenu(false);
-                          if (isLockedOnTarget) {
-                            handleShowFullPath();
-                          } else {
-                            handleZoomInOnFlight();
-                          }
-                        }}
-                        aria-label={
-                          isLockedOnTarget
-                            ? isOnUserLocation && !activeFlight
-                              ? 'Centered on your location (tap for route overview)'
-                              : 'Tracking aircraft (tap to fit flight path)'
-                            : activeFlight
-                            ? 'Viewing flight path (tap to follow plane)'
-                            : 'Tap to center on your location'
-                        }
-                        title={
-                          isLockedOnTarget
-                            ? isOnUserLocation && !activeFlight
-                              ? 'Your Location · Tap for Route Overview'
-                              : 'Following Plane · Tap to Fit Flight Path'
-                            : activeFlight
-                            ? 'Flight Path · Tap to Follow Plane'
-                            : 'Tap for My Location'
-                        }
-                        className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                          isLockedOnTarget
-                            ? 'bg-white/24 text-white ring-1 ring-white/20'
-                            : 'text-white/75 hover:text-white hover:bg-white/10'
-                        }`}
-                      >
-                        <MorphIcon stateKey={isLockedOnTarget ? 'nav' : 'route'}>
-                          {isLockedOnTarget ? (
-                            <Navigation className="w-[15px] h-[15px]" />
-                          ) : (
-                            <Route className="w-[15px] h-[15px]" />
-                          )}
-                        </MorphIcon>
-                      </button>
-                    );
-                  })()}
-
-                  {/* 4. Satellite vs Dark Mode (directly on rail above +) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isOffline) {
-                        onShowHint?.(
-                          'Offline Dark Map Active',
-                          'Satellite imagery needs Wi-Fi. Turn off Airplane Mode in Settings for 3D Satellite.'
-                        );
-                        return;
-                      }
-                      if (webglFailed) {
-                        onShowHint?.(
-                          'Dark Vector Map Active',
-                          '3D Satellite imagery requires WebGL support in this browser.'
-                        );
-                        return;
-                      }
-                      setSatelliteEnabled((s) => !s);
-                    }}
-                    aria-label={showEarthHybrid ? 'Satellite active (tap for Dark Map)' : 'Dark Map active (tap for Satellite)'}
-                    title={showEarthHybrid ? 'Satellite · Tap for Dark Map' : 'Dark Map · Tap for Satellite'}
-                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center transition ${
-                      showEarthHybrid
-                        ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    {showEarthHybrid ? (
-                      <Globe className="w-[15px] h-[15px]" />
-                    ) : (
-                      <Moon className="w-[15px] h-[15px]" />
-                    )}
-                  </button>
-
-                  {/* 5. 3D Globe vs 2D Map (directly on rail above +) */}
-                  <button
-                    type="button"
-                    onClick={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
-                    aria-label={mode === '3d' ? '3D Globe active (tap for 2D)' : '2D Map active (tap for 3D)'}
-                    title={mode === '3d' ? '3D Globe · Tap for 2D' : '2D Map · Tap for 3D'}
-                    className={`w-[38px] h-[34px] rounded-full flex items-center justify-center text-[11px] font-bold tracking-tight transition ${
-                      mode === '3d'
-                        ? 'bg-white/24 text-white ring-1 ring-white/20'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    {mode === '3d' ? '3D' : '2D'}
-                  </button>
-
-                  <div className="w-5 h-px bg-white/15 my-0.5" />
-
-                  {/* 6. Zoom + / - */}
-                  <button
-                    type="button"
-                    onClick={() => handleZoomStep('in')}
-                    aria-label="Zoom in"
-                    title="Zoom in"
-                    className="w-[38px] h-[32px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition"
-                  >
-                    <Plus className="w-[15px] h-[15px]" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleZoomStep('out')}
-                    aria-label="Zoom out"
-                    title="Zoom out"
-                    className="w-[38px] h-[32px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition"
-                  >
-                    <Minus className="w-[15px] h-[15px]" />
-                  </button>
-
-                  {/* Collapsible toggle on Mobile, Tablet & Desktop */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMapMenu(false);
-                      setRailCollapsed(true);
-                    }}
-                    aria-label="Collapse map controls"
-                    title="Collapse controls"
-                    className="w-[38px] h-[30px] rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition"
-                  >
-                    <ChevronUp className="w-[15px] h-[15px]" />
-                  </button>
-                </>
+            {/* Minimal 2-3 Button Glass Pill (Layers + Location/Follow, plus My Flights shortcut on desktop) */}
+            <div className="ios-glass-rail rounded-2xl p-1 flex flex-col items-center gap-1">
+              {isSideBySide && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLayersPopover(false);
+                    setShowMapMenu(false);
+                    onOpenMyFlights();
+                  }}
+                  aria-label="My Flights"
+                  title="My Flights & Passport"
+                  className={`w-[38px] h-[36px] rounded-xl flex items-center justify-center transition cursor-pointer ${
+                    activeTab === 'flights'
+                      ? 'bg-white/24 text-white ring-1 ring-white/20'
+                      : 'text-white/80 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <PassportIcon className="w-[16px] h-[16px]" />
+                </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMapMenu(false);
+                  setShowLayersPopover((v) => !v);
+                }}
+                aria-label="Map layers and views"
+                title="Map Style (Satellite · Night City Lights · 3D/2D)"
+                className={`w-[38px] h-[36px] rounded-xl flex items-center justify-center transition cursor-pointer ${
+                  showLayersPopover
+                    ? 'bg-white text-black'
+                    : 'text-white/85 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Layers className="w-[16px] h-[16px]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLayersPopover(false);
+                  setShowMapMenu(false);
+                  if (isLockedOnTarget) {
+                    handleShowFullPath();
+                  } else {
+                    handleZoomInOnFlight();
+                  }
+                }}
+                aria-label={
+                  isLockedOnTarget
+                    ? 'Tracking aircraft (tap for full route)'
+                    : activeFlight
+                    ? 'Tap to follow aircraft'
+                    : 'Tap to center on your location'
+                }
+                title={
+                  isLockedOnTarget
+                    ? 'Following Plane · Tap for Full Route'
+                    : activeFlight
+                    ? 'Follow Aircraft'
+                    : 'My Location'
+                }
+                className={`w-[38px] h-[36px] rounded-xl flex items-center justify-center transition cursor-pointer ${
+                  isLockedOnTarget
+                    ? 'bg-white/24 text-white ring-1 ring-white/20'
+                    : 'text-white/85 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <MorphIcon stateKey={isLockedOnTarget ? 'nav' : 'route'}>
+                  {isLockedOnTarget ? (
+                    <Navigation className="w-[15px] h-[15px]" />
+                  ) : (
+                    <Route className="w-[15px] h-[15px]" />
+                  )}
+                </MorphIcon>
+              </button>
             </div>
           </div>
           )}
@@ -1516,7 +1497,10 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                   </div>
                   <div className="text-[10px] leading-relaxed text-white/65 space-y-1">
                     <div>
-                      <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Esri World Imagery</a> · Satellite &amp; Dark Canvas
+                      <a href="https://versatiles.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">VersaTiles Sentinel-2</a> (CC BY 4.0) &amp; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Esri</a> · Satellite
+                    </div>
+                    <div>
+                      <a href="https://earthdata.nasa.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NASA Black Marble</a> · VIIRS Night City Lights
                     </div>
                     <div>
                       <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">AWS Terrain Tiles</a> · Terrarium 3D DEM
@@ -1540,7 +1524,7 @@ export const FlightMap: React.FC<FlightMapProps> = ({
                       <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">Open-Meteo</a> &amp; <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">NOAA</a> · Clouds, DEM &amp; METAR/Aurora
                     </div>
                     <div>
-                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> (ODbL) · <a href="https://vrs-standing-data.adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">VRS</a> · <a href="https://www.transtats.bts.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">US DOT</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · Flight Routes
+                      <a href="https://adsb.lol/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsb.lol</a> (ODbL) · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">OpenSky</a> · <a href="https://www.transtats.bts.gov/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">US DOT</a> · <a href="https://www.adsbdb.com/" target="_blank" rel="noopener noreferrer" className="text-white/90 font-medium hover:underline">adsbdb</a> · Live &amp; Route Data
                     </div>
                     <div className="pt-1.5 mt-1 border-t border-white/[0.08] text-[9.5px] text-white/45 leading-snug">
                       Privacy: Opt-in GPS &amp; flight logs stay strictly on your device — never uploaded or sold.
@@ -1588,8 +1572,8 @@ export const FlightMap: React.FC<FlightMapProps> = ({
               >
                 {useMapLibreGlobe
                   ? satelliteEnabled
-                    ? '© Esri · © OpenFreeMap / © OSM · AWS Terrain · adsb.lol'
-                    : '© OpenFreeMap / © OpenStreetMap · AWS Terrain · adsb.lol'
+                    ? 'VersaTiles Sentinel-2 (CC BY 4.0) · Esri · © OpenFreeMap / © OSM · adsb.lol · OpenSky'
+                    : 'NASA Black Marble · © OpenFreeMap / © OSM · AWS Terrain · adsb.lol · OpenSky'
                   : 'Natural Earth · OurAirports · Offline Map'}
               </button>
             </div>

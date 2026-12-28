@@ -220,6 +220,15 @@ export const MyFlightsSheet: React.FC<MyFlightsSheetProps> = ({
                           Air
                         </div>
                       </>
+                    ) : flight.status === 'Landed' ? (
+                      <>
+                        <div className="font-display text-[11px] font-extrabold text-sky-400 tracking-tight leading-tight">
+                          LANDED
+                        </div>
+                        <div className="text-[10px] font-medium text-sky-300/75 uppercase tracking-wider mt-1">
+                          Replay
+                        </div>
+                      </>
                     ) : dynamicDays === 0 ? (
                       <>
                         <div className="font-display text-xs font-extrabold text-[#30D158] tracking-tight">

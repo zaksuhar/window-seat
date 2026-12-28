@@ -112,7 +112,8 @@ export function buildWhenToLookChartData(
         lighting = 'night';
       }
 
-      if (sunElev >= -6) {
+      // Only indicate sun on a window side when the solar disk is genuinely above the aerial horizon (> -1°) — NEVER on night flights!
+      if (sunElev > -1.0) {
         const sunAz = computeSunAzimuthDeg(pos[1], pos[0], ts);
         const rel = shortestAngleDiff(heading, sunAz); // negative = left of nose, positive = right
         if (Math.abs(rel) >= 12 && Math.abs(rel) <= 168) {

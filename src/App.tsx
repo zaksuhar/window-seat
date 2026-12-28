@@ -16,10 +16,13 @@ import {
   Wifi,
 } from 'lucide-react';
 import {
+  AIRPORTS,
   formatFullAirportName,
   getAirportNearbyHighlights,
   hydrateGlobalAirports,
 } from './data/airports';
+import { AIRLINE_REGISTRY, getAirlineByIcao } from './data/airlines';
+import { resolveFlightNumber } from './utils/flightNumberResolver';
 import { estimateFlightAltitude } from './utils/altitude';
 import { PRESET_FLIGHTS } from './data/presetFlights';
 import type {
@@ -56,7 +59,12 @@ import {
   partitionUpcomingAndPastFlights,
   sortUpcomingFlights,
 } from './utils/flightSchedule';
-import { resolveAirportTimezone } from './utils/flightTime';
+import {
+  formatIsoInTimezone,
+  formatLocalTimeEstimate,
+  parseFlightIsoTimestamp,
+  resolveAirportTimezone,
+} from './utils/flightTime';
 import {
   dispatchScenicPushNotification,
   requestScenicNotificationPermission,
@@ -94,10 +102,16 @@ import {
 import {
   buildFallbackAuroraForecast,
   fetchAirportMetar,
+  fetchGlobalLiveAirliners,
   fetchLiveFlightTelemetry,
   fetchNoaaAuroraForecast,
+  getCachedGlobalLiveAirliners,
+  getLiveFeedHealth,
+  subscribeGlobalLiveAirliners,
   type AirportMetarReport,
   type AuroraForecast,
+  type LiveFeedHealth,
+  type NearbyAircraft,
 } from './utils/liveTelemetry';
 import {
   appendTrajectoryPointSafe,
@@ -105,10 +119,12 @@ import {
   buildGpsTrajectoryPoint,
   createInitialLiveTrackState,
   evaluateFlightPhaseTransition,
+  fetchHistoricalAdsbTrack,
   fetchRichLiveAdsbFix,
   getAdaptivePollIntervalMs,
   hasLiveDataProxyConfigured,
   isLiveTrackStale,
+  mergeBackfilledTrajectory,
   persistLiveTrack,
   projectPositionOntoFlight,
   validateAdsbFixForFlight,
@@ -139,6 +155,7 @@ const OfflineAndAlertsView = React.lazy(() =>
 const SearchFlightSheet = React.lazy(() =>
   import('./components/SearchFlightSheet').then((m) => ({ default: m.SearchFlightSheet }))
 );
+import type { SeatSyncUpdate } from './components/SeatPickerModal';
 const SeatPickerModal = React.lazy(() =>
   import('./components/SeatPickerModal').then((m) => ({ default: m.SeatPickerModal }))
 );
@@ -226,6 +243,7 @@ export default function App() {
   const [dragHeightVh, setDragHeightVh] = useState<number | null>(null);
 
   const [seatPickerFlightId, setSeatPickerFlightId] = useState<string | null>(null);
+  const [seatPickerFocusSync, setSeatPickerFocusSync] = useState<boolean>(false);
   const [expandedPhoto, setExpandedPhoto] = useState<ExpandedPhotoState | null>(null);
   const [expandedPhotoAttr, setExpandedPhotoAttr] = useState<PhotoAttribution | null>(null);
   const [routeCorridorByKey, setRouteCorridorByKey] = useState<
@@ -236,6 +254,14 @@ export default function App() {
   const [selectedExplorePoi, setSelectedExplorePoi] = useState<ExploreMapPoi | null>(null);
   const [airportMetar, setAirportMetar] = useState<AirportMetarReport | null>(null);
   const [loadingMetar, setLoadingMetar] = useState<boolean>(false);
+  const [liveAirliners, setLiveAirliners] = useState<NearbyAircraft[]>(() =>
+    getCachedGlobalLiveAirliners()
+  );
+  const [liveFeedHealth, setLiveFeedHealth] = useState<LiveFeedHealth>(() =>
+    getLiveFeedHealth(effectivelyOffline)
+  );
+  const [showLiveFeedBanner, setShowLiveFeedBanner] = useState<boolean>(false);
+  const backfilledHexByFlightRef = useRef<Set<string>>(new Set());
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [landingSection, setLandingSection] = useState<'overview' | 'routes' | 'compare' | 'agents'>('overview');
   const [showLandingPage, setShowLandingPage] = useState<boolean>(() => {
@@ -649,30 +675,51 @@ export default function App() {
     ? routeCorridorByKey[activeCorridorKey] ?? null
     : null;
 
+  const corridorAppliedFlightIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!activeFlight || !activeCorridorKey) return;
-    if (activeCorridorKey in routeCorridorByKey) return;
-    let cancelled = false;
     const targetFlightId = activeFlight.id;
+
+    const applyObservedCorridor = (corridor: RouteCorridorData | null) => {
+      if (!corridor || corridor.sampleCount < 5) return;
+      if (corridorAppliedFlightIdsRef.current.has(targetFlightId)) return;
+      corridorAppliedFlightIdsRef.current.add(targetFlightId);
+      // Force live POI & side re-scoring against the real observed corridor centerline!
+      liveOptimizedFlightsRef.current.delete(targetFlightId);
+      const applyToFlight = (f: FlightRecord): FlightRecord => {
+        if (f.id !== targetFlightId) return f;
+        const nextWps = buildCorridorWaypoints(f, corridor);
+        return nextWps ? { ...f, waypoints: nextWps } : f;
+      };
+      setActivePreviewFlight((prev) => (prev ? applyToFlight(prev) : prev));
+      setFlights((prev) => prev.map(applyToFlight));
+    };
+
+    if (activeCorridorKey in routeCorridorByKey) {
+      applyObservedCorridor(routeCorridorByKey[activeCorridorKey] ?? null);
+      return;
+    }
+
+    let cancelled = false;
     fetchRouteCorridor(activeFlight.origin.iata, activeFlight.destination.iata, {
       isOffline: effectivelyOffline,
     }).then((corridor) => {
       if (cancelled) return;
       setRouteCorridorByKey((prev) => ({ ...prev, [activeCorridorKey]: corridor }));
-      if (corridor && corridor.sampleCount >= 5) {
-        const applyToFlight = (f: FlightRecord): FlightRecord => {
-          if (f.id !== targetFlightId) return f;
-          const nextWps = buildCorridorWaypoints(f, corridor);
-          return nextWps ? { ...f, waypoints: nextWps } : f;
-        };
-        setActivePreviewFlight((prev) => (prev ? applyToFlight(prev) : prev));
-        setFlights((prev) => prev.map(applyToFlight));
-      }
+      applyObservedCorridor(corridor);
     });
     return () => {
       cancelled = true;
     };
-  }, [activeFlight?.origin.iata, activeFlight?.destination.iata, activeFlight?.id, activeCorridorKey, effectivelyOffline]);
+  }, [
+    activeFlight?.origin.iata,
+    activeFlight?.destination.iata,
+    activeFlight?.id,
+    activeCorridorKey,
+    routeCorridorByKey,
+    effectivelyOffline,
+  ]);
 
   useEffect(() => {
     if (!expandedPhoto?.url) {
@@ -721,6 +768,10 @@ export default function App() {
   const [optimizingFlightId, setOptimizingFlightId] = useState<string | null>(null);
   const [ratingFlashNonce, setRatingFlashNonce] = useState<number>(0);
 
+  const activeFlightWaypointsLen = activeFlight?.waypoints?.length ?? 0;
+  const activeFlightDepIso = activeFlight?.departureTimeISO ?? '';
+  const activeFlightNum = activeFlight?.flightNumber ?? '';
+
   useEffect(() => {
     if (!activeFlight) return;
     let cancelled = false;
@@ -753,12 +804,6 @@ export default function App() {
       }
       liveOptimizedFlightsRef.current.add(flightSnapshot.id);
 
-      const elapsedOpt = Date.now() - optStartMs;
-      if (elapsedOpt < 180) {
-        await new Promise((r) => window.setTimeout(r, 180 - elapsedOpt));
-        if (cancelled) return;
-      }
-
       if (capPulseTimer !== undefined) {
         window.clearTimeout(capPulseTimer);
       }
@@ -779,6 +824,11 @@ export default function App() {
           ? { ...prev, pois: scored.pois, aiOverview: scored.aiOverview }
           : prev
       );
+      setViewedPastFlight((prev) =>
+        prev && prev.id === flightSnapshot.id
+          ? { ...prev, pois: scored.pois, aiOverview: scored.aiOverview }
+          : prev
+      );
       setOptimizingFlightId((curr) => (curr === flightSnapshot.id ? null : curr));
       setRatingFlashNonce((n) => n + 1);
     });
@@ -788,7 +838,13 @@ export default function App() {
         window.clearTimeout(capPulseTimer);
       }
     };
-  }, [activeFlight?.id, effectivelyOffline, auroraForecast]);
+  }, [
+    activeFlight?.id,
+    activeFlightWaypointsLen,
+    activeFlightDepIso,
+    effectivelyOffline,
+    auroraForecast,
+  ]);
 
   // Priority 0 Live Flight Tracking Engine:
   // - IATA->ICAO callsign resolution (AS1067 -> ASA1067) across adsb.lol -> airplanes.live -> FlyItalyADSB
@@ -1001,11 +1057,34 @@ export default function App() {
           provenance: 'confirmed-adsb',
         };
 
-        const pts = appendTrajectoryPointSafe(currentTrack.confirmedPoints, pt);
+        let pts = appendTrajectoryPointSafe(currentTrack.confirmedPoints, pt);
         let bridge = currentTrack.estimatedBridgePoints;
 
+        // Backfill real takeoff-to-current GPS path from OpenSky once per flight hex
+        const backfillKey = `${flightSnapshot.id}:${fix.icao24}`;
+        if (fix.icao24 && !backfilledHexByFlightRef.current.has(backfillKey)) {
+          backfilledHexByFlightRef.current.add(backfillKey);
+          const backfilled = await fetchHistoricalAdsbTrack(fix.icao24, flightSnapshot, false);
+          if (!cancelled && backfilled.length >= 2) {
+            pts = mergeBackfilledTrajectory(backfilled, pts);
+            const firstDistPct = projectPositionOntoFlight(
+              flightSnapshot,
+              pts[0].lat,
+              pts[0].lon
+            ).progressPct;
+            if (firstDistPct <= 5) {
+              bridge = [];
+            } else {
+              bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
+            }
+          }
+        }
+
         if (pts.length > 0 && bridge.length === 0 && adsbPct > 4) {
-          bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
+          const firstPct = projectPositionOntoFlight(flightSnapshot, pts[0].lat, pts[0].lon).progressPct;
+          if (firstPct > 4) {
+            bridge = buildEstimatedDepartureBridge(flightSnapshot, pts[0]);
+          }
         }
 
         const isAirbornePhase =
@@ -1023,6 +1102,8 @@ export default function App() {
               : 'ADS-B Live',
           providerName: fix.provider,
           icao24: fix.icao24 || currentTrack.icao24,
+          registration: fix.registration || currentTrack.registration,
+          squawk: fix.squawk || currentTrack.squawk,
           callsignUsed: fix.callsign,
           confirmedPoints: pts,
           estimatedBridgePoints: bridge,
@@ -1109,7 +1190,7 @@ export default function App() {
       }
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [activeFlight?.id, activeTab, effectivelyOffline, gpsOptIn]);
+  }, [activeFlight?.id, activeFlightNum, activeFlightDepIso, activeTab, effectivelyOffline, gpsOptIn]);
 
   const activeRouteWeather = useMemo(() => {
     if (!activeFlight) {
@@ -1183,8 +1264,11 @@ export default function App() {
 
   const triggerPoiAlert = async (flight: FlightRecord, poi: ScenicPOI, leadMinutes = 0) => {
     const dirArrow = poi.side === 'LEFT' ? '←' : poi.side === 'RIGHT' ? '→' : '↔';
-    const baseName = poi.name.split(/\s*[&–—/(]\s*/)[0].trim();
-    const shortName = baseName.length > 24 ? baseName.slice(0, 24).trim() : baseName;
+    const baseName = poi.name
+      .replace(/\s*\([^)]*\)/g, '')
+      .split(/\s*(?:&|,)\s*|\s+[–—-]\s+/)[0]
+      .trim();
+    const shortName = baseName || poi.name;
     const sideLabel =
       poi.side === 'BOTH'
         ? 'Both windows'
@@ -1193,12 +1277,12 @@ export default function App() {
           }`;
     const firstClause = poi.photographyTip.split(/[.!?]/)[0].trim();
     const shortTip =
-      firstClause.length > 62 ? `${firstClause.slice(0, 60).replace(/\s+\S*$/, '')}.` : `${firstClause}.`;
+      firstClause.length > 68 ? `${firstClause.slice(0, 66).replace(/\s+\S*$/, '')}.` : `${firstClause}.`;
 
     setScenicToast({
       id: `${flight.id}-${poi.id}-${Date.now()}`,
       title: `${dirArrow} ${shortName}`,
-      subtitle: `${sideLabel}${leadMinutes > 0 ? ` in ${leadMinutes}m` : ' now'} · ${shortTip}`,
+      subtitle: `${sideLabel}${leadMinutes > 0 ? ` in ${leadMinutes} min` : ' now'} · ${shortTip}`,
       side: poi.side,
       poiId: poi.id,
     });
@@ -1304,7 +1388,7 @@ export default function App() {
       ? activeFlight.seat.side
       : null;
 
-    const match = findTriggeredPoiOnStep({
+    const match = findTriggeredPoiOnStep<ScenicPOI>({
       pois: activeFlight.pois,
       flightId: activeFlight.id,
       durationMinutes: activeFlight.durationMinutes,
@@ -1363,23 +1447,31 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [scenicToast]);
 
-  const handleSelectFlight = (flight: FlightRecord) => {
+  const handleSelectFlight = (rawFlight: FlightRecord) => {
+    const flight = syncRealFlightScheduleStatus(rawFlight);
     userInteractedRef.current = true;
     setActivePreviewFlight(null);
     setViewedPastFlight(null);
     setActiveFlightId(flight.id);
     setSelectedPoiId(null);
-    setIsSimulating(false);
     setIsAutoPoiPan(false);
     autoTourVisitedRef.current.clear();
     if (autoTourTimerRef.current) {
       window.clearTimeout(autoTourTimerRef.current);
       autoTourTimerRef.current = null;
     }
-    setFollowPlane(false);
+    const isAirborneNow = flight.status === 'In Flight';
+    isManualPlayRef.current = false;
+    setIsSimulating(isAirborneNow);
+    setFollowPlane(isAirborneNow);
+    if (isAirborneNow) {
+      setWindowViewSide(
+        flight.seat?.confirmedBeforeTakeoff ? flight.seat.side : 'CHASE'
+      );
+    }
     setPlaybackProgressImmediate(getInitialFlightProgressPct(flight), 'snap', flight.id);
     setActiveTab('detail');
-    setDockDetent('half');
+    setDockDetent(isAirborneNow && !isWideScreen ? 'pill' : 'half');
     triggeredPoisRef.current.clear();
   };
 
@@ -1507,6 +1599,219 @@ export default function App() {
     }
   }, [hasOverlayOpen]);
 
+  // Global Live Airliners Feed (22s edge-cached snapshot + live feed health indicator)
+  useEffect(() => {
+    const unsub = subscribeGlobalLiveAirliners((planes, health) => {
+      setLiveAirliners(planes);
+      setLiveFeedHealth(health);
+    });
+    if (effectivelyOffline) {
+      setLiveFeedHealth(getLiveFeedHealth(true));
+      return unsub;
+    }
+    if (showLandingPage) return unsub;
+
+    let timer: number | null = null;
+    const poll = () => {
+      if (!document.hidden && !effectivelyOffline) {
+        fetchGlobalLiveAirliners(false).catch(() => undefined);
+      }
+    };
+    poll();
+    timer = window.setInterval(poll, 22_000);
+    const ageTicker = window.setInterval(() => {
+      setLiveFeedHealth(getLiveFeedHealth(effectivelyOffline));
+    }, 5_000);
+    const onVis = () => {
+      if (!document.hidden) poll();
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      unsub();
+      if (timer !== null) window.clearInterval(timer);
+      window.clearInterval(ageTicker);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [effectivelyOffline, showLandingPage]);
+
+  // 1-Tap Live Plane on Globe/Map -> Instant Synced Flight Sheet + Solid Runway Track Backfill
+  const handleSelectNearbyPlane = useCallback(
+    async (plane: NearbyAircraft) => {
+      userInteractedRef.current = true;
+      setSelectedAirport(null);
+      setSelectedExplorePoi(null);
+      setSelectedPoiId(null);
+      setIsSimulating(false);
+
+      const cs = plane.callsign.trim().toUpperCase();
+      const airlineMeta = getAirlineByIcao(cs.slice(0, 3));
+      const flightDigits = cs.slice(3);
+      const displayFlightNum =
+        airlineMeta && /^\d+[A-Z]?$/.test(flightDigits)
+          ? `${airlineMeta.iata} ${flightDigits}`
+          : cs;
+
+      let originApt: AirportInfo | null = null;
+      let destApt: AirportInfo | null = null;
+
+      try {
+        const resolved = await resolveFlightNumber(cs, {
+          isOffline: effectivelyOffline,
+          timeoutMs: 2800,
+          skipLiveCheck: true,
+        });
+        if (resolved.candidates.length > 0) {
+          // Pick candidate whose corridor lies closest to this plane's live (lat, lon)
+          let bestCand = resolved.candidates[0];
+          let bestScore = Infinity;
+          for (const c of resolved.candidates) {
+            const dOrig = Math.hypot(plane.lat - c.origin.lat, plane.lon - c.origin.lon);
+            const dDest = Math.hypot(plane.lat - c.destination.lat, plane.lon - c.destination.lon);
+            const dRoute = Math.hypot(c.destination.lat - c.origin.lat, c.destination.lon - c.origin.lon);
+            const excess = Math.max(0, dOrig + dDest - dRoute);
+            if (excess < bestScore) {
+              bestScore = excess;
+              bestCand = c;
+            }
+          }
+          originApt = bestCand.origin;
+          destApt = bestCand.destination;
+        }
+      } catch {
+        // fall through to geometric airport inference
+      }
+
+      // Fallback for unindexed charter/regional callsigns: infer major hub behind tail & ahead of nose
+      if (!originApt || !destApt || originApt.iata === destApt.iata) {
+        const hdgRad = (plane.trackDeg * Math.PI) / 180;
+        const fwdLat = Math.cos(hdgRad);
+        const fwdLon = Math.sin(hdgRad);
+        let bestBehind: { apt: AirportInfo; score: number } | null = null;
+        let bestAhead: { apt: AirportInfo; score: number } | null = null;
+        for (const apt of AIRPORTS.slice(0, 140)) {
+          const dLat = apt.lat - plane.lat;
+          const dLon = (apt.lon - plane.lon) * Math.max(0.25, Math.cos((plane.lat * Math.PI) / 180));
+          const distDeg = Math.hypot(dLat, dLon);
+          if (distDeg < 0.15 || distDeg > 36) continue;
+          const dot = (dLat * fwdLat + dLon * fwdLon) / distDeg;
+          if (dot < -0.35) {
+            const sc = distDeg / Math.abs(dot);
+            if (!bestBehind || sc < bestBehind.score) bestBehind = { apt, score: sc };
+          } else if (dot > 0.35) {
+            const sc = distDeg / dot;
+            if (!bestAhead || sc < bestAhead.score) bestAhead = { apt, score: sc };
+          }
+        }
+        originApt = originApt ?? bestBehind?.apt ?? AIRPORTS[0];
+        destApt =
+          destApt && destApt.iata !== originApt.iata
+            ? destApt
+            : bestAhead?.apt && bestAhead.apt.iata !== originApt.iata
+            ? bestAhead.apt
+            : AIRPORTS[1];
+      }
+
+      const acMeta = plane.aircraftType ? resolveAircraftFromIcao(plane.aircraftType) : null;
+      const built = tryBuildRouteGuideFlight({
+        flightNumber: displayFlightNum,
+        originQuery: originApt.iata,
+        destinationQuery: destApt.iata,
+        aircraftCode: plane.aircraftType,
+        aircraftType: acMeta?.name || plane.aircraftDesc,
+        isRoutePreview: false,
+      });
+      if (!built.ok) return;
+
+      const liveFlight: FlightRecord = {
+        ...built.flight,
+        id: `live-${cs.toLowerCase()}-${originApt.iata.toLowerCase()}-${destApt.iata.toLowerCase()}`,
+        flightNumber: displayFlightNum,
+        airlineCode: airlineMeta?.iata || built.flight.airlineCode,
+        airlineName: airlineMeta?.name || plane.operatorName || built.flight.airlineName,
+        brandColor: airlineMeta?.color || built.flight.brandColor,
+        status: 'In Flight',
+        isRoutePreview: false,
+      };
+
+      const { progressPct } = projectPositionOntoFlight(liveFlight, plane.lat, plane.lon);
+      const initialPt: TrajectoryPoint = {
+        lat: plane.lat,
+        lon: plane.lon,
+        altitudeFt: plane.altitudeFt,
+        groundSpeedKt: plane.groundSpeedKt,
+        trackDeg: plane.trackDeg,
+        verticalRateFpm: plane.verticalRateFpm ?? 0,
+        timestampMs: plane.fetchedAtMs || Date.now(),
+        provenance: 'confirmed-adsb',
+      };
+
+      const seededTrack: LiveTrackState = {
+        flightId: liveFlight.id,
+        phase:
+          plane.verticalRateFpm !== undefined && plane.verticalRateFpm <= -400 && progressPct >= 65
+            ? 'DESCENT'
+            : plane.altitudeFt >= 18000
+            ? 'CRUISE'
+            : 'AIRBORNE',
+        syncKind: 'adsb-live',
+        statusLabel: 'ADS-B Live',
+        providerName: 'adsb.lol',
+        icao24: plane.hex,
+        registration: plane.registration,
+        callsignUsed: cs,
+        confirmedPoints: [initialPt],
+        estimatedBridgePoints:
+          progressPct > 4 ? buildEstimatedDepartureBridge(liveFlight, initialPt) : [],
+        currentLat: plane.lat,
+        currentLon: plane.lon,
+        currentAltFt: plane.altitudeFt,
+        currentSpeedKt: plane.groundSpeedKt,
+        currentTrackDeg: plane.trackDeg,
+        progressPct,
+        actualTakeoffMs: null,
+        lastFixMs: initialPt.timestampMs,
+        limitedData: false,
+      };
+
+      persistLiveTrack(seededTrack);
+      setLiveTrackByFlight((prev) => ({ ...prev, [liveFlight.id]: seededTrack }));
+      setActivePreviewFlight(liveFlight);
+      setViewedPastFlight(null);
+      setPlaybackProgressImmediate(progressPct, 'live', liveFlight.id);
+      setActiveTab('detail');
+      setDockDetent('half');
+      setFollowPlane(true);
+      setFocusPlaneTrigger((n) => n + 1);
+
+      // Immediately backfill takeoff-to-current solid GPS track from OpenSky in the background
+      if (plane.hex) {
+        backfilledHexByFlightRef.current.add(`${liveFlight.id}:${plane.hex}`);
+        fetchHistoricalAdsbTrack(plane.hex, liveFlight, effectivelyOffline)
+          .then((backfilled) => {
+            if (backfilled.length >= 2) {
+              const mergedPts = mergeBackfilledTrajectory(backfilled, [initialPt]);
+              const firstPct = projectPositionOntoFlight(
+                liveFlight,
+                mergedPts[0].lat,
+                mergedPts[0].lon
+              ).progressPct;
+              const upgraded: LiveTrackState = {
+                ...seededTrack,
+                confirmedPoints: mergedPts,
+                estimatedBridgePoints:
+                  firstPct <= 5 ? [] : buildEstimatedDepartureBridge(liveFlight, mergedPts[0]),
+              };
+              persistLiveTrack(upgraded);
+              setLiveTrackByFlight((prev) => ({ ...prev, [liveFlight.id]: upgraded }));
+            }
+          })
+          .catch(() => undefined);
+      }
+    },
+    [effectivelyOffline]
+  );
+
   // Real App Zero-Latency Prefetch: idle-warm lazy Search/Settings/Seat chunks + top 3 POI thumbnails
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1599,58 +1904,149 @@ export default function App() {
     }
   };
 
-  const handleConfirmSeat = (seat: SeatAssignment) => {
+  const applySeatAndSyncToFlight = (
+    baseFlight: FlightRecord,
+    seat: SeatAssignment,
+    syncUpdate?: SeatSyncUpdate
+  ): FlightRecord => {
+    let nextDepIso = baseFlight.departureTimeISO;
+    let nextDepLabel = baseFlight.departureLocalLabel;
+    let nextArrLabel = baseFlight.arrivalLocalLabel;
+    if (syncUpdate?.date) {
+      const originTz = resolveAirportTimezone(
+        baseFlight.origin.lat,
+        baseFlight.origin.lon,
+        baseFlight.origin.timezone
+      );
+      const destTz = resolveAirportTimezone(
+        baseFlight.destination.lat,
+        baseFlight.destination.lon,
+        baseFlight.destination.timezone
+      );
+      const timeHm =
+        syncUpdate.time ||
+        baseFlight.departureTimeISO.match(/T(\d{2}:\d{2})/)?.[1] ||
+        '09:00';
+      const depUtc = parseFlightIsoTimestamp(`${syncUpdate.date}T${timeHm}:00`, baseFlight.origin);
+      if (depUtc !== null) {
+        nextDepIso = formatIsoInTimezone(depUtc, originTz);
+        nextDepLabel = formatLocalTimeEstimate(depUtc, originTz).replace(/^~/, '');
+        const arrUtc = depUtc + Math.max(15, baseFlight.durationMinutes) * 60_000;
+        nextArrLabel = formatLocalTimeEstimate(arrUtc, destTz, syncUpdate.date);
+      }
+    }
+
+    const nextFn = syncUpdate?.flightNumber?.trim() || baseFlight.flightNumber;
+    const inferredIata = nextFn?.match(/^([A-Z0-9]{2})\b/)?.[1];
+    const nextAirlineCode =
+      syncUpdate?.airlineCode ||
+      (inferredIata && baseFlight.airlineCode === 'WS' ? inferredIata : baseFlight.airlineCode);
+    const airlineLookup = nextAirlineCode ? AIRLINE_REGISTRY[nextAirlineCode.toUpperCase()] : undefined;
+    const nextAirlineName =
+      syncUpdate?.airlineName ||
+      (airlineLookup && baseFlight.airlineName === 'Route Preview'
+        ? airlineLookup.name
+        : baseFlight.airlineName === 'Route Preview'
+        ? `${baseFlight.origin.iata} → ${baseFlight.destination.iata}`
+        : baseFlight.airlineName);
+
+    return {
+      ...baseFlight,
+      seat,
+      isRoutePreview: false,
+      flightNumber: nextFn,
+      airlineCode: nextAirlineCode,
+      airlineName: nextAirlineName,
+      brandColor: airlineLookup?.color || baseFlight.brandColor,
+      aircraftType: syncUpdate?.aircraftType || baseFlight.aircraftType,
+      aircraftCode: syncUpdate?.aircraftCode || baseFlight.aircraftCode,
+      departureTimeISO: nextDepIso,
+      departureLocalLabel: nextDepLabel,
+      arrivalLocalLabel: nextArrLabel,
+      offlinePackDownloaded: true,
+      offlinePackUpdatedAt: new Date().toISOString(),
+    };
+  };
+
+  const syncRealFlightScheduleStatus = (f: FlightRecord): FlightRecord => {
+    if (f.isRoutePreview || !hasRealFlightNumber(f)) return f;
+    if (f.status === 'In Flight' || f.status === 'Landed') return f;
+    const depMs = getFlightDepartureMs(f);
+    const endMs = getFlightEndMs(f);
+    if (depMs === null || endMs === null) return f;
+    const now = Date.now();
+    if (now >= depMs && now <= endMs) {
+      return { ...f, status: 'In Flight' };
+    }
+    if (now > endMs + 20 * 60_000) {
+      return { ...f, status: 'Landed' };
+    }
+    return f;
+  };
+
+  const handleConfirmSeat = (seat: SeatAssignment, syncUpdate?: SeatSyncUpdate) => {
     if (!seatPickerFlightId) return;
+    setSeatPickerFocusSync(false);
+    // Re-trigger corridor & night/day POI scoring if date, time, or flight number changed!
+    liveOptimizedFlightsRef.current.delete(seatPickerFlightId);
     if (activePreviewFlight && activePreviewFlight.id === seatPickerFlightId) {
-      const logged: FlightRecord = {
-        ...activePreviewFlight,
-        seat,
-        isRoutePreview: false,
-        airlineName:
-          activePreviewFlight.airlineName === 'Route Preview'
-            ? `${activePreviewFlight.origin.iata} → ${activePreviewFlight.destination.iata}`
-            : activePreviewFlight.airlineName,
-        offlinePackDownloaded: true,
-        offlinePackUpdatedAt: new Date().toISOString(),
-      };
+      const logged = syncRealFlightScheduleStatus(
+        applySeatAndSyncToFlight(activePreviewFlight, seat, syncUpdate)
+      );
       cacheFlightRouteOffline(logged);
       setActivePreviewFlight(null);
       setFlights((prev) => sortUpcomingFlights([logged, ...prev.filter((f) => f.id !== logged.id)]));
       setActiveFlightId(logged.id);
+      setPlaybackProgressImmediate(getInitialFlightProgressPct(logged), 'snap', logged.id);
       setSeatPickerFlightId(null);
+      setScenicToast({
+        id: `seat-sync-${logged.id}-${Date.now()}`,
+        title: logged.flightNumber
+          ? `Seat ${seat.code} · Synced ${logged.flightNumber}`
+          : `Seat ${seat.code} Saved`,
+        subtitle: `${logged.origin.iata} → ${logged.destination.iata} · ${logged.departureLocalLabel}`,
+        side: seat.side,
+      });
       return;
     }
+    let syncedFlightForToast: FlightRecord | null = null;
     setFlights((prev) =>
       prev.map((f) => {
         if (f.id !== seatPickerFlightId) return f;
-        const updated: FlightRecord = {
-          ...f,
-          seat,
-          // Confirming a seat automatically logs a preview route into My Flights & caches offline
-          isRoutePreview: false,
-          airlineName:
-            f.airlineName === 'Route Preview'
-              ? `${f.origin.iata} → ${f.destination.iata}`
-              : f.airlineName,
-          offlinePackDownloaded: true,
-          offlinePackUpdatedAt: new Date().toISOString(),
-        };
+        const updated = syncRealFlightScheduleStatus(applySeatAndSyncToFlight(f, seat, syncUpdate));
+        syncedFlightForToast = updated;
         cacheFlightRouteOffline(updated);
         return updated;
       })
     );
     setViewedPastFlight((prev) => {
       if (prev && prev.id === seatPickerFlightId) {
-        const updatedPast: FlightRecord = { ...prev, seat };
+        const updatedPast = applySeatAndSyncToFlight(prev, seat, syncUpdate);
+        syncedFlightForToast = updatedPast;
         archiveFlightsToPassport([updatedPast]).then(setPassportHistory);
         return updatedPast;
       }
       return prev;
     });
+    if (syncedFlightForToast) {
+      const sf = syncedFlightForToast as FlightRecord;
+      if (syncUpdate?.date || syncUpdate?.time || syncUpdate?.flightNumber) {
+        setPlaybackProgressImmediate(getInitialFlightProgressPct(sf), 'snap', sf.id);
+      }
+      setScenicToast({
+        id: `seat-sync-${sf.id}-${Date.now()}`,
+        title: sf.flightNumber
+          ? `Seat ${seat.code} · Synced ${sf.flightNumber}`
+          : `Seat ${seat.code} Saved`,
+        subtitle: `${sf.origin.iata} → ${sf.destination.iata} · ${sf.departureLocalLabel}`,
+        side: seat.side,
+      });
+    }
     setSeatPickerFlightId(null);
   };
 
-  const handleAddFlight = (newFlight: FlightRecord) => {
+  const handleAddFlight = (rawNewFlight: FlightRecord) => {
+    const newFlight = syncRealFlightScheduleStatus(rawNewFlight);
     userInteractedRef.current = true;
     setViewedPastFlight(null);
     autoTourVisitedRef.current.clear();
@@ -1669,7 +2065,16 @@ export default function App() {
     }
 
     setActivePreviewFlight(null);
-    const { upcoming, passed } = partitionUpcomingAndPastFlights([newFlight]);
+    // Day-of protection: never auto-archive a flight dated Today (within 14h of arrival) as a "Past" flight at 100%!
+    const arrMs = getFlightEndMs(newFlight);
+    const isSameDayOrRecent =
+      newFlight.status === 'In Flight' ||
+      (arrMs !== null && Date.now() - arrMs < 14 * 3600_000);
+
+    const { upcoming, passed } = isSameDayOrRecent
+      ? { upcoming: [newFlight], passed: [] as FlightRecord[] }
+      : partitionUpcomingAndPastFlights([newFlight]);
+
     if (passed.length > 0) {
       archiveFlightsToPassport(passed).then(setPassportHistory);
       setViewedPastFlight(newFlight);
@@ -1682,12 +2087,20 @@ export default function App() {
       return;
     }
     const added = upcoming[0] ?? newFlight;
+    const initPct = getInitialFlightProgressPct(added);
+    const isAirborneNow = added.status === 'In Flight';
     setFlights((prev) => sortUpcomingFlights([added, ...prev.filter((f) => f.id !== added.id)]));
     setActiveFlightId(added.id);
     setSelectedPoiId(null);
-    setIsSimulating(false);
-    setFollowPlane(false);
-    setPlaybackProgressImmediate(0, 'snap', added.id);
+    isManualPlayRef.current = false;
+    setIsSimulating(isAirborneNow);
+    setFollowPlane(isAirborneNow);
+    if (isAirborneNow) {
+      setWindowViewSide(
+        added.seat?.confirmedBeforeTakeoff ? added.seat.side : 'CHASE'
+      );
+    }
+    setPlaybackProgressImmediate(initPct, 'snap', added.id);
     setActiveTab('detail');
     setDockDetent('half');
   };
@@ -2067,8 +2480,8 @@ export default function App() {
     }
   };
 
-  // 3 dock detents on mobile & tablet: pill (68px) <-> bottom third (38dvh) <-> full screen (86dvh)
-  const detentToVh = (d: DockDetent) => (d === 'full' ? 86 : d === 'half' ? 38 : 10);
+  // 3 dock detents on mobile & tablet: pill (82px Fly Bar) <-> half (45dvh zero-scroll Preview) <-> full (88dvh Deep Dive)
+  const detentToVh = (d: DockDetent) => (d === 'full' ? 88 : d === 'half' ? 45 : 11);
 
   const handleSheetDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
@@ -2379,16 +2792,7 @@ export default function App() {
               }`}
             >
               <Search className="w-3 h-3 shrink-0" />
-              <span>Check Route</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAgentsModal(true)}
-              aria-label="Window Seat for Agents"
-              title="Window Seat for Agents"
-              className="w-[30px] h-[30px] rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/85 hover:text-white transition shrink-0"
-            >
-              <Bot className="w-3.5 h-3.5" />
+              <span>Find Flight</span>
             </button>
           </div>
         </div>
@@ -2484,6 +2888,7 @@ export default function App() {
                     onGmailTokenExpired={handleGmailTokenExpired}
                     onAddFlight={handleAddFlight}
                     onAddFlights={handleAddMultipleFlights}
+                    onSelectLivePlane={handleSelectNearbyPlane}
                     onExpandToHalf={() => setDockDetent('half')}
                     onClose={returnToActiveFlightPill}
                   />
@@ -2507,6 +2912,7 @@ export default function App() {
                   poiVisibilityById={poiVisibilityById}
                   onChangeSunPreference={setSunPreference}
                   onExpandToHalf={() => setDockDetent('half')}
+                  onExpandToFull={() => setDockDetent('full')}
                   onChangeProgress={(pct) => {
                     setIsSimulating(false);
                     setPlaybackProgressImmediate(pct, 'scrub');
@@ -2568,8 +2974,29 @@ export default function App() {
                       setDockDetent('pill');
                     }
                   }}
+                  onStepPoi={(poi) => {
+                    manualPoiLockUntilRef.current = Date.now() + 11000;
+                    setIsSimulating(false);
+                    setFollowPlane(false);
+                    setHasPannedAway(false);
+                    setWindowViewSide(null);
+                    setSelectedExplorePoi(null);
+                    setSelectedAirport(null);
+                    setPlaybackProgressImmediate(getLeadProgressForPoi(poi.progressPct), 'snap');
+                    setSelectedPoiId(poi.id);
+                    if (!isWideScreen && dockDetent === 'full') {
+                      setDockDetent('pill');
+                    }
+                  }}
                   onExpandPhoto={setExpandedPhoto}
-                  onOpenSeatPicker={() => setSeatPickerFlightId(activeFlight.id)}
+                  onOpenSeatPicker={() => {
+                    setSeatPickerFocusSync(false);
+                    setSeatPickerFlightId(activeFlight.id);
+                  }}
+                  onOpenDateSync={() => {
+                    setSeatPickerFocusSync(true);
+                    setSeatPickerFlightId(activeFlight.id);
+                  }}
                   onReverseRoute={handleReverseRoute}
                   onCopyRouteLink={handleCopyRouteLink}
                   onOpenShare={(poi) =>
@@ -2651,7 +3078,10 @@ export default function App() {
                       setDockDetent('pill');
                     }
                   }}
-                  onLogPreviewFlight={handleLogPreviewFlight}
+                  onLogPreviewFlight={
+                    activePreviewFlight?.id === activeFlight.id ? handleLogPreviewFlight : undefined
+                  }
+                  isUnsavedTransient={activePreviewFlight?.id === activeFlight.id}
                   onSideFilterChange={(side) => {
                     if ((side === 'LEFT' || side === 'RIGHT') && selectedPoiId && activeFlight) {
                       const openPoi = activeFlight.pois.find((p) => p.id === selectedPoiId);
@@ -2811,6 +3241,8 @@ export default function App() {
           windowViewSide={windowViewSide}
           recenterNonce={recenterNonce}
           focusPlaneTrigger={focusPlaneTrigger}
+          nearbyPlanes={liveAirliners}
+          onSelectNearbyPlane={handleSelectNearbyPlane}
           weatherCloudImpactEnabled={weatherOverride === 'auto'}
           onToggleWeatherCloudImpact={() =>
             setWeatherOverride((prev) => (prev === 'auto' ? 'clear' : 'auto'))
@@ -2842,10 +3274,57 @@ export default function App() {
           }}
         />
 
-        {/* Clean Top Center HUD Pill (appears in 3D view, POI focus, or whenever user taps the map screen) */}
+        {/* Anti-Dead-End Top-Left Escape Pill: Instant 1-tap exit from 3D Window View, Follow Lock, or POI Orbit back to full Route Overview */}
+        <AnimatePresence>
+          {activeFlight &&
+            activeTab === 'detail' &&
+            !isFullMobileSheet &&
+            (Boolean(windowViewSide) || Boolean(selectedPoiId) || followPlane) && (
+              <motion.button
+                key="anti-dead-end-route-escape"
+                type="button"
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -8 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => {
+                  manualPoiLockUntilRef.current = Date.now() + 8000;
+                  setIsSimulating(false);
+                  setIsAutoPoiPan(false);
+                  setWindowViewSide(null);
+                  setFollowPlane(false);
+                  setSelectedPoiId(null);
+                  setSelectedAirport(null);
+                  setSelectedExplorePoi(null);
+                  setHasPannedAway(false);
+                  setRecenterNonce((n) => n + 1);
+                }}
+                title="Exit camera lock and fit full flight route"
+                className="pointer-events-auto absolute top-[calc(22px+env(safe-area-inset-top))] lg:top-4 left-3.5 lg:left-4 z-[27] h-10 px-3.5 rounded-full ios-glass-pill flex items-center gap-1 text-xs font-bold text-white hover:bg-white/[0.16] active:scale-95 transition cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4 -ml-0.5 text-white/85" />
+                <span>Route</span>
+              </motion.button>
+            )}
+        </AnimatePresence>
+
+        {/* Unified 40px Top Center Flight HUD Pill (● Live / GPS / Offline Synced · Heading · L / Follow / R · Altitude) */}
         <AnimatePresence>
           {activeFlight && activeTab === 'detail' && !isFullMobileSheet && (windowViewSide || selectedPoiId || hudTapVisible) && (() => {
             const hudAlt = estimateFlightAltitude(activeFlight, flightProgressPct);
+            const hudTrack = liveTrackByFlight[activeFlight.id] ?? null;
+            const hudSyncText =
+              hudTrack?.syncKind === 'gps-live'
+                ? 'GPS'
+                : hudTrack?.syncKind === 'adsb-live'
+                ? 'Live'
+                : effectivelyOffline
+                ? 'Offline'
+                : null;
+            const hudSyncDotCls =
+              hudTrack?.syncKind === 'gps-live' || hudTrack?.syncKind === 'adsb-live'
+                ? 'bg-[#30D158]'
+                : 'bg-[#FF9F0A]';
             const coords = activeFlightTrackCoords;
             let headingDeg = 0;
             if (coords.length >= 2) {
@@ -2865,26 +3344,11 @@ export default function App() {
                 ? 'LEFT'
                 : selectedPoi?.side === 'RIGHT'
                 ? 'RIGHT'
-                : 'AUTO');
-            const autoGlancePoi =
-              activeLookMode === 'AUTO'
-                ? activeFlight.pois.find(
-                    (p) =>
-                      flightProgressPct >= p.progressPct - 2.8 &&
-                      flightProgressPct <= p.progressPct + 1.8 &&
-                      (p.side === 'LEFT' || p.side === 'RIGHT')
-                  ) ?? null
-                : null;
-            const resolvedDir: 'CHASE' | 'LEFT' | 'RIGHT' =
-              activeLookMode === 'LEFT' || activeLookMode === 'RIGHT'
-                ? activeLookMode
-                : autoGlancePoi && (autoGlancePoi.side === 'LEFT' || autoGlancePoi.side === 'RIGHT')
-                ? autoGlancePoi.side
-                : 'CHASE';
+                : 'CHASE');
             const lookHeading =
-              resolvedDir === 'LEFT'
+              activeLookMode === 'LEFT'
                 ? (headingDeg - 90 + 360) % 360
-                : resolvedDir === 'RIGHT'
+                : activeLookMode === 'RIGHT'
                 ? (headingDeg + 90) % 360
                 : headingDeg;
             const cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][
@@ -2899,51 +3363,58 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  className="pointer-events-auto ios-glass-pill rounded-full px-3 h-[38px] flex items-center gap-2 whitespace-nowrap"
+                  className="pointer-events-auto ios-glass-pill rounded-full px-2.5 h-10 flex items-center gap-2 whitespace-nowrap"
                 >
+                  {hudSyncText && (
+                    <>
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-white/90">
+                        <span className={`w-1.5 h-1.5 rounded-full ${hudSyncDotCls}`} />
+                        <span>{hudSyncText}</span>
+                      </span>
+                      <span className="w-px h-3 bg-white/20" />
+                    </>
+                  )}
                   <span className="text-[11px] font-mono-tabular font-bold text-white tracking-wider">
                     {String(lookHeading).padStart(3, '0')}° {cardinal}
                   </span>
                   <span className="w-px h-3 bg-white/20" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const cycle: Array<Exclude<Camera3DMode, null>> = [
-                        'AUTO',
-                        'CHASE',
-                        'RIGHT',
-                        'LEFT',
-                      ];
-                      const curIdx = cycle.indexOf(activeLookMode);
-                      const nextMode = cycle[(curIdx + 1) % cycle.length];
-                      setSelectedPoiId(null);
-                      setSelectedExplorePoi(null);
-                      setSelectedAirport(null);
-                      setHasPannedAway(false);
-                      setIsAutoPoiPan(false);
-                      setWindowViewSide(nextMode);
-                      setFollowPlane(true);
-                    }}
-                    title="Tap eye to switch between Auto, Chase, Right & Left"
-                    className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full hover:bg-white/[0.12] active:scale-95 transition cursor-pointer"
-                  >
-                    <Eye
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        activeLookMode === 'AUTO' ? 'text-[#34D399]' : 'text-white/95'
-                      }`}
-                    />
-                    <span className="text-[10.5px] font-semibold text-white/90 uppercase tracking-wider">
-                      {activeLookMode === 'AUTO'
-                        ? autoGlancePoi
-                          ? `Auto · ${autoGlancePoi.side === 'LEFT' ? 'Left' : 'Right'}`
-                          : 'Auto'
-                        : activeLookMode === 'CHASE'
-                        ? 'Chase'
-                        : `${activeLookMode === 'LEFT' ? 'Left' : 'Right'} Window`}
-                    </span>
-                  </button>
-                  <span className="w-px h-3 bg-white/20" />
-                  <span className="text-[10.5px] font-mono-tabular text-white/75">
+                  <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.07] p-0.5">
+                    {(
+                      [
+                        { m: 'LEFT' as const, label: 'L' },
+                        { m: 'CHASE' as const, label: 'Follow' },
+                        { m: 'RIGHT' as const, label: 'R' },
+                      ] as const
+                    ).map((opt) => {
+                      const active =
+                        activeLookMode === opt.m ||
+                        (opt.m === 'CHASE' && activeLookMode === 'AUTO');
+                      return (
+                        <button
+                          key={opt.m}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPoiId(null);
+                            setSelectedExplorePoi(null);
+                            setSelectedAirport(null);
+                            setHasPannedAway(false);
+                            setIsAutoPoiPan(false);
+                            setWindowViewSide(opt.m);
+                            setFollowPlane(true);
+                          }}
+                          className={`h-6 px-2 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                            active
+                              ? 'bg-white text-black'
+                              : 'text-white/70 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="w-px h-3 bg-white/20 hidden sm:inline-block" />
+                  <span className="text-[10.5px] font-mono-tabular text-white/75 hidden sm:inline">
                     {hudAlt.formattedFt}
                   </span>
                 </motion.div>
@@ -2952,7 +3423,7 @@ export default function App() {
           })()}
         </AnimatePresence>
 
-        {/* Mobile Top Search Bar (No logo icon, exact 46px height matching the adjacent chevron rail button, shifted down for notch safety) */}
+        {/* Mobile Top Search Bar (Uniform 40px height matching adjacent rail & HUD pills) */}
         <AnimatePresence>
           {!isWideScreen &&
             !isFullMobileSheet &&
@@ -2971,9 +3442,9 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.16 }}
-                className="lg:hidden absolute top-[calc(22px+env(safe-area-inset-top))] left-3.5 right-[68px] z-[23]"
+                className="lg:hidden absolute top-[calc(22px+env(safe-area-inset-top))] left-3.5 right-[68px] z-[23] space-y-1.5"
               >
-                <div className="w-full h-[44px] box-border pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
+                <div className="w-full h-10 box-border pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
                   <button
                     type="button"
                     onClick={openSearch}
@@ -2981,25 +3452,56 @@ export default function App() {
                     className="flex-1 min-w-0 h-full flex items-center gap-2 text-left active:opacity-80 transition"
                   >
                     <Search className="w-4 h-4 text-white/60 shrink-0" />
-                    <span className="text-[13px] font-medium text-white/75 whitespace-nowrap">
-                      Search flight # or route
+                    <span className="text-[13px] font-medium text-white/75 truncate">
+                      Find a flight or airport
                     </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowAgentsModal(true)}
-                    aria-label="Window Seat for Agents"
-                    title="Window Seat for Agents"
-                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 flex items-center justify-center text-white/85 shrink-0 transition"
+                    onClick={() => setShowLiveFeedBanner((v) => !v)}
+                    aria-label="Live air traffic status"
+                    className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] active:scale-95 flex items-center gap-1.5 shrink-0 transition"
                   >
-                    <Bot className="w-3.5 h-3.5" />
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        liveFeedHealth.state === 'live'
+                          ? 'bg-[#30D158] shadow-[0_0_8px_rgba(48,209,88,0.85)]'
+                          : liveFeedHealth.state === 'delayed'
+                          ? 'bg-[#FF9F0A]'
+                          : liveFeedHealth.state === 'offline'
+                          ? 'bg-white/40'
+                          : 'bg-[#38BDF8] animate-pulse'
+                      }`}
+                    />
+                    <span className="text-[11px] font-semibold text-white/85 whitespace-nowrap">
+                      {liveFeedHealth.state === 'live'
+                        ? 'Live'
+                        : liveFeedHealth.state === 'delayed'
+                        ? 'Delayed'
+                        : liveFeedHealth.state === 'offline'
+                        ? 'Offline'
+                        : 'Syncing'}
+                    </span>
                   </button>
                 </div>
+                {(showLiveFeedBanner || liveFeedHealth.state === 'delayed') && (
+                  <div
+                    onClick={() => setShowLiveFeedBanner(false)}
+                    role="status"
+                    className="w-full px-3.5 py-2 rounded-2xl ios-glass-pill text-[11px] text-white/80 leading-snug cursor-pointer"
+                  >
+                    {liveFeedHealth.state === 'live'
+                      ? `Updated ${liveFeedHealth.ageSeconds <= 3 ? 'just now' : `${liveFeedHealth.ageSeconds}s ago`} · ${liveFeedHealth.planeCount.toLocaleString()} live flights via volunteer receivers.`
+                      : liveFeedHealth.state === 'delayed'
+                      ? `Live positions running late${liveFeedHealth.lastUpdatedMs ? ` (last heard ${liveFeedHealth.ageSeconds}s ago)` : ''}. Estimating plane positions.`
+                      : 'Offline mode — cached routes & Airplane-Mode GPS remain available.'}
+                  </div>
+                )}
               </motion.div>
             )}
         </AnimatePresence>
 
-        {/* Omnipresent Desktop Search Bar (falls cleanly to the right of the left sidebar, same 340px width as map cards) */}
+        {/* Omnipresent Desktop Search Bar (shifts right cleanly when ‹ Route escape pill is visible) */}
         <AnimatePresence>
           {isWideScreen &&
             activeTab !== 'search' &&
@@ -3012,9 +3514,15 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
-              className="hidden lg:block absolute top-4 left-4 w-[340px] z-[23]"
+              className={`hidden lg:block absolute top-4 ${
+                activeFlight &&
+                activeTab === 'detail' &&
+                (Boolean(windowViewSide) || Boolean(selectedPoiId) || followPlane)
+                  ? 'left-[108px]'
+                  : 'left-4'
+              } w-[346px] z-[23] space-y-1.5 transition-[left] duration-150`}
             >
-              <div className="w-full h-[44px] pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
+              <div className="w-full h-10 pl-3.5 pr-1.5 rounded-full ios-glass-pill flex items-center gap-2">
                 <button
                   type="button"
                   onClick={openSearch}
@@ -3022,20 +3530,52 @@ export default function App() {
                   className="flex-1 min-w-0 h-full flex items-center gap-2 text-left hover:opacity-90 active:opacity-80 transition cursor-pointer"
                 >
                   <Search className="w-3.5 h-3.5 text-white/60 shrink-0" />
-                  <span className="text-[13px] font-medium text-white/75 whitespace-nowrap">
-                    Search flight # or route
+                  <span className="text-[13px] font-medium text-white/75 truncate">
+                    Find a flight or airport
                   </span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowAgentsModal(true)}
-                  aria-label="Window Seat for Agents"
-                  title="Window Seat for Agents"
-                  className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 flex items-center justify-center text-white/85 shrink-0 transition cursor-pointer"
+                  onClick={() => setShowLiveFeedBanner((v) => !v)}
+                  aria-label="Live air traffic status"
+                  title="Tap for live feed freshness details"
+                  className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] active:scale-95 flex items-center gap-1.5 shrink-0 transition cursor-pointer"
                 >
-                  <Bot className="w-3.5 h-3.5" />
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      liveFeedHealth.state === 'live'
+                        ? 'bg-[#30D158] shadow-[0_0_8px_rgba(48,209,88,0.85)]'
+                        : liveFeedHealth.state === 'delayed'
+                        ? 'bg-[#FF9F0A]'
+                        : liveFeedHealth.state === 'offline'
+                        ? 'bg-white/40'
+                        : 'bg-[#38BDF8] animate-pulse'
+                    }`}
+                  />
+                  <span className="text-[11px] font-semibold text-white/85 whitespace-nowrap">
+                    {liveFeedHealth.state === 'live'
+                      ? 'Live'
+                      : liveFeedHealth.state === 'delayed'
+                      ? 'Delayed'
+                      : liveFeedHealth.state === 'offline'
+                      ? 'Offline'
+                      : 'Syncing'}
+                  </span>
                 </button>
               </div>
+              {(showLiveFeedBanner || liveFeedHealth.state === 'delayed') && (
+                <div
+                  onClick={() => setShowLiveFeedBanner(false)}
+                  role="status"
+                  className="w-full px-3.5 py-2 rounded-2xl ios-glass-pill text-[11px] text-white/80 leading-snug cursor-pointer"
+                >
+                  {liveFeedHealth.state === 'live'
+                    ? `Updated ${liveFeedHealth.ageSeconds <= 3 ? 'just now' : `${liveFeedHealth.ageSeconds}s ago`} · ${liveFeedHealth.planeCount.toLocaleString()} live flights via volunteer receivers.`
+                    : liveFeedHealth.state === 'delayed'
+                    ? `Live positions running late${liveFeedHealth.lastUpdatedMs ? ` (last heard ${liveFeedHealth.ageSeconds}s ago)` : ''}. Estimating plane positions.`
+                    : 'Offline mode — cached routes & Airplane-Mode GPS remain available.'}
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -3592,11 +4132,17 @@ export default function App() {
                       {selectedPoi && (
                         <>
                           <a
-                            href={`https://earth.google.com/web/@${selectedPoi.lat.toFixed(4)},${selectedPoi.lon.toFixed(4)},${Math.max(500, Math.round((selectedPoi.elevationFt || 1500) * 0.3048))}a,12000d,35y,0h,55t,0r`}
+                            href={`https://earth.google.com/web/@${selectedPoi.lat.toFixed(4)},${selectedPoi.lon.toFixed(4)},${Math.max(250, Math.round((selectedPoi.elevationFt || 800) * 0.3048))}a,${
+                              selectedPoi.category === 'Skyline' || selectedPoi.category === 'Monument'
+                                ? 2400
+                                : selectedPoi.category === 'Mountain' || selectedPoi.category === 'Volcano' || selectedPoi.category === 'Glacier'
+                                ? 6200
+                                : 4000
+                            }d,35y,0h,58t,0r`}
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label={`Open ${selectedPoi.name} in Google Earth 3D`}
-                            title="Open in 3D Google Earth"
+                            title="Open zoomed in 3D Google Earth"
                             className="w-9 h-9 rounded-full bg-white/[0.09] hover:bg-white/[0.18] active:scale-95 flex items-center justify-center text-white/80 hover:text-white transition"
                           >
                             <Globe className="w-3.5 h-3.5" />
@@ -3723,6 +4269,7 @@ export default function App() {
                       <PoiThumbnail
                         src={getPoiThumbnailUrl(selectedPoi)}
                         alt={selectedPoi.name}
+                        wikiTitle={selectedPoi.wikiTitle}
                         category={selectedPoi.category}
                         onExpand={(resolvedUrl) =>
                           setExpandedPhoto({
@@ -3825,8 +4372,12 @@ export default function App() {
           <Suspense fallback={null}>
             <SeatPickerModal
               flight={seatPickerFlight}
+              initialFocusSync={seatPickerFocusSync}
               onConfirmSeat={handleConfirmSeat}
-              onClose={() => setSeatPickerFlightId(null)}
+              onClose={() => {
+                setSeatPickerFocusSync(false);
+                setSeatPickerFlightId(null);
+              }}
             />
           </Suspense>
         )}

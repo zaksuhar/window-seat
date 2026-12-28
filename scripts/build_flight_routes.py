@@ -434,6 +434,115 @@ def export_adsblol_files(state: dict, out_adsb_dir: Path) -> int:
     return count
 
 
+def export_by_origin_files(
+    out_adsb_dir: Path,
+    out_dot_dir: Path,
+    out_by_origin_dir: Path,
+) -> int:
+    """Builds compact /data/flight-routes/by-origin/{ORIG}.json indexes for the Day-Of Airport Picker."""
+    out_by_origin_dir.mkdir(parents=True, exist_ok=True)
+    ICAO_TO_IATA = {
+        "DAL": "DL", "AAL": "AA", "UAL": "UA", "SWA": "WN", "ASA": "AS", "JBU": "B6",
+        "HAL": "HA", "NKS": "NK", "FFT": "F9", "AAY": "G4", "ACA": "AC", "BAW": "BA",
+        "DLH": "LH", "AFR": "AF", "KLM": "KL", "SWR": "LX", "JAL": "JL", "ANA": "NH",
+        "QFA": "QF", "ANZ": "NZ", "SIA": "SQ", "UAE": "EK", "QTR": "QR", "VIR": "VS",
+    }
+    REGIONAL_PARTNERS = {
+        "RPA": ["DL", "AA", "UA"],
+        "SKW": ["UA", "DL", "AA", "AS"],
+        "EDV": ["DL"],
+        "ENY": ["AA"],
+        "JIA": ["AA"],
+        "PDT": ["AA"],
+        "GJS": ["UA"],
+        "ASH": ["UA"],
+        "QXE": ["AS"],
+    }
+
+    by_orig: Dict[str, Dict[str, Dict[str, dict]]] = defaultdict(lambda: defaultdict(dict))
+
+    if out_dot_dir.exists():
+        for dot_path in sorted(out_dot_dir.glob("*.json")):
+            try:
+                doc = json.loads(dot_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            carrier = str(doc.get("airline") or dot_path.stem).upper()
+            for fnum, rows in (doc.get("routes") or {}).items():
+                for row in rows:
+                    orig, dest = row.get("from"), row.get("to")
+                    if not (orig and dest and orig != dest):
+                        continue
+                    fn_key = f"{carrier} {fnum}"
+                    by_orig[orig][dest][fn_key] = {
+                        "fn": fn_key,
+                        "airline": carrier,
+                        "dep": row.get("usualDepLocal"),
+                        "arr": row.get("usualArrLocal"),
+                        "onTimePct": row.get("onTimePct"),
+                    }
+
+    if out_adsb_dir.exists():
+        for adsb_path in sorted(out_adsb_dir.glob("*.json")):
+            try:
+                doc = json.loads(adsb_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            icao = str(doc.get("airline") or adsb_path.stem).upper()
+            for cs, rows in (doc.get("routes") or {}).items():
+                digits = cs[3:].lstrip("0")
+                if not digits:
+                    continue
+                for row in rows:
+                    orig, dest = row.get("from"), row.get("to")
+                    if not (orig and dest and orig != dest):
+                        continue
+                    matched_fn = None
+                    if icao in REGIONAL_PARTNERS:
+                        for p_iata in REGIONAL_PARTNERS[icao]:
+                            cand_fn = f"{p_iata} {digits}"
+                            if cand_fn in by_orig[orig][dest]:
+                                matched_fn = cand_fn
+                                break
+                    if not matched_fn:
+                        iata = ICAO_TO_IATA.get(icao) or (REGIONAL_PARTNERS[icao][0] if icao in REGIONAL_PARTNERS else icao)
+                        matched_fn = f"{iata} {digits}"
+                    slot = by_orig[orig][dest].setdefault(
+                        matched_fn,
+                        {"fn": matched_fn, "airline": matched_fn.split()[0]},
+                    )
+                    slot["cs"] = cs
+                    slot["seen"] = max(int(slot.get("seen") or 0), int(row.get("seen") or 1))
+                    if row.get("lastSeen"):
+                        slot["lastSeen"] = row["lastSeen"]
+                    if row.get("ac") and not slot.get("ac"):
+                        slot["ac"] = row["ac"]
+
+    updated_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    written = 0
+    for orig, dest_map in by_orig.items():
+        destinations_out = {}
+        for dest, fn_map in dest_map.items():
+            items = sorted(
+                fn_map.values(),
+                key=lambda r: (str(r.get("dep") or "99:99"), -(int(r.get("seen") or 0))),
+            )
+            destinations_out[dest] = [
+                {k: v for k, v in item.items() if v is not None}
+                for item in items[:16]
+            ]
+        if destinations_out:
+            (out_by_origin_dir / f"{orig}.json").write_text(
+                json.dumps(
+                    {"origin": orig, "updatedAt": updated_at, "destinations": destinations_out},
+                    separators=(",", ":"),
+                ),
+                encoding="utf-8",
+            )
+            written += 1
+    return written
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build daily Window Seat flight route tables")
     parser.add_argument("--airports", type=Path, default=Path("public/data/airports-runways.json"))
@@ -495,12 +604,20 @@ def main() -> int:
         else:
             print("[us-dot] Unable to fetch BTS monthly zip; keeping any cached files", file=sys.stderr)
 
+    by_origin_written = export_by_origin_files(
+        args.out_dir / "adsblol",
+        args.out_dir / "dot",
+        args.out_dir / "by-origin",
+    )
+    print(f"[by-origin] Exported {by_origin_written} origin airport flight indexes", flush=True)
+
     # Emit compact health status manifest for debugging / transparency
     args.out_dir.mkdir(parents=True, exist_ok=True)
     status_payload = {
         "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
         "adsblolDays": sorted(state["days"].keys()),
         "adsblolAirlines": airlines_written,
+        "byOriginAirports": by_origin_written,
         "usDotMonth": dot_month,
     }
     (args.out_dir / "status.json").write_text(

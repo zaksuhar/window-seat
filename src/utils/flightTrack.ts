@@ -328,7 +328,8 @@ export interface PassSideResult {
 export function classifySideOverPass(
   coords: Array<[number, number]>,
   targetLat: number,
-  targetLon: number
+  targetLon: number,
+  altitudeFt?: number
 ): PassSideResult {
   if (coords.length < 2) {
     return { side: 'BOTH', progressPct: 50, distMiles: 0, distNm: 0, inCone: true };
@@ -387,7 +388,13 @@ export function classifySideOverPass(
   }
 
   const distMiles = refinedDistNm * 1.15078;
-  const passRadiusNm = Math.max(refinedDistNm * 1.85, refinedDistNm + 28);
+  const isTerminalPass =
+    refinedPct <= 14 ||
+    refinedPct >= 86 ||
+    (altitudeFt !== undefined && Number.isFinite(altitudeFt) && altitudeFt < 14000);
+  const passRadiusNm = isTerminalPass
+    ? Math.max(refinedDistNm * 1.45, refinedDistNm + 4.5)
+    : Math.max(refinedDistNm * 1.85, refinedDistNm + 28);
   let leftScore = 0;
   let rightScore = 0;
   let maxSinRel = 0;
@@ -405,7 +412,9 @@ export function classifySideOverPass(
     const absSin = Math.abs(sinRel);
     if (absSin > maxSinRel) maxSinRel = absSin;
 
-    const proxWeight = 1 / (dNm + 6);
+    // Inverse-square proximity weighting during terminal climb/approach so the closest abeam pass
+    // dominates over post-SID / pre-STAR 120° banking turns miles away!
+    const proxWeight = isTerminalPass ? 1 / (dNm * dNm + 3) : 1 / (dNm + 6);
     const lateralWeight = absSin * proxWeight;
     if (sinRel > 0) rightScore += lateralWeight;
     else if (sinRel < 0) leftScore += lateralWeight;
@@ -415,16 +424,35 @@ export function classifySideOverPass(
   const abeamRel = Math.abs(
     shortestAngleDiff(computeBearingDeg(abeamPos, abeamNext), computeBearingDeg(abeamPos, targetPt))
   );
+  // Reject landmarks past the landing runway threshold (> 4.5 nm beyond touchdown, preserving scenic arrival basins like ZQN/Lake Wakatipu)
+  // or behind the departure threshold (> 4.5 nm behind takeoff, pruning behind-origin 0% ghosts like Kealakekua Bay on KOA->HNL)
+  const isBeyondTrackEnds =
+    (refinedPct >= 99.5 && abeamRel < 55 && refinedDistNm > 4.5) ||
+    (refinedPct <= 0.5 && abeamRel > 115 && refinedDistNm > 4.5);
   const inCone =
-    (abeamRel >= 14 && abeamRel <= 166) ||
-    refinedDistNm <= 3.5 ||
-    maxSinRel >= Math.sin(14 * DEG);
+    !isBeyondTrackEnds &&
+    ((abeamRel >= 14 && abeamRel <= 166) ||
+      refinedDistNm <= 3.5 ||
+      maxSinRel >= Math.sin(14 * DEG));
 
   const totalSideScore = leftScore + rightScore;
   const dominance = totalSideScore > 0 ? Math.abs(rightScore - leftScore) / totalSideScore : 0;
 
+  // 3D depression-angle threshold for 'BOTH': at 3,000 ft climb/approach, 1.5-3.0 mi lateral is 11°-21°
+  // strictly out ONE window side; only sights steeply beneath the belly (>= ~64° depression) belong to BOTH.
+  const bothMilesCap =
+    altitudeFt !== undefined && Number.isFinite(altitudeFt)
+      ? Math.max(0.45, Math.min(3.0, (altitudeFt / 5280) * 0.48))
+      : isTerminalPass
+      ? 0.75
+      : 2.8;
+
   let side: 'LEFT' | 'RIGHT' | 'BOTH';
-  if (distMiles <= 3.0 || (distMiles <= 6.0 && dominance < 0.15) || totalSideScore < 1e-6) {
+  if (
+    distMiles <= bothMilesCap ||
+    (distMiles <= bothMilesCap * 2.0 && dominance < 0.14) ||
+    totalSideScore < 1e-6
+  ) {
     side = 'BOTH';
   } else {
     side = rightScore > leftScore ? 'RIGHT' : 'LEFT';

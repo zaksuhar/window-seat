@@ -64,6 +64,7 @@ export interface ScenicPOI {
   photographyTip: string;
   altitudeNote?: string;
   thumbnailUrl?: string;
+  wikiTitle?: string;
   litAtNight?: boolean;
   sourceTag: 'FlightAware Corridor' | 'Flight Deck Scenic' | 'Flighty Terrain' | 'Corridor Analysis';
 }
@@ -144,6 +145,7 @@ export interface FlightRecord {
   status: 'Scheduled' | 'Boarding' | 'In Flight' | 'Landed';
   delayIndex?: string;
   airwaySummary?: string;
+  howWeKnow?: string;
   trustedSources?: TrustedSource[];
   seat: SeatAssignment | null;
   waypoints: FlightWaypoint[];

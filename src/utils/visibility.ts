@@ -518,7 +518,7 @@ export async function fetchRouteWeather(
   const forecastDays = daysOut <= 6 ? Math.max(2, Math.min(7, Math.ceil(daysOut) + 2)) : 1;
 
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 5000);
 
   try {
     const hourlyParam =
@@ -550,7 +550,7 @@ export async function fetchRouteWeather(
   } catch {
     return buildOfflineFallbackWeather(flight);
   } finally {
-    window.clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
@@ -695,9 +695,10 @@ function evaluatePoiVisibilityCore(
   const aurora = isCelestialNightPoi(poi);
   const waterfall = isWaterfallPoi(poi);
 
-  const heavyClouds = segWeather.cloudCoverPct >= 82 || segWeather.visibilityMeters < 4500;
-  const partlyCloudy = segWeather.cloudCoverPct >= 45 && segWeather.cloudCoverPct < 75;
-  const wetWeather = segWeather.recentRainMm >= 1.5;
+  // Cloud cover intentionally disabled so speculative forecasts never dim real landmarks or add "Low conf." clutter
+  const heavyClouds = false;
+  const partlyCloudy = false;
+  const wetWeather = false;
 
   if (condition === 'night') {
     if (aurora) {

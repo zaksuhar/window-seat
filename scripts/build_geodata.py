@@ -168,9 +168,9 @@ def build_geonames_cities() -> tuple[dict, int]:
                     pop = int(parts[14] or 0)
                 except ValueError:
                     continue
-                is_capital = fcode in ("PPLC", "PPLA")
-                # Keep all metros >= 55,000 + national/state capitals >= 15,000
-                if pop < 55000 and not (is_capital and pop >= 15000):
+                is_capital = fcode in ("PPLC", "PPLA", "PPLA2")
+                # Keep all cities/suburbs >= 19,500 + national/state/regional seats >= 15,000
+                if pop < 19500 and not (is_capital and pop >= 15000):
                     continue
                 try:
                     elev_m = int(parts[15] or parts[16] or 0)
@@ -181,12 +181,17 @@ def build_geonames_cities() -> tuple[dict, int]:
                 cells[cell_key(lat, lon)].append([name, lat, lon, pop, elev_m, tz, 1 if is_capital else 0])
                 total += 1
 
-    # Keep top 12 largest cities per 5x5 cell so lookup stays tiny & < 5ms
+    # Keep top 16 largest metros PLUS up to 24 geographically spaced regional/approach cities (>= ~9 mi apart) per 5x5 cell
     pruned: dict[str, list] = {}
     kept = 0
     for k, arr in cells.items():
         arr.sort(key=lambda c: c[3], reverse=True)
-        top = arr[:12]
+        top = list(arr[:16])
+        for cand in arr[16:]:
+            if len(top) >= 40:
+                break
+            if all(math.hypot(cand[1] - ex[1], cand[2] - ex[2]) >= 0.13 for ex in top):
+                top.append(cand)
         pruned[k] = top
         kept += len(top)
 
@@ -535,16 +540,101 @@ CURATED_GLOBAL_LANDMARKS = [
     ("Mississippi River Delta", "Waterway", 29.1500, -89.2500, 9.1, "Mississippi_River_Delta"),
     ("Chesapeake Bay Bridge-Tunnel", "Monument", 37.0439, -76.0772, 8.9, "Chesapeake_Bay_Bridge%E2%80%93Tunnel"),
     ("Acadia National Park & Cadillac Mtn", "Coastline", 44.3386, -68.2733, 9.2, "Acadia_National_Park"),
+    # Major Climb-Out & Approach Bridges, Lighthouses, Skylines & Harbors (NYC / Midwest / West Coast / Global)
+    ("Bronx–Whitstone Bridge", "Monument", 40.8007, -73.8294, 9.1, "Bronx%E2%80%93Whitstone_Bridge"),
+    ("Throgs Neck Bridge", "Monument", 40.8001, -73.7933, 9.1, "Throgs_Neck_Bridge"),
+    ("RFK (Triborough) Bridge", "Monument", 40.7797, -73.9265, 9.0, "Robert_F._Kennedy_Bridge"),
+    ("Hell Gate Bridge", "Monument", 40.7820, -73.9219, 8.8, "Hell_Gate_Bridge"),
+    ("George Washington Bridge", "Monument", 40.8517, -73.9527, 9.4, "George_Washington_Bridge"),
+    ("Verrazzano-Narrows Bridge", "Monument", 40.6066, -74.0447, 9.4, "Verrazzano-Narrows_Bridge"),
+    ("Brooklyn Bridge", "Monument", 40.7061, -73.9969, 9.6, "Brooklyn_Bridge"),
+    ("Manhattan Bridge", "Monument", 40.7075, -73.9908, 9.2, "Manhattan_Bridge"),
+    ("Queensboro Bridge", "Monument", 40.7570, -73.9546, 9.0, "Queensboro_Bridge"),
+    ("Gov. Mario M. Cuomo (Tappan Zee) Bridge", "Monument", 41.0706, -73.8925, 9.0, "Governor_Mario_M._Cuomo_Bridge"),
+    ("Midtown Manhattan Skyline", "Skyline", 40.7549, -73.9840, 9.9, "Midtown_Manhattan"),
+    ("Lower Manhattan & Financial District", "Skyline", 40.7075, -74.0113, 9.8, "Lower_Manhattan"),
+    ("Central Park", "Skyline", 40.7829, -73.9654, 9.7, "Central_Park"),
+    ("Jamaica Bay & Rockaway Peninsula", "Coastline", 40.6050, -73.8200, 8.9, "Jamaica_Bay"),
+    ("Coney Island Peninsula", "Coastline", 40.5749, -73.9859, 8.9, "Coney_Island"),
+    ("Montauk Point Lighthouse", "Monument", 41.0709, -71.8570, 8.9, "Montauk_Point_Light"),
+    ("Hoan Bridge & Milwaukee Harbor", "Monument", 43.0256, -87.8989, 8.9, "Hoan_Bridge"),
+    ("Milwaukee Lakefront & Art Museum", "Skyline", 43.0400, -87.8972, 9.0, "Milwaukee_Art_Museum"),
+    ("Wind Point Lighthouse (Racine)", "Monument", 42.7811, -87.7584, 8.6, "Wind_Point_Light"),
+    ("Navy Pier & Chicago Skyline", "Skyline", 41.8917, -87.6051, 9.7, "Navy_Pier"),
+    ("Downtown Chicago & Willis Tower", "Skyline", 41.8789, -87.6359, 9.8, "Willis_Tower"),
+    ("Ambassador Bridge (Detroit–Windsor)", "Monument", 42.3119, -83.0743, 9.0, "Ambassador_Bridge"),
+    ("Belle Isle (Detroit River)", "Island", 42.3436, -82.9765, 8.7, "Belle_Isle_Park"),
+    ("Sleeping Bear Dunes", "Coastline", 44.8833, -86.0578, 9.1, "Sleeping_Bear_Dunes_National_Lakeshore"),
+    ("Pictured Rocks Cliffs", "Coastline", 46.5639, -86.4256, 9.1, "Pictured_Rocks_National_Lakeshore"),
+    # Hawaiian Archipelago Complete Craters, Bays, Sea Cliffs & Reefs
+    ("Diamond Head (Lēʻahi) Crater", "Volcano", 21.2619, -157.8056, 9.6, "Diamond_Head,_Hawaii"),
+    ("Waikīkī Beach & Skyline", "Skyline", 21.2766, -157.8278, 9.5, "Waikiki"),
+    ("Pearl Harbor & Ford Island", "Coastline", 21.3649, -157.9507, 9.6, "Pearl_Harbor"),
+    ("Hanauma Bay Crater", "Coastline", 21.2690, -157.6938, 9.3, "Hanauma_Bay"),
+    ("Koko Head Crater", "Volcano", 21.2775, -157.6961, 9.1, "Koko_Head"),
+    ("Makapuʻu Point & Lighthouse", "Coastline", 21.3098, -157.6498, 9.1, "Makapuu_Point_Light"),
+    ("Kāneʻohe Bay Sandbar & Reefs", "Coastline", 21.4647, -157.8066, 9.2, "Kaneohe_Bay"),
+    ("Koʻolau Range Pali Cliffs", "Mountain", 21.3850, -157.8050, 9.2, "Koolau_Range"),
+    ("Haleakalā Crater", "Volcano", 20.7097, -156.2533, 9.6, "Haleakal%C4%81"),
+    ("Molokini Crater", "Volcano", 20.6309, -156.4953, 9.2, "Molokini"),
+    ("Hāna Coast & Keʻanae Peninsula", "Coastline", 20.8617, -156.1464, 9.2, "Keanae,_Hawaii"),
+    ("Kalaupapa Peninsula & Sea Cliffs", "Coastline", 21.1969, -156.9792, 9.4, "Kalaupapa,_Hawaii"),
+    ("Waimea Canyon (Kauaʻi)", "Canyon", 22.0560, -159.6647, 9.5, "Waimea_Canyon_State_Park"),
+    ("Mount Waiʻaleʻale", "Mountain", 22.0711, -159.4975, 9.3, "Mount_Waialeale"),
+    ("Hanalei Bay", "Coastline", 22.2089, -159.5081, 9.2, "Hanalei_Bay"),
+    ("Kīlauea Point Lighthouse", "Monument", 22.2314, -159.4019, 8.9, "Kilauea_Light"),
+    ("Waipiʻo Valley Sea Cliffs", "Coastline", 20.1200, -155.5861, 9.3, "Waipio_Valley"),
+    ("Hilo Bay & Hamakua Coast", "Coastline", 19.7294, -155.0683, 9.1, "Hilo_Bay"),
+    ("Hualālai Volcano", "Volcano", 19.6889, -155.8644, 9.1, "Hual%C4%81lai"),
+    ("Kealakekua Bay", "Coastline", 19.4819, -155.9325, 9.1, "Kealakekua_Bay"),
+    # US & Global Bridges, Bays & Terminal Icons
+    ("San Francisco–Oakland Bay Bridge", "Monument", 37.7983, -122.3778, 9.5, "San_Francisco%E2%80%93Oakland_Bay_Bridge"),
+    ("Alcatraz Island", "Island", 37.8270, -122.4230, 9.5, "Alcatraz_Island"),
+    ("San Mateo–Hayward Bridge", "Monument", 37.5853, -122.2519, 8.9, "San_Mateo%E2%80%93Hayward_Bridge"),
+    ("Coronado Bridge & San Diego Bay", "Monument", 32.6859, -117.1536, 9.3, "San_Diego%E2%80%93Coronado_Bridge"),
+    ("Point Loma Lighthouse", "Monument", 32.6722, -117.2411, 8.9, "Old_Point_Loma_Lighthouse"),
+    ("Santa Monica Bay & Malibu Coast", "Coastline", 34.0086, -118.4988, 9.3, "Santa_Monica_Bay"),
+    ("Griffith Observatory & Hollywood Sign", "Monument", 34.1184, -118.3004, 9.3, "Griffith_Observatory"),
+    ("Santa Catalina Island", "Island", 33.3428, -118.3282, 9.2, "Santa_Catalina_Island_(California)"),
+    ("Space Needle & Seattle Skyline", "Skyline", 47.6205, -122.3493, 9.5, "Space_Needle"),
+    ("Deception Pass Bridge", "Monument", 48.4057, -122.6439, 8.9, "Deception_Pass_Bridge"),
+    ("Astoria–Megler Bridge", "Monument", 46.2186, -123.8639, 8.9, "Astoria%E2%80%93Megler_Bridge"),
+    ("Columbia River Gorge", "Canyon", 45.7047, -121.7923, 9.4, "Columbia_River_Gorge"),
+    ("Sunshine Skyway Bridge (Tampa Bay)", "Monument", 27.6203, -82.6553, 9.2, "Sunshine_Skyway_Bridge"),
+    ("Seven Mile Bridge (Florida Keys)", "Monument", 24.6983, -81.1678, 9.2, "Seven_Mile_Bridge"),
+    ("Rickenbacker Causeway & Biscayne Bay", "Monument", 25.7456, -80.1714, 9.1, "Rickenbacker_Causeway"),
+    ("Miami Beach & Downtown Skyline", "Skyline", 25.7826, -80.1341, 9.5, "Miami_Beach,_Florida"),
+    ("Arthur Ravenel Jr. Bridge (Charleston)", "Monument", 32.8031, -79.9153, 9.0, "Arthur_Ravenel_Jr._Bridge"),
+    ("Lake Pontchartrain Causeway", "Monument", 30.2000, -90.1225, 9.2, "Lake_Pontchartrain_Causeway"),
+    ("National Mall & Washington Monument", "Monument", 38.8895, -77.0353, 9.7, "Washington_Monument"),
+    ("Boston Harbor Islands & Skyline", "Skyline", 42.3529, -71.0468, 9.4, "Boston_Harbor"),
+    ("Claiborne Pell Newport Bridge", "Monument", 41.5050, -71.3481, 8.9, "Claiborne_Pell_Newport_Bridge"),
+    ("Sydney Harbour Bridge", "Monument", -33.8523, 151.2108, 9.7, "Sydney_Harbour_Bridge"),
+    ("Forth Bridge (Edinburgh)", "Monument", 56.0006, -3.3886, 9.2, "Forth_Bridge"),
+    ("Vasco da Gama Bridge (Lisbon)", "Monument", 38.7636, -9.0394, 9.1, "Vasco_da_Gama_Bridge"),
+    ("25 de Abril Bridge & Tagus Estuary", "Monument", 38.6897, -9.1772, 9.2, "25_de_Abril_Bridge"),
+    ("Tsing Ma Bridge (Hong Kong)", "Monument", 22.3514, 114.0736, 9.2, "Tsing_Ma_Bridge"),
+    ("Rainbow Bridge & Tokyo Bay", "Monument", 35.6366, 139.7633, 9.3, "Rainbow_Bridge_(Tokyo)"),
+    ("Tokyo Skytree & Sumida River", "Skyline", 35.7101, 139.8107, 9.5, "Tokyo_Skytree"),
+    ("Incheon Bridge", "Monument", 37.4125, 126.5661, 9.0, "Incheon_Bridge"),
+    ("Penang Bridge", "Monument", 5.3536, 100.3497, 9.0, "Penang_Bridge"),
+    ("Rio–Niterói Bridge", "Monument", -22.8711, -43.1536, 9.1, "Rio%E2%80%93Niter%C3%B3i_Bridge"),
+    ("Lions Gate Bridge & Stanley Park", "Monument", 49.3150, -123.1386, 9.3, "Lions_Gate_Bridge"),
+    ("CN Tower & Toronto Harbourfront", "Skyline", 43.6426, -79.3871, 9.6, "CN_Tower"),
 ]
 
 
 def query_wikidata_landmarks() -> list[tuple[str, str, float, float, float, str]]:
-    """Queries Wikidata SPARQL (CC0) with fast indexed queries for UNESCO sites, national parks & volcanoes."""
+    """Queries Wikidata SPARQL (CC0) with fast indexed queries for UNESCO sites, bridges, lighthouses, national/state parks, peaks & volcanoes."""
     subqueries = [
-        ("Monument", "?item wdt:P1435 wd:Q9259 .", 35, 220),
-        ("Mountain", "?item wdt:P31 wd:Q46169 .", 28, 200),
-        ("Volcano", "?item wdt:P31 wd:Q8072 .", 25, 180),
-        ("Monument", "?item wdt:P31 wd:Q483110 .", 40, 120),
+        ("Monument", "?item wdt:P1435 wd:Q9259 .", 22, 450),
+        ("Monument", "VALUES ?type { wd:Q12570 wd:Q158438 wd:Q158555 } ?item wdt:P31 ?type .", 12, 450),
+        ("Monument", "?item wdt:P31 wd:Q39715 .", 12, 240),
+        ("Mountain", "VALUES ?type { wd:Q46169 wd:Q15706556 } ?item wdt:P31 ?type .", 12, 450),
+        ("Mountain", "?item wdt:P31 wd:Q8502 .", 30, 400),
+        ("Volcano", "VALUES ?type { wd:Q8072 wd:Q3240715 } ?item wdt:P31 ?type .", 15, 380),
+        ("Canyon", "VALUES ?type { wd:Q150784 wd:Q34038 wd:Q12323 wd:Q45776 } ?item wdt:P31 ?type .", 15, 400),
+        ("Monument", "VALUES ?type { wd:Q483110 wd:Q11303 } ?item wdt:P31 ?type .", 26, 350),
     ]
     rows = []
     for default_cat, triple, min_sl, lim in subqueries:
@@ -633,11 +723,52 @@ def build_global_landmarks() -> tuple[dict, int]:
         norm = item[0].lower()
         if norm in seen:
             continue
-        # Deduplicate within ~0.08 deg (~5 mi) of curated entries
-        if any(abs(item[2] - ex[2]) < 0.08 and abs(item[3] - ex[3]) < 0.08 for ex in merged):
+        # Deduplicate only within ~0.012 deg (~0.8 mi) so sister bridges, adjacent bays & craters coexist cleanly!
+        if any(abs(item[2] - ex[2]) < 0.012 and abs(item[3] - ex[3]) < 0.012 for ex in merged):
             continue
         seen.add(norm)
         merged.append(item)
+
+    # Also fold in high-prominence named Natural Earth physical features if natural-geography-grid.json exists
+    nat_path = OUT_DIR / "natural-geography-grid.json"
+    if nat_path.exists():
+        try:
+            nat_data = json.loads(nat_path.read_text(encoding="utf-8"))
+            kind_to_cat = {
+                "peak": "Mountain",
+                "range": "Mountain",
+                "volcano": "Volcano",
+                "glacier": "Glacier",
+                "fjord": "Glacier",
+                "canyon": "Canyon",
+                "desert": "Canyon",
+                "waterfall": "Waterway",
+                "river": "Waterway",
+                "lake": "Waterway",
+                "bay": "Coastline",
+                "reef": "Coastline",
+                "cape": "Coastline",
+                "coast": "Coastline",
+                "island": "Island",
+            }
+            for cell_rows in nat_data.get("cells", {}).values():
+                for row in cell_rows:
+                    if len(row) < 5:
+                        continue
+                    kind, label, lat, lon, weight = row[0], str(row[1]).strip(), float(row[2]), float(row[3]), float(row[4])
+                    if weight < 0.78 or not label:
+                        continue
+                    norm = label.lower()
+                    if norm in seen:
+                        continue
+                    if any(abs(lat - ex[2]) < 0.02 and abs(lon - ex[3]) < 0.02 for ex in merged):
+                        continue
+                    cat = kind_to_cat.get(str(kind).lower(), "Mountain")
+                    fame = round(min(9.5, max(7.6, 7.2 + weight * 2.1)), 2)
+                    seen.add(norm)
+                    merged.append((label, cat, lat, lon, fame, label.replace(" ", "_")))
+        except Exception as exc:
+            print(f"  ! Optional natural-geography-grid merge skipped: {exc}")
 
     cells: dict[str, list] = defaultdict(list)
     for label, cat, lat, lon, fame, wiki_title in merged:
@@ -657,6 +788,28 @@ def build_global_landmarks() -> tuple[dict, int]:
 
 def main() -> None:
     import sys
+    if "--only-landmarks-cities" in sys.argv:
+        print("Rebuilding global-landmarks.json and cities-grid.json...")
+        m_cit, c_cit = build_geonames_cities()
+        m_lmk, c_lmk = build_global_landmarks()
+        manifest_path = OUT_DIR / "manifest.json"
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for ds in manifest.get("datasets", []):
+                if ds.get("id") == "geonames":
+                    ds["records"] = c_cit
+                    ds["rawBytes"] = m_cit["rawBytes"]
+                    ds["gzipBytes"] = m_cit["gzipBytes"]
+                elif ds.get("id") == "wikidata-landmarks":
+                    ds["records"] = c_lmk
+                    ds["rawBytes"] = m_lmk["rawBytes"]
+                    ds["gzipBytes"] = m_lmk["gzipBytes"]
+            manifest["generatedAt"] = datetime.now(timezone.utc).isoformat()
+            manifest["totalRawBytes"] = sum(d.get("rawBytes", 0) for d in manifest.get("datasets", []))
+            manifest["totalGzipBytes"] = sum(d.get("gzipBytes", 0) for d in manifest.get("datasets", []))
+            write_json_and_measure("manifest.json", manifest)
+        print(f"DONE! cities={c_cit}, global-landmarks={c_lmk}")
+        return
     if "--only-natural" in sys.argv:
         print("Rebuilding natural-geography-grid.json with real named places (zero generic Coastline stubs)...")
         m_nat, c_nat = build_natural_earth()

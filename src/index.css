@@ -461,6 +461,44 @@
     ws-float-gentle 6.5s ease-in-out 1.85s infinite;
 }
 
+/* Crisp GPU-composited aviation wingtip strobe double-flicker & alternating dorsal red beacon */
+@keyframes ws-wing-strobe {
+  0%, 4.2% {
+    opacity: 1;
+  }
+  4.8%, 23% {
+    opacity: 0;
+  }
+  23.6%, 27.4% {
+    opacity: 0.96;
+  }
+  28%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ws-beacon-pulse {
+  0%, 56% {
+    opacity: 0;
+  }
+  57%, 64% {
+    opacity: 0.95;
+  }
+  65%, 100% {
+    opacity: 0;
+  }
+}
+
+.ws-wing-strobe {
+  will-change: opacity;
+  animation: ws-wing-strobe 1.36s linear var(--strobe-delay, 0s) infinite;
+}
+
+.ws-beacon-pulse {
+  will-change: opacity;
+  animation: ws-beacon-pulse 1.36s linear var(--strobe-delay, 0s) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ios-spring-dock,
   .ios-spring-ctrl {
@@ -477,6 +515,8 @@
   .ws-peak-pop,
   .ws-peak-ring,
   .ws-sun-burst,
+  .ws-wing-strobe,
+  .ws-beacon-pulse,
   .animate-ping,
   .animate-pulse {
     animation: none !important;

@@ -18,6 +18,7 @@ import {
   computeBearingDeg,
 } from './flightTrack';
 import { resolveAirportTimezone } from './flightTime';
+import { computeSunElevationDeg, getCrossingTimestampMs } from './visibility';
 
 export interface RunwayInfo {
   le: string;
@@ -102,8 +103,26 @@ export interface CorridorGeodataResult {
   rightCityDayScore: number;
   leftCityNightScore: number;
   rightCityNightScore: number;
-  topNaturalHighlights: Array<{ label: string; side: WindowSide; progressPct: number; kind: string }>;
-  topCities: Array<{ name: string; pop: number; side: WindowSide; progressPct: number; tz: string }>;
+  topNaturalHighlights: Array<{
+    label: string;
+    side: WindowSide;
+    progressPct: number;
+    kind: string;
+    lat: number;
+    lon: number;
+    distNm: number;
+  }>;
+  topCities: Array<{
+    name: string;
+    pop: number;
+    side: WindowSide;
+    progressPct: number;
+    tz: string;
+    lat: number;
+    lon: number;
+    distNm: number;
+    altitudeFt: number;
+  }>;
   originTimezone?: string;
   destTimezone?: string;
   lookupMs: number;
@@ -190,7 +209,7 @@ let manifestPromise: Promise<GeodataManifest | null> | null = null;
 
 async function fetchJsonWithTimeout<T>(relPath: string, timeoutMs = 5500): Promise<T | null> {
   const ctrl = new AbortController();
-  const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(baseUrl(relPath), { signal: ctrl.signal });
     if (!res.ok) return null;
@@ -198,7 +217,7 @@ async function fetchJsonWithTimeout<T>(relPath: string, timeoutMs = 5500): Promi
   } catch {
     return null;
   } finally {
-    window.clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
@@ -425,23 +444,37 @@ function collectCorridorCellKeys(coords: Array<[number, number]>): string[] {
 function projectIntoViewingCone(
   coords: Array<[number, number]>,
   lat: number,
-  lon: number
+  lon: number,
+  flight?: FlightRecord
 ): { side: WindowSide; progressPct: number; distNm: number; inCone: boolean } {
-  const res = classifySideOverPass(coords, lat, lon);
+  const initial = classifySideOverPass(coords, lat, lon);
+  if (!flight) {
+    return {
+      side: initial.side,
+      progressPct: initial.progressPct,
+      distNm: initial.distNm,
+      inCone: initial.inCone,
+    };
+  }
+  const altFt = estimateFlightAltitude(flight, initial.progressPct).altitudeFt;
+  const refined = classifySideOverPass(coords, lat, lon, altFt);
   return {
-    side: res.side,
-    progressPct: res.progressPct,
-    distNm: res.distNm,
-    inCone: res.inCone,
+    side: refined.side,
+    progressPct: refined.progressPct,
+    distNm: refined.distNm,
+    inCone: refined.inCone,
   };
 }
 
 /**
  * Runs ultra-fast (< 15 ms) spatial-grid lookup across all 3 static datasets for any flight route.
  */
-export async function queryCorridorGeodata(flight: FlightRecord): Promise<CorridorGeodataResult> {
+export async function queryCorridorGeodata(
+  flight: FlightRecord,
+  overrideCoords?: Array<[number, number]>
+): Promise<CorridorGeodataResult> {
   const t0 = performance.now();
-  const coords = buildFlightTrackCoords(flight);
+  const coords = overrideCoords && overrideCoords.length >= 2 ? overrideCoords : buildFlightTrackCoords(flight);
   const empty: CorridorGeodataResult = {
     landmarks: [],
     leftCoastScore: 0,
@@ -472,21 +505,39 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
     if (!bucket) continue;
     for (const lm of bucket) {
       if (seenLabels.has(lm.label)) continue;
-      const cone = projectIntoViewingCone(coords, lm.lat, lm.lon);
+      const cone = projectIntoViewingCone(coords, lm.lat, lm.lon, flight);
       if (!cone.inCone) continue;
       const altFt = estimateFlightAltitude(flight, cone.progressPct).altitudeFt;
-      const capNm = computeVisualRecognitionCapNm(lm.category, altFt, lm.fame);
+      let capNm = computeVisualRecognitionCapNm(lm.category, altFt, lm.fame);
+      // Cap short low-altitude coastal hops (e.g. BOO->SVJ 68 mi @ 9,000 ft) so distant 45-mi inland parks don't crowd the timeline
+      if (flight.distanceMiles < 150 && (flight.cruiseAltitudeFt || 35000) <= 16000) {
+        capNm = Math.min(capNm, 17);
+      }
       if (capNm <= 0 || cone.distNm > capNm) continue;
-      seenLabels.add(lm.label);
 
-      const etaMinutes = Math.max(2, Math.round((flight.durationMinutes * cone.progressPct) / 100));
-      // Skip small urban stadiums/monuments when the aircraft is too high or too far to resolve them clearly
-      const isSmallFootprint =
+      const isBridge = /\b(bridge|causeway|viaduct)\b/i.test(lm.label);
+      const isStadium = /\b(stadium|field|arena|dome|ballpark|coliseum|circuit|speedway)\b/i.test(lm.label);
+      const isLitAtNight =
+        lm.category === 'Skyline' ||
         lm.category === 'Monument' ||
-        /\b(stadium|field|arena|park|dome|coliseum|ballpark|circuit)\b/i.test(lm.label);
-      if (isSmallFootprint && (altFt > 16500 || cone.distNm > 11)) {
+        isBridge ||
+        isStadium ||
+        /\b(harbor|harbour|niagara falls|strip)\b/i.test(lm.label);
+
+      const crossingTs = getCrossingTimestampMs(flight, cone.progressPct);
+      const sunElev = computeSunElevationDeg(lm.lat, lm.lon, crossingTs);
+      const isNightHere = sunElev < -4.5;
+      // Filter dark unlit terrain out of night flights so timelines stay 100% honest to what's actually visible
+      if (isNightHere && !isLitAtNight) continue;
+
+      // Skip small urban stadiums/monuments/bridges when the aircraft is too high or too far to resolve them clearly
+      const isSmallFootprint = lm.category === 'Monument' || isStadium || isBridge;
+      if (isSmallFootprint && (altFt > 16500 || cone.distNm > 12)) {
         continue;
       }
+
+      seenLabels.add(lm.label);
+      const etaMinutes = Math.max(2, Math.round((flight.durationMinutes * cone.progressPct) / 100));
 
       const phasePhrase =
         cone.progressPct <= 16
@@ -496,9 +547,19 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
           : `Cruising past at ${Math.round(altFt / 1000) * 1000 >= 10000 ? `${Math.round(altFt / 1000)},000 ft` : `${Math.round(altFt / 100) * 100} ft`}`;
       const sidePhrase =
         cone.side === 'BOTH' ? 'directly beneath the flight path' : `off the ${cone.side.toLowerCase()} wing`;
-      const isStadium = /\b(stadium|field|arena|dome|ballpark|coliseum)\b/i.test(lm.label);
-      const naturalSummary = isStadium
-        ? `${phasePhrase} reveals the distinctive geometric bowl and glowing footprint of ${lm.label} ${sidePhrase}.`
+
+      const naturalSummary = isNightHere
+        ? isBridge
+          ? `${phasePhrase} reveals the illuminated suspension towers and roadway light ribbon of ${lm.label} spanning dark water ${sidePhrase}.`
+          : isStadium
+          ? `${phasePhrase} frames the glowing stadium bowl and surrounding light grid of ${lm.label} ${sidePhrase}.`
+          : lm.category === 'Skyline'
+          ? `${phasePhrase} brings the illuminated high-rise skyline and street arteries of ${lm.label} into crisp view ${sidePhrase}.`
+          : `${phasePhrase} highlights the illuminated outline of ${lm.label} ${sidePhrase} against the night landscape.`
+        : isBridge
+        ? `${phasePhrase} frames the towers and water span of ${lm.label} ${sidePhrase}.`
+        : isStadium
+        ? `${phasePhrase} reveals the distinctive geometric bowl of ${lm.label} ${sidePhrase}.`
         : lm.category === 'Volcano'
         ? `${phasePhrase} opens sweeping views of ${lm.label}’s volcanic cone and shadowed crater rim ${sidePhrase}.`
         : lm.category === 'Glacier'
@@ -510,7 +571,7 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
         : lm.category === 'Coastline' || lm.category === 'Island'
         ? `${phasePhrase} traces the sharp shoreline, coastal waters, and headlands of ${lm.label} ${sidePhrase}.`
         : lm.category === 'Waterway'
-        ? `${phasePhrase} highlights the winding shoreline and sunlit water contrast of ${lm.label} ${sidePhrase}.`
+        ? `${phasePhrase} highlights the winding shoreline and water contrast of ${lm.label} ${sidePhrase}.`
         : lm.category === 'Skyline'
         ? `${phasePhrase} brings the urban grid and high-rise skyline of ${lm.label} cleanly into view ${sidePhrase}.`
         : `${phasePhrase} frames ${lm.label} clearly ${sidePhrase} with crisp aerial geometry.`;
@@ -525,10 +586,13 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
         progressPct: cone.progressPct,
         etaMinutes,
         visibilityWindowMin: cone.progressPct <= 15 || cone.progressPct >= 85 ? 4 : 6,
-        distanceNm: Math.max(2, Math.round(cone.distNm)),
-        litAtNight: lm.category === 'Skyline' || lm.category === 'Monument',
+        distanceNm: Math.max(1, Math.round(cone.distNm)),
+        wikiTitle: lm.wikiTitle,
+        litAtNight: isLitAtNight,
         summary: naturalSummary,
-        photographyTip: isStadium
+        photographyTip: isBridge
+          ? 'Look downward along the water channel during climb or approach — suspension towers and bridge lights pop against dark water.'
+          : isStadium
           ? 'Look slightly downward during climb or approach — stadium bowls pop cleanly against city street grids.'
           : lm.category === 'Mountain' || lm.category === 'Volcano' || lm.category === 'Glacier'
           ? 'Sit ahead of the wing for unobstructed horizon depth across the peaks.'
@@ -541,14 +605,27 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
   }
   landmarkHits.sort((a, b) => b.rank - a.rank);
 
-  // Deduplicate landmarks within 10 nm of higher-fame winners
+  // Altitude-adaptive landmark deduplication (~1.05 nm below 10,000 ft so sister bridges & adjacent bays coexist!)
+  // Cap departure (<=8%) and arrival (>=92%) clusters at 3 per window side so dense hubs (NYC, LA, London) never eat the whole route!
   const landmarks: ScenicPOI[] = [];
+  const depCountBySide: Record<WindowSide, number> = { LEFT: 0, RIGHT: 0, BOTH: 0 };
+  const arrCountBySide: Record<WindowSide, number> = { LEFT: 0, RIGHT: 0, BOTH: 0 };
   for (const hit of landmarkHits) {
-    if (landmarks.length >= 8) break;
+    if (landmarks.length >= 10) break;
+    const pPct = hit.poi.progressPct;
+    const s = hit.poi.side;
+    if (pPct <= 8 && depCountBySide[s] >= 3) continue;
+    if (pPct >= 92 && arrCountBySide[s] >= 3) continue;
+    const hitAltFt = estimateFlightAltitude(flight, pPct).altitudeFt;
+    const minSepNm = hitAltFt < 10000 ? 1.05 : hitAltFt < 22000 ? 4.2 : 9.5;
     const tooClose = landmarks.some(
-      (ex) => haversineNm(ex.lat, ex.lon, hit.poi.lat, hit.poi.lon) < 10
+      (ex) => haversineNm(ex.lat, ex.lon, hit.poi.lat, hit.poi.lon) < minSepNm
     );
-    if (!tooClose) landmarks.push(hit.poi);
+    if (!tooClose) {
+      landmarks.push(hit.poi);
+      if (pPct <= 8) depCountBySide[s] += 1;
+      if (pPct >= 92) arrCountBySide[s] += 1;
+    }
   }
   landmarks.sort((a, b) => a.progressPct - b.progressPct);
 
@@ -557,7 +634,7 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
   let rightCityDayScore = 0;
   let leftCityNightScore = 0;
   let rightCityNightScore = 0;
-  const topCities: CorridorGeodataResult['topCities'] = [];
+  const candidateCities: Array<CorridorGeodataResult['topCities'][number] & { prominence: number }> = [];
   let bestOriginTz: { tz: string; dist: number } | null = null;
   let bestDestTz: { tz: string; dist: number } | null = null;
 
@@ -574,10 +651,11 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
         bestDestTz = { tz: c.tz, dist: dDest };
       }
 
-      const cone = projectIntoViewingCone(coords, c.lat, c.lon);
+      const cone = projectIntoViewingCone(coords, c.lat, c.lon, flight);
       if (!cone.inCone || cone.distNm > 38) continue;
+      const altFt = estimateFlightAltitude(flight, cone.progressPct).altitudeFt;
       // Night light & skyline value scales cleanly with log10(population) * proximity
-      const popFactor = Math.max(0, Math.log10(Math.max(50000, c.pop)) - 4.4); // 50k -> 0.3, 1M -> 1.6, 10M -> 2.6
+      const popFactor = Math.max(0.08, Math.log10(Math.max(19500, c.pop)) - 4.22);
       const proxFactor = Math.max(0.2, 1 - cone.distNm / 42);
       const dayVal = popFactor * proxFactor * (c.isCapital ? 0.36 : 0.24);
       const nightVal = popFactor * proxFactor * 0.42;
@@ -595,18 +673,27 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
         rightCityNightScore += nightVal * 0.5;
       }
 
-      if (c.pop >= 250_000) {
-        topCities.push({
+      const isTerminalApproachTown = (cone.progressPct <= 16 || cone.progressPct >= 84) && cone.distNm <= 14 && c.pop >= 19_500;
+      if (c.pop >= 85_000 || isTerminalApproachTown) {
+        candidateCities.push({
           name: c.name,
           pop: c.pop,
           side: cone.side,
           progressPct: cone.progressPct,
           tz: c.tz,
+          lat: c.lat,
+          lon: c.lon,
+          distNm: Number(cone.distNm.toFixed(1)),
+          altitudeFt: altFt,
+          prominence: popFactor * proxFactor + (isTerminalApproachTown ? 0.45 : 0),
         });
       }
     }
   }
-  topCities.sort((a, b) => b.pop - a.pop);
+  candidateCities.sort((a, b) => b.prominence - a.prominence);
+  const topCities: CorridorGeodataResult['topCities'] = candidateCities
+    .slice(0, 14)
+    .map(({ prominence: _p, ...rest }) => rest);
 
   // 3. Natural Earth Physical Geography (Coastlines, Lakes, Rivers, Glaciers, Mountain Ranges)
   let leftCoastScore = 0;
@@ -618,7 +705,7 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
     const bucket = naturalGrid[key];
     if (!bucket) continue;
     for (const f of bucket) {
-      const cone = projectIntoViewingCone(coords, f.lat, f.lon);
+      const cone = projectIntoViewingCone(coords, f.lat, f.lon, flight);
       if (!cone.inCone || cone.distNm > 55) continue;
       const prox = Math.max(0.25, 1 - cone.distNm / 60);
       const contribution = f.weight * prox * (f.kind === 'glacier' || f.kind === 'mountain' ? 0.34 : 0.22);
@@ -637,6 +724,9 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
           side: cone.side,
           progressPct: cone.progressPct,
           kind: f.kind,
+          lat: f.lat,
+          lon: f.lon,
+          distNm: Number(cone.distNm.toFixed(1)),
         });
       }
     }
@@ -650,10 +740,101 @@ export async function queryCorridorGeodata(flight: FlightRecord): Promise<Corrid
     rightCityDayScore: Math.min(1.0, Number(rightCityDayScore.toFixed(2))),
     leftCityNightScore: Math.min(1.5, Number(leftCityNightScore.toFixed(2))),
     rightCityNightScore: Math.min(1.5, Number(rightCityNightScore.toFixed(2))),
-    topNaturalHighlights: topNaturalHighlights.slice(0, 6),
-    topCities: topCities.slice(0, 5),
+    topNaturalHighlights: topNaturalHighlights.slice(0, 8),
+    topCities,
     originTimezone: bestOriginTz?.tz,
     destTimezone: bestDestTz?.tz,
     lookupMs: Number((performance.now() - t0).toFixed(1)),
   };
+}
+
+export interface ViewportDiscoveryDot {
+  id: string;
+  title: string;
+  summary: string;
+  lat: number;
+  lon: number;
+  wikiUrl: string;
+  fame: number;
+}
+
+/**
+ * Instant, 100% offline-capable ambient grey discovery dots queried directly from our
+ * local 3,281-landmark spatial grid so users panning around any route (zoom >= 5.2)
+ * can tap a subtle dot for a clean title + 1-sentence overview with zero network lag.
+ */
+export async function queryViewportLandmarks(
+  bounds: { south: number; north: number; west: number; east: number },
+  excludeCoords: Array<{ lat: number; lon: number }>,
+  limit = 22
+): Promise<ViewportDiscoveryDot[]> {
+  const grid = await loadLandmarksGrid();
+  const minLatCell = Math.floor(Math.max(-90, bounds.south - 0.5) / 2);
+  const maxLatCell = Math.floor(Math.min(90, bounds.north + 0.5) / 2);
+  const minLonCell = Math.floor(Math.max(-180, bounds.west - 0.5) / 2);
+  const maxLonCell = Math.floor(Math.min(180, bounds.east + 0.5) / 2);
+
+  const candidates: ViewportDiscoveryDot[] = [];
+  const seen = new Set<string>();
+  const spanDeg = Math.max(0.2, Math.hypot(bounds.north - bounds.south, bounds.east - bounds.west));
+  const minSepDeg = Math.max(0.035, Math.min(0.85, spanDeg * 0.095));
+
+  for (let la = minLatCell; la <= maxLatCell; la++) {
+    for (let lo = minLonCell; lo <= maxLonCell; lo++) {
+      const bucket = grid[`${la}:${lo}`];
+      if (!bucket) continue;
+      for (const lm of bucket) {
+        if (
+          lm.lat < bounds.south ||
+          lm.lat > bounds.north ||
+          lm.lon < bounds.west ||
+          lm.lon > bounds.east
+        ) {
+          continue;
+        }
+        const norm = lm.label.toLowerCase();
+        if (seen.has(norm)) continue;
+        if (excludeCoords.some((ex) => Math.hypot(ex.lat - lm.lat, ex.lon - lm.lon) < 0.04)) {
+          continue;
+        }
+        seen.add(norm);
+        const catPhrase =
+          lm.category === 'Volcano'
+            ? 'volcanic peak and crater landmark'
+            : lm.category === 'Mountain'
+            ? 'scenic mountain and alpine landmark'
+            : lm.category === 'Glacier'
+            ? 'glacial icefield and valley feature'
+            : lm.category === 'Canyon'
+            ? 'dramatic canyon and desert landform'
+            : lm.category === 'Coastline'
+            ? 'scenic coastal headland and shoreline'
+            : lm.category === 'Island'
+            ? 'distinctive island landmark'
+            : lm.category === 'Waterway'
+            ? 'notable river, lake, or waterfall feature'
+            : lm.category === 'Skyline'
+            ? 'prominent urban skyline and district'
+            : 'notable architectural or natural landmark';
+        candidates.push({
+          id: `geo-dot-${lm.wikiTitle.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24)}`,
+          title: lm.label,
+          summary: `${lm.label} is a ${catPhrase} visible along nearby flight paths.`,
+          lat: lm.lat,
+          lon: lm.lon,
+          wikiUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(lm.wikiTitle)}`,
+          fame: lm.fame,
+        });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.fame - a.fame);
+  const picked: ViewportDiscoveryDot[] = [];
+  for (const c of candidates) {
+    if (picked.length >= limit) break;
+    if (picked.some((ex) => Math.hypot(ex.lat - c.lat, ex.lon - c.lon) < minSepDeg)) continue;
+    picked.push(c);
+  }
+  return picked;
 }

@@ -6,6 +6,7 @@ import { PoiCategoryIcon } from './PoiCategoryIcon';
 interface PoiThumbnailProps {
   src?: string;
   alt: string;
+  wikiTitle?: string;
   category?: ScenicPOI['category'];
   onExpand?: (resolvedUrl: string) => void;
 }
@@ -13,6 +14,7 @@ interface PoiThumbnailProps {
 export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
   src,
   alt,
+  wikiTitle,
   category = 'Coastline',
   onExpand,
 }) => {
@@ -24,10 +26,10 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
     setFailed(false);
 
     // If no curated/Wikimedia photo was attached (e.g. falling back to a raw Esri tile),
-    // automatically fetch a real high-res Wikipedia photograph for this landmark name.
+    // automatically fetch a real high-res Wikipedia photograph in 1 batched route request.
     if (!src || isSatelliteTileFallbackUrl(src)) {
       let cancelled = false;
-      resolveLivePoiPhoto(alt).then((wikiPhoto) => {
+      resolveLivePoiPhoto(alt, wikiTitle).then((wikiPhoto) => {
         if (!cancelled && wikiPhoto) {
           setResolvedSrc(wikiPhoto);
           setFailed(false);
@@ -37,7 +39,7 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
         cancelled = true;
       };
     }
-  }, [src, alt]);
+  }, [src, alt, wikiTitle]);
 
   // Reject black-and-white / monochrome archival photos and white-background line-art maps automatically
   const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -65,8 +67,9 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
       }
       const avgChroma = chromaSum / total;
       const whiteRatio = nearWhiteCount / total;
-      // Reject B&W / grayscale photos (avgChroma < 11) and white-background maps/diagrams (whiteRatio > 0.7)
-      if (avgChroma < 11 || whiteRatio > 0.7) {
+      // Reject pure grayscale archival photos (avgChroma < 4.5) & white-background line-art maps (whiteRatio > 0.72),
+      // while preserving dark-blue ocean, twilight & volcanic coastal photos!
+      if (avgChroma < 4.5 || whiteRatio > 0.72) {
         if (src) {
           setResolvedSrc(src);
         } else {
@@ -107,7 +110,7 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
           alt={alt}
           width={68}
           height={68}
-          crossOrigin="anonymous"
+          crossOrigin={isSatelliteTileFallbackUrl(resolvedSrc) ? undefined : 'anonymous'}
           loading="lazy"
           decoding="async"
           fetchPriority="low"
@@ -132,7 +135,7 @@ export const PoiThumbnail: React.FC<PoiThumbnailProps> = ({
       alt={alt}
       width={68}
       height={68}
-      crossOrigin="anonymous"
+      crossOrigin={isSatelliteTileFallbackUrl(resolvedSrc) ? undefined : 'anonymous'}
       loading="lazy"
       decoding="async"
       fetchPriority="low"

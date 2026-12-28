@@ -183,19 +183,22 @@ function isValidWikiThumb(thumb?: { source?: string; width?: number; height?: nu
   }
   const w = thumb?.width ?? 0;
   const h = thumb?.height ?? 0;
-  // Require landscape-leaning scenic ratio (>= 0.92) so vertical human portraits are rejected
-  const isGoodAspect = w === 0 || h === 0 || (w / Math.max(1, h) >= 0.92 && w / Math.max(1, h) <= 2.6);
+  // Allow scenic vertical landmarks (bridges, lighthouses, waterfalls, towers >= 0.60) while rejecting tall portraits
+  const isGoodAspect = w === 0 || h === 0 || (w / Math.max(1, h) >= 0.60 && w / Math.max(1, h) <= 2.75);
   return isGoodAspect ? src : null;
 }
 
 function buildCleanWikiQuery(name: string): string {
   const stripped = name
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/^Lights of\s+/i, '')
+    .replace(/\s+City Lights$/i, '')
     .replace(/\b(Climb-Out|Approach|Metro|Volcanic Cone|Granite Peaks|Fishing Villages?|& Pitch)\b/gi, '')
     .trim();
-  const parts = stripped.split(/\s*[&–—,/(]\s*/).map((s) => s.trim()).filter(Boolean);
+  // Never split compound en-dash names like "Bronx–Whitstone Bridge"
+  const parts = stripped.split(/\s*(?:&|,|\/)\s*|\s+[–—-]\s+/).map((s) => s.trim()).filter(Boolean);
   const first = parts[0] || stripped;
   const second = parts[1] || '';
-  // Preserve shared geographic nouns across "&" (e.g. "Franz Josef & Fox Glaciers" -> "Franz Josef Glacier")
   const geoSuffix = second.match(/\b(Glaciers?|Mountains?|Peaks?|Lakes?|Falls|Islands?|Cliffs?|Fjords?|Canyons?|Volcanoes?|Crater|Harbour|Harbor|Bay|Reef|National Park)\b/i);
   if (geoSuffix && !new RegExp(geoSuffix[1].replace(/s$/i, ''), 'i').test(first)) {
     const singular = geoSuffix[1].replace(/s$/i, '');
@@ -221,17 +224,131 @@ function sharesTopicTokens(queryName: string, candidateTitle?: string): boolean 
   return matches >= Math.min(2, qTokens.length);
 }
 
+// Micro-batcher coalescing all POI thumbnail lookups on a route into 1 single Wikipedia API call (prevents 429s!)
+interface PendingWikiBatchItem {
+  title: string;
+  key: string;
+  cleanName: string;
+  resolve: (url: string | null) => void;
+}
+let wikiBatchQueue: PendingWikiBatchItem[] = [];
+let wikiBatchTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function flushWikiPhotoBatch(): Promise<void> {
+  wikiBatchTimer = null;
+  const batch = wikiBatchQueue.splice(0, 24);
+  if (batch.length === 0) return;
+
+  const uniqueTitles = Array.from(new Set(batch.map((b) => b.title)));
+  const resolvedByTitle = new Map<string, string>();
+
+  try {
+    const exactUrl =
+      `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(uniqueTitles.join('|'))}` +
+      `&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
+    const res = await fetch(exactUrl);
+    if (res.ok) {
+      const json = (await res.json()) as {
+        query?: {
+          normalized?: Array<{ from: string; to: string }>;
+          redirects?: Array<{ from: string; to: string }>;
+          pages?: Record<
+            string,
+            { title?: string; missing?: string; thumbnail?: { source?: string; width?: number; height?: number } }
+          >;
+        };
+      };
+      const normMap = new Map<string, string>();
+      for (const n of json.query?.normalized ?? []) normMap.set(n.from, n.to);
+      const redirMap = new Map<string, string>();
+      for (const r of json.query?.redirects ?? []) redirMap.set(r.from, r.to);
+
+      const pageByTitle = new Map<string, string>();
+      for (const p of Object.values(json.query?.pages ?? {})) {
+        if (p.missing !== undefined || !p.title) continue;
+        const src = isValidWikiThumb(p.thumbnail);
+        if (src) pageByTitle.set(p.title.toLowerCase(), src);
+      }
+
+      for (const orig of uniqueTitles) {
+        const step1 = normMap.get(orig) ?? orig;
+        const step2 = redirMap.get(step1) ?? step1;
+        const hit = pageByTitle.get(step2.toLowerCase()) ?? pageByTitle.get(step1.toLowerCase());
+        if (hit) resolvedByTitle.set(orig, hit);
+      }
+    }
+  } catch {
+    // offline or transient failure
+  }
+
+  for (const item of batch) {
+    const direct = resolvedByTitle.get(item.title);
+    if (direct) {
+      memoryPhotoCache.set(item.key, direct);
+      try {
+        sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${item.key}`, direct);
+      } catch {
+        // ignore
+      }
+      item.resolve(direct);
+      continue;
+    }
+
+    // Fallback search ONLY for items that missed exact batch lookup
+    (async () => {
+      try {
+        const url =
+          `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
+          `&gsrsearch=${encodeURIComponent(item.cleanName)}&gsrlimit=5` +
+          `&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const json = (await res.json()) as {
+            query?: { pages?: Record<string, { index?: number; title?: string; thumbnail?: { source?: string; width?: number; height?: number } }> };
+          };
+          const pages = json.query?.pages ? Object.values(json.query.pages) : [];
+          pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+          for (const p of pages) {
+            if (!sharesTopicTokens(item.cleanName, p.title)) continue;
+            const src = isValidWikiThumb(p.thumbnail);
+            if (src) {
+              memoryPhotoCache.set(item.key, src);
+              try {
+                sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${item.key}`, src);
+              } catch {
+                // ignore
+              }
+              item.resolve(src);
+              return;
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+      memoryPhotoCache.set(item.key, null);
+      try {
+        sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${item.key}`, '__none__');
+      } catch {
+        // ignore
+      }
+      item.resolve(null);
+    })();
+  }
+}
+
 /**
  * Fetches a real, high-resolution Wikimedia/Wikipedia photograph for any landmark name on Earth
- * (100% free, keyless, CORS-open, cached in memory + sessionStorage).
- * Tries exact Wikipedia page-title match FIRST before fallback search so landmarks like
- * "American Family Field" or "Arctic Polar Ice Cap" never get mismatched to wrong stadiums or planets!
+ * using exact `wikiTitle` when available and coalescing all route POIs into 1 batched API request.
  */
-export async function resolveLivePoiPhoto(name: string): Promise<string | null> {
+export async function resolveLivePoiPhoto(name: string, wikiTitle?: string): Promise<string | null> {
   const cleanName = buildCleanWikiQuery(name);
-  if (!cleanName || cleanName.length < 3) return null;
+  const preferredTitle = wikiTitle
+    ? decodeURIComponent(wikiTitle).replace(/_/g, ' ').trim()
+    : cleanName;
+  if (!preferredTitle || preferredTitle.length < 3) return null;
 
-  const key = cleanName.toLowerCase();
+  const key = preferredTitle.toLowerCase();
   if (memoryPhotoCache.has(key)) {
     return memoryPhotoCache.get(key) ?? null;
   }
@@ -246,63 +363,14 @@ export async function resolveLivePoiPhoto(name: string): Promise<string | null> 
     // ignore storage errors
   }
 
-  const cacheAndReturn = (src: string) => {
-    memoryPhotoCache.set(key, src);
-    try {
-      sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${key}`, src);
-    } catch {
-      // ignore
+  return new Promise<string | null>((resolve) => {
+    wikiBatchQueue.push({ title: preferredTitle, key, cleanName, resolve });
+    if (wikiBatchTimer === null) {
+      wikiBatchTimer = setTimeout(() => {
+        flushWikiPhotoBatch().catch(() => undefined);
+      }, 40);
     }
-    return src;
-  };
-
-  try {
-    // Pass 1: Direct exact Wikipedia page-title lookup (with redirects)
-    const exactUrl =
-      `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(cleanName)}` +
-      `&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
-    const exactRes = await fetch(exactUrl);
-    if (exactRes.ok) {
-      const exactJson = (await exactRes.json()) as {
-        query?: { pages?: Record<string, { title?: string; missing?: string; thumbnail?: { source?: string; width?: number; height?: number } }> };
-      };
-      const exactPages = exactJson.query?.pages ? Object.values(exactJson.query.pages) : [];
-      for (const p of exactPages) {
-        if (p.missing !== undefined) continue;
-        if (WRONG_TOPIC_TITLE_RX.test(p.title || '') && !WRONG_TOPIC_TITLE_RX.test(cleanName)) continue;
-        const src = isValidWikiThumb(p.thumbnail);
-        if (src) return cacheAndReturn(src);
-      }
-    }
-
-    // Pass 2: Clean title-focused search fallback with strict topic-overlap validation
-    const url =
-      `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
-      `&gsrsearch=${encodeURIComponent(cleanName)}&gsrlimit=6` +
-      `&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json&origin=*`;
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
-      query?: { pages?: Record<string, { index?: number; title?: string; thumbnail?: { source?: string; width?: number; height?: number } }> };
-    };
-    const pages = json.query?.pages ? Object.values(json.query.pages) : [];
-    pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
-    for (const p of pages) {
-      if (!sharesTopicTokens(cleanName, p.title)) continue;
-      const src = isValidWikiThumb(p.thumbnail);
-      if (src) return cacheAndReturn(src);
-    }
-  } catch {
-    // offline or transient failure
-  }
-
-  memoryPhotoCache.set(key, null);
-  try {
-    sessionStorage.setItem(`${WIKI_PHOTO_CACHE_PREFIX}${key}`, '__none__');
-  } catch {
-    // ignore
-  }
-  return null;
+  });
 }
 
 export function getPoiThumbnailUrl(

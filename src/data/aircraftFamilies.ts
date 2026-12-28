@@ -113,7 +113,7 @@ export const CABIN_FAMILIES: CabinFamilySpec[] = [
     wingEnd: 27,
     sections: [
       ['A', 'B'],
-      ['C', 'D', 'F', 'G'],
+      ['C', 'D', 'E', 'G'],
       ['H', 'J'],
     ],
     firstSections: [['A'], ['B', 'C'], ['D']],
@@ -290,4 +290,103 @@ export function inferCabinFamilyId(
   if (/CRJ|E17|E75|E19|E29|ERJ|DASH|DH8|ATR|AT7/.test(combined)) return 'regional-2-2';
   if (/737|B73|B3[789X]M|A31[89]|A32[01]|A2[01]N|757|B75/.test(combined)) return 'narrowbody-3-3';
   return null;
+}
+
+export interface ClassifiedSeatMeta {
+  side: 'LEFT' | 'RIGHT';
+  position:
+    | 'left-window'
+    | 'left-middle'
+    | 'left-aisle'
+    | 'center-left-aisle'
+    | 'center-middle'
+    | 'center-right-aisle'
+    | 'right-aisle'
+    | 'right-middle'
+    | 'right-window';
+  label: string;
+  isWindow: boolean;
+}
+
+/**
+ * Classifies any seat letter into all 9 exact aircraft cabin positions:
+ * Left Window, Left Middle, Left Aisle, Middle Left, Middle Middle, Middle Right,
+ * Right Aisle, Right Middle, Right Window.
+ * Handles airline letter variations (e.g. A330 center C-D-E-G vs C-D-F-G).
+ */
+export function classifySeatInSections(
+  letter: string,
+  sections: string[][]
+): ClassifiedSeatMeta {
+  const L = letter.trim().toUpperCase();
+  const isWidebody = sections.length === 3;
+
+  if (!isWidebody) {
+    const leftSec = sections[0] ?? ['A', 'B', 'C'];
+    const rightSec = sections[1] ?? ['D', 'E', 'F'];
+    const lIdx = leftSec.indexOf(L);
+    if (lIdx !== -1) {
+      if (lIdx === 0) return { side: 'LEFT', position: 'left-window', label: 'Left Window', isWindow: true };
+      if (lIdx === leftSec.length - 1) return { side: 'LEFT', position: 'left-aisle', label: 'Left Aisle', isWindow: false };
+      return { side: 'LEFT', position: 'left-middle', label: 'Left Middle', isWindow: false };
+    }
+    const rIdx = rightSec.indexOf(L);
+    if (rIdx !== -1) {
+      if (rIdx === rightSec.length - 1) return { side: 'RIGHT', position: 'right-window', label: 'Right Window', isWindow: true };
+      if (rIdx === 0) return { side: 'RIGHT', position: 'right-aisle', label: 'Right Aisle', isWindow: false };
+      return { side: 'RIGHT', position: 'right-middle', label: 'Right Middle', isWindow: false };
+    }
+    return { side: 'LEFT', position: 'left-window', label: 'Left Window', isWindow: true };
+  }
+
+  const [leftSec, centerSec, rightSec] = sections;
+  const lIdx = leftSec.indexOf(L);
+  if (lIdx !== -1) {
+    if (lIdx === 0) return { side: 'LEFT', position: 'left-window', label: 'Left Window', isWindow: true };
+    if (lIdx === leftSec.length - 1) return { side: 'LEFT', position: 'left-aisle', label: 'Left Aisle', isWindow: false };
+    return { side: 'LEFT', position: 'left-middle', label: 'Left Middle', isWindow: false };
+  }
+
+  // Support both C-D-E-G (Delta A330) and C-D-F-G (Airbus standard) cleanly
+  let cIdx = centerSec.indexOf(L);
+  if (cIdx === -1 && L === 'F' && centerSec.includes('E') && centerSec.includes('G')) {
+    cIdx = centerSec.indexOf('E');
+  } else if (cIdx === -1 && L === 'E' && centerSec.includes('F') && centerSec.includes('G')) {
+    cIdx = centerSec.indexOf('F');
+  }
+  if (cIdx !== -1) {
+    if (cIdx === 0) {
+      return { side: 'LEFT', position: 'center-left-aisle', label: 'Middle Left (Aisle)', isWindow: false };
+    }
+    if (cIdx === centerSec.length - 1) {
+      return { side: 'RIGHT', position: 'center-right-aisle', label: 'Middle Right (Aisle)', isWindow: false };
+    }
+    if (centerSec.length === 4) {
+      return cIdx === 1
+        ? { side: 'LEFT', position: 'center-middle', label: 'Middle Left', isWindow: false }
+        : { side: 'RIGHT', position: 'center-middle', label: 'Middle Right', isWindow: false };
+    }
+    return { side: 'LEFT', position: 'center-middle', label: 'Middle Middle', isWindow: false };
+  }
+
+  const rIdx = rightSec.indexOf(L);
+  if (rIdx !== -1) {
+    if (rIdx === rightSec.length - 1) return { side: 'RIGHT', position: 'right-window', label: 'Right Window', isWindow: true };
+    if (rIdx === 0) return { side: 'RIGHT', position: 'right-aisle', label: 'Right Aisle', isWindow: false };
+    return { side: 'RIGHT', position: 'right-middle', label: 'Right Middle', isWindow: false };
+  }
+
+  return { side: 'RIGHT', position: 'right-window', label: 'Right Window', isWindow: true };
+}
+
+export function classifySeatForAircraft(
+  row: number,
+  letter: string,
+  aircraftCode?: string,
+  aircraftType?: string
+): ClassifiedSeatMeta {
+  const famId = inferCabinFamilyId(aircraftCode, aircraftType) ?? 'narrowbody-3-3';
+  const spec = CABIN_FAMILY_BY_ID[famId];
+  const sections = row <= spec.firstClassEnd ? spec.firstSections : spec.sections;
+  return classifySeatInSections(letter, sections);
 }
